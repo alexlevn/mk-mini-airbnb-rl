@@ -9,7 +9,7 @@ Stages of the automated build pipeline for this project.
 | R2 | agent | Roadmap | ✅ |  |
 | R3 | agent | Architecture & coding rules | ✅ |  |
 | R4 | agent | Roadmap & architecture review | ✅ |  |
-| G2 | gate | Owner review: roadmap + architecture | 🔲 |  |
+| G2 | gate | Owner review: roadmap + architecture | ✅ | auto-approved 12-29 21:42 |
 | P01 | agent | Plan: Cross-platform scaffold & local infrastructure | 🔲 |   |
 | B01 | runner | Build: Cross-platform scaffold & local infrastructure | 🔲 |   |
 | P02 | agent | Plan: Sign-up, sign-in & password recovery | 🔲 |   |
@@ -30,6 +30,12 @@ Stages of the automated build pipeline for this project.
 | B09 | runner | Build: Booking management, cancellation & completion | 🔲 |   |
 | P10 | agent | Plan: Guest-Host messaging | 🔲 |   |
 | B10 | runner | Build: Guest-Host messaging | 🔲 |   |
+| P11 | agent | Plan: Notification center & local email sync | 🔲 |   |
+| B11 | runner | Build: Notification center & local email sync | 🔲 |   |
+| P12 | agent | Plan: Post-stay reviews & wishlist | 🔲 |   |
+| B12 | runner | Build: Post-stay reviews & wishlist | 🔲 |   |
+| P13 | agent | Plan: Demo data & cross-platform regression | 🔲 |   |
+| B13 | runner | Build: Demo data & cross-platform regression | 🔲 |   |
 | F1 | agent | Full run & MVP report | 🔲 |  |
 
 Legend: 🔲 todo · ⏳ running · ✅ done · ⏸ awaiting review · ❌ failed
