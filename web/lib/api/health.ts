@@ -56,9 +56,33 @@ export interface FetchHealthOptions {
   fetchImpl?: typeof fetch;
 }
 
-function normalizeBaseUrl(baseUrl: string): string {
-  const trimmed = baseUrl.trim().replace(/\/+$/, "");
+export function normalizeApiBaseUrl(baseUrl?: string): string {
+  const trimmed = (baseUrl ?? "").trim().replace(/\/+$/, "");
   return trimmed.length > 0 ? trimmed : DEFAULT_API_BASE_URL;
+}
+
+export function resolveApiBaseUrl(
+  ...candidates: ReadonlyArray<string | undefined>
+): string {
+  for (const candidate of candidates) {
+    const trimmed = (candidate ?? "").trim().replace(/\/+$/, "");
+    if (trimmed.length > 0) {
+      return trimmed;
+    }
+  }
+
+  return DEFAULT_API_BASE_URL;
+}
+
+export function isAbortError(error: unknown, signal?: AbortSignal): boolean {
+  if (signal?.aborted) {
+    return true;
+  }
+
+  return (
+    (error instanceof DOMException || error instanceof Error) &&
+    error.name === "AbortError"
+  );
 }
 
 export async function fetchHealth(
@@ -66,7 +90,7 @@ export async function fetchHealth(
   options: FetchHealthOptions = {},
 ): Promise<HealthFetchResult> {
   const fetchFn = options.fetchImpl ?? fetch;
-  const endpoint = `${normalizeBaseUrl(baseUrl)}/health`;
+  const endpoint = `${normalizeApiBaseUrl(baseUrl)}/health`;
 
   let response: Response;
   try {
@@ -80,10 +104,7 @@ export async function fetchHealth(
     });
   } catch (error) {
     // Propagate intentional aborts so superseded requests never flash an offline error.
-    if (
-      options.signal?.aborted ||
-      (error instanceof DOMException && error.name === "AbortError")
-    ) {
+    if (isAbortError(error, options.signal)) {
       throw error;
     }
 

@@ -1,19 +1,14 @@
 import { HealthStatusCard } from "@/components/health-status-card";
-import { DEFAULT_API_BASE_URL } from "@/lib/api/health";
+import { resolveApiBaseUrl } from "@/lib/api/health";
 
 // Read runtime API_BASE_URL per request so E2E and local servers can inject ports without rebuilds.
 export const dynamic = "force-dynamic";
 
-function resolveServerApiBaseUrl(): string {
-  return (
-    process.env.API_BASE_URL ??
-    process.env.NEXT_PUBLIC_API_BASE_URL ??
-    DEFAULT_API_BASE_URL
-  );
-}
-
 export default function HomePage() {
-  const apiBaseUrl = resolveServerApiBaseUrl();
+  const apiBaseUrl = resolveApiBaseUrl(
+    process.env.API_BASE_URL,
+    process.env.NEXT_PUBLIC_API_BASE_URL,
+  );
 
   return (
     <div className="min-h-dvh bg-surface">

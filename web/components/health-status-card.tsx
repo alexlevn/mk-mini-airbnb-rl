@@ -1,7 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { fetchHealth } from "@/lib/api/health";
+import {
+  fetchHealth,
+  isAbortError,
+  normalizeApiBaseUrl,
+} from "@/lib/api/health";
 import type { HealthResponse } from "@/types/api";
 
 interface HealthStatusCardProps {
@@ -35,10 +39,7 @@ async function fetchHealthState(
       message: result.message,
     };
   } catch (error) {
-    if (
-      signal.aborted ||
-      (error instanceof DOMException && error.name === "AbortError")
-    ) {
+    if (isAbortError(error, signal)) {
       return null;
     }
 
@@ -52,6 +53,7 @@ async function fetchHealthState(
 }
 
 export function HealthStatusCard({ apiBaseUrl }: HealthStatusCardProps) {
+  const normalizedApiBaseUrl = normalizeApiBaseUrl(apiBaseUrl);
   const [state, setState] = useState<HealthCardState>({ kind: "loading" });
   // Ref lock blocks same-render double clicks; state only drives disabled UI.
   const inFlightRef = useRef(false);
@@ -68,7 +70,10 @@ export function HealthStatusCard({ apiBaseUrl }: HealthStatusCardProps) {
 
     async function loadInitialHealth() {
       try {
-        const nextState = await fetchHealthState(apiBaseUrl, controller.signal);
+        const nextState = await fetchHealthState(
+          normalizedApiBaseUrl,
+          controller.signal,
+        );
         if (nextState && requestIdRef.current === currentRequestId) {
           setState(nextState);
         }
@@ -82,10 +87,12 @@ export function HealthStatusCard({ apiBaseUrl }: HealthStatusCardProps) {
     void loadInitialHealth();
 
     return () => {
-      controller.abort();
+      // Abort the latest controller (including manual retries) and invalidate pending writes.
+      requestIdRef.current += 1;
+      abortControllerRef.current?.abort();
       inFlightRef.current = false;
     };
-  }, [apiBaseUrl]);
+  }, [normalizedApiBaseUrl]);
 
   const handleRetry = useCallback(async () => {
     if (inFlightRef.current) {
@@ -103,7 +110,10 @@ export function HealthStatusCard({ apiBaseUrl }: HealthStatusCardProps) {
     setState({ kind: "loading" });
 
     try {
-      const nextState = await fetchHealthState(apiBaseUrl, controller.signal);
+      const nextState = await fetchHealthState(
+        normalizedApiBaseUrl,
+        controller.signal,
+      );
       if (nextState && requestIdRef.current === currentRequestId) {
         setState(nextState);
       }
@@ -112,7 +122,7 @@ export function HealthStatusCard({ apiBaseUrl }: HealthStatusCardProps) {
         inFlightRef.current = false;
       }
     }
-  }, [apiBaseUrl]);
+  }, [normalizedApiBaseUrl]);
 
   const isLoading = state.kind === "loading";
   const actionLabel =
@@ -136,7 +146,7 @@ export function HealthStatusCard({ apiBaseUrl }: HealthStatusCardProps) {
             Local API Connection
           </h2>
           <p className="break-all font-mono text-xs text-ink-muted">
-            {apiBaseUrl}/health
+            {normalizedApiBaseUrl}/health
           </p>
         </div>
 

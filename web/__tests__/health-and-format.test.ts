@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { fetchHealth } from "@/lib/api/health";
+import {
+  DEFAULT_API_BASE_URL,
+  fetchHealth,
+  resolveApiBaseUrl,
+} from "@/lib/api/health";
 import {
   formatIsoDate,
   formatNightlyRate,
@@ -157,5 +161,28 @@ describe("fetchHealth", () => {
       expect(result.kind).toBe("network");
       expect(result.message).toContain("Unable to reach");
     }
+  });
+
+  it("rethrows AbortError so superseded requests do not surface as offline errors", async () => {
+    const controller = new AbortController();
+    controller.abort();
+
+    const mockFetch: typeof fetch = async () => {
+      throw new DOMException("The operation was aborted.", "AbortError");
+    };
+
+    await expect(
+      fetchHealth("http://127.0.0.1:23313", {
+        fetchImpl: mockFetch,
+        signal: controller.signal,
+      }),
+    ).rejects.toMatchObject({ name: "AbortError" });
+  });
+
+  it("normalizes empty strings and trailing slashes when resolving API base URL", () => {
+    expect(resolveApiBaseUrl("", "  ", undefined)).toBe(DEFAULT_API_BASE_URL);
+    expect(
+      resolveApiBaseUrl("   ", "http://127.0.0.1:23319///"),
+    ).toBe("http://127.0.0.1:23319");
   });
 });
