@@ -103,6 +103,13 @@ public final class AuthViewModel {
         state = .unauthenticated(step)
     }
 
+    public func updateAuthenticatedUser(_ user: AuthUser) {
+        guard case .authenticated(let currentUser) = state, currentUser != user else {
+            return
+        }
+        state = .authenticated(user)
+    }
+
     public func clearFieldError(for field: String) {
         fieldErrors.removeValue(forKey: field)
     }

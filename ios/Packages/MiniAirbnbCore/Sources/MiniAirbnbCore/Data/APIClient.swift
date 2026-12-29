@@ -218,6 +218,57 @@ public final class APIClient: Sendable {
         return response
     }
 
+    public func fetchProfile(bearerToken: String) async throws -> AuthMeResponse {
+        try await sendAuthRequest(
+            path: "/api/v1/profile",
+            method: "GET",
+            bearerToken: bearerToken,
+            expectedStatusCodes: [200]
+        )
+    }
+
+    public func updateProfile(
+        _ payload: UpdateProfilePayload,
+        bearerToken: String
+    ) async throws -> AuthMeResponse {
+        try await sendAuthRequest(
+            path: "/api/v1/profile",
+            method: "PATCH",
+            body: payload,
+            bearerToken: bearerToken,
+            expectedStatusCodes: [200]
+        )
+    }
+
+    public func updateActiveMode(
+        _ payload: UpdateModePayload,
+        bearerToken: String
+    ) async throws -> AuthMeResponse {
+        try await sendAuthRequest(
+            path: "/api/v1/profile/mode",
+            method: "PATCH",
+            body: payload,
+            bearerToken: bearerToken,
+            expectedStatusCodes: [200]
+        )
+    }
+
+    public func uploadAvatar(
+        _ avatar: AvatarUploadData,
+        bearerToken: String
+    ) async throws -> AuthMeResponse {
+        let boundary = "MiniAirbnb-\(UUID().uuidString)"
+        let bodyData = try Self.makeMultipartAvatarBody(avatar: avatar, boundary: boundary)
+        return try await sendAuthRequest(
+            path: "/api/v1/profile/avatar",
+            method: "POST",
+            bodyData: bodyData,
+            contentType: "multipart/form-data; boundary=\(boundary)",
+            bearerToken: bearerToken,
+            expectedStatusCodes: [200]
+        )
+    }
+
     private func sendAuthRequest<Body: Encodable, Response: Decodable>(
         path: String,
         method: String,
@@ -245,6 +296,7 @@ public final class APIClient: Sendable {
         path: String,
         method: String,
         bodyData: Data? = nil,
+        contentType: String = "application/json",
         bearerToken: String? = nil,
         expectedStatusCodes: Set<Int>
     ) async throws -> Response {
@@ -261,7 +313,7 @@ public final class APIClient: Sendable {
 
         if let bodyData {
             request.httpBody = bodyData
-            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.setValue(contentType, forHTTPHeaderField: "Content-Type")
         }
 
         if let bearerToken {
@@ -372,6 +424,61 @@ public final class APIClient: Sendable {
             result.removeLast()
         }
         return result
+    }
+
+    private static func makeMultipartAvatarBody(
+        avatar: AvatarUploadData,
+        boundary: String
+    ) throws -> Data {
+        let trimmedMimeType = avatar.mimeType.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedMimeType.isEmpty,
+            !trimmedMimeType.contains("\r"),
+            !trimmedMimeType.contains("\n"),
+            !trimmedMimeType.contains("\0")
+        else {
+            throw AuthError.invalidResponse
+        }
+
+        let safeFilename = sanitizeMultipartFilename(
+            avatar.filename,
+            mimeType: trimmedMimeType
+        )
+
+        var body = Data()
+        body.append(Data("--\(boundary)\r\n".utf8))
+        body.append(
+            Data(
+                "Content-Disposition: form-data; name=\"avatar\"; filename=\"\(safeFilename)\"\r\n"
+                    .utf8
+            )
+        )
+        body.append(Data("Content-Type: \(trimmedMimeType)\r\n\r\n".utf8))
+        body.append(avatar.data)
+        body.append(Data("\r\n--\(boundary)--\r\n".utf8))
+        return body
+    }
+
+    private static func sanitizeMultipartFilename(_ rawFilename: String, mimeType: String) -> String
+    {
+        let disallowedCharacters: Set<Character> = ["\r", "\n", "\"", "\0", "/", "\\"]
+        let cleaned = String(
+            rawFilename
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .filter { !disallowedCharacters.contains($0) }
+        )
+
+        if !cleaned.isEmpty {
+            return cleaned
+        }
+
+        switch mimeType.lowercased() {
+        case "image/png":
+            return "avatar.png"
+        case "image/webp":
+            return "avatar.webp"
+        default:
+            return "avatar.jpg"
+        }
     }
 
     private static func isSafeUploadSegment(_ segment: Substring) -> Bool {
