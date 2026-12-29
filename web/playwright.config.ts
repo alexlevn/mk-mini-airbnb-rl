@@ -24,7 +24,7 @@ export default defineConfig({
   webServer: [
     {
       command:
-        "npm --prefix ../backend run db:migrate:test && PORT=23319 WEB_BASE_URL=http://127.0.0.1:23318 DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:55414/mini_airbnb_test NODE_ENV=test npm --prefix ../backend run dev",
+        "npm --prefix ../backend run db:migrate:test && PORT=23319 WEB_BASE_URL=http://127.0.0.1:23318 DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:55414/mini_airbnb_test UPLOADS_DIR=/tmp/mini-airbnb-e2e-uploads NODE_ENV=test npm --prefix ../backend run dev",
       url: "http://127.0.0.1:23319/health",
       reuseExistingServer: false,
       timeout: 60_000,
