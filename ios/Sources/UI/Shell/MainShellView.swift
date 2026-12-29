@@ -106,7 +106,13 @@ struct MainShellView: View {
 
     private var exploreTab: some View {
         NavigationStack {
-            GuestExploreTabView(
+            ShellHomeTabView(
+                navigationTitle: "Explore",
+                profileSubtitle: "Add a photo and short bio so hosts recognize your profile.",
+                sectionIconName: "magnifyingglass",
+                sectionHeading: "Explore stays",
+                sectionDescription:
+                    "Browse published stays, filter by dates and guest count, and review transparent nightly pricing here.",
                 user: activeUser,
                 resolvedAvatarURL: profileViewModel.resolvedAvatarURL,
                 bannerError: profileViewModel.bannerError,
@@ -153,7 +159,14 @@ struct MainShellView: View {
 
     private var listingsTab: some View {
         NavigationStack {
-            HostListingsTabView(
+            ShellHomeTabView(
+                navigationTitle: "Listings",
+                profileSubtitle:
+                    "Keep your host profile and photo up to date for incoming guests.",
+                sectionIconName: "house",
+                sectionHeading: "Your listings",
+                sectionDescription:
+                    "Create stays, upload property photos, set nightly prices, and manage calendar availability from this workspace.",
                 user: activeUser,
                 resolvedAvatarURL: profileViewModel.resolvedAvatarURL,
                 bannerError: profileViewModel.bannerError,
@@ -293,6 +306,7 @@ private struct ModeSwitchToolbarButton: View {
                 }
                 Text(buttonTitle)
                     .font(AppTheme.Fonts.buttonLabel)
+                    .lineLimit(1)
             }
             .frame(minWidth: 44, minHeight: 44)
             .contentShape(Rectangle())
@@ -428,7 +442,12 @@ private struct ShellProfileSummaryCard: View {
     }
 }
 
-private struct GuestExploreTabView: View {
+private struct ShellHomeTabView: View {
+    let navigationTitle: LocalizedStringKey
+    let profileSubtitle: LocalizedStringKey
+    let sectionIconName: String
+    let sectionHeading: LocalizedStringKey
+    let sectionDescription: LocalizedStringKey
     let user: AuthUser
     let resolvedAvatarURL: URL?
     let bannerError: String?
@@ -461,15 +480,14 @@ private struct GuestExploreTabView: View {
                 ShellProfileSummaryCard(
                     user: user,
                     resolvedAvatarURL: resolvedAvatarURL,
-                    subtitle: "Add a photo and short bio so hosts recognize your profile.",
+                    subtitle: profileSubtitle,
                     onOpenProfile: onOpenProfile
                 )
 
                 ShellSectionCard(
-                    iconName: "magnifyingglass",
-                    heading: "Explore stays",
-                    description:
-                        "Browse published stays, filter by dates and guest count, and review transparent nightly pricing here."
+                    iconName: sectionIconName,
+                    heading: sectionHeading,
+                    description: sectionDescription
                 )
 
                 ShellApiStatusCard(
@@ -480,64 +498,7 @@ private struct GuestExploreTabView: View {
             .padding(16)
         }
         .background(AppTheme.Colors.background)
-        .navigationTitle("Explore")
-        .navigationBarTitleDisplayMode(.large)
-    }
-}
-
-private struct HostListingsTabView: View {
-    let user: AuthUser
-    let resolvedAvatarURL: URL?
-    let bannerError: String?
-    let isNetworkError: Bool
-    let infoMessage: String?
-    let authBannerError: String?
-    let isAuthNetworkError: Bool
-    let isRetrying: Bool
-    let isSigningOut: Bool
-    let onRetry: () -> Void
-    let onRetryAuth: () -> Void
-    let onOpenProfile: () -> Void
-    let onOpenHealthStatus: () -> Void
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                ShellFeedbackSection(
-                    bannerError: bannerError,
-                    isNetworkError: isNetworkError,
-                    infoMessage: infoMessage,
-                    authBannerError: authBannerError,
-                    isAuthNetworkError: isAuthNetworkError,
-                    isRetrying: isRetrying,
-                    isSigningOut: isSigningOut,
-                    onRetry: onRetry,
-                    onRetryAuth: onRetryAuth
-                )
-
-                ShellProfileSummaryCard(
-                    user: user,
-                    resolvedAvatarURL: resolvedAvatarURL,
-                    subtitle: "Keep your host profile and photo up to date for incoming guests.",
-                    onOpenProfile: onOpenProfile
-                )
-
-                ShellSectionCard(
-                    iconName: "house",
-                    heading: "Your listings",
-                    description:
-                        "Create stays, upload property photos, set nightly prices, and manage calendar availability from this workspace."
-                )
-
-                ShellApiStatusCard(
-                    isDisabled: isSigningOut,
-                    onOpenHealthStatus: onOpenHealthStatus
-                )
-            }
-            .padding(16)
-        }
-        .background(AppTheme.Colors.background)
-        .navigationTitle("Listings")
+        .navigationTitle(navigationTitle)
         .navigationBarTitleDisplayMode(.large)
     }
 }

@@ -167,8 +167,18 @@ struct ProfileScreen: View {
             syncDraftFields(from: oldUser, to: newUser)
         }
         .onChange(of: state.isSavingProfile) { wasSaving, isSaving in
-            if wasSaving, !isSaving, state.bannerError == nil, state.fieldErrors.isEmpty {
+            if wasSaving, !isSaving, state.infoMessage != nil, state.bannerError == nil,
+                state.fieldErrors.isEmpty
+            {
                 applyServerProfile(state.user)
+            }
+        }
+        .toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button("Done") {
+                    focusedField = nil
+                }
             }
         }
         .task(id: selectedPhotoItem) {
@@ -223,14 +233,13 @@ struct ProfileScreen: View {
     }
 
     private func syncDraftFields(from oldUser: AuthUser, to newUser: AuthUser) {
-        let profileFieldsChanged =
-            oldUser.fullName != newUser.fullName
-            || oldUser.phone != newUser.phone
-            || oldUser.bio != newUser.bio
-
-        if !hasUnsavedChanges || profileFieldsChanged {
+        if !hasUnsavedChanges {
             applyServerProfile(newUser)
-        } else {
+        } else if oldUser.fullName == newUser.fullName,
+            oldUser.phone == newUser.phone,
+            oldUser.bio == newUser.bio
+        {
+            // Keep unsaved form edits intact while tracking non-form updates (avatar, mode).
             lastSyncedUser = newUser
         }
     }
@@ -254,6 +263,11 @@ struct ProfileScreen: View {
             }
             switch await AvatarImagePreparer.prepare(from: rawData) {
             case .ready(let avatarData):
+                guard !state.isMutating else {
+                    localAvatarError =
+                        "Another update is in progress. Please choose your photo again."
+                    return
+                }
                 onUploadAvatar(avatarData)
             case .invalid(let message):
                 localAvatarError = message
