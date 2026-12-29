@@ -13,7 +13,7 @@ Stages of the automated build pipeline for this project.
 | P01 | agent | Plan: Cross-platform scaffold & local infrastructure | ✅ |  |
 | B01 | runner | Build: Cross-platform scaffold & local infrastructure | ✅ | 6 tasks |
 | P02 | agent | Plan: Sign-up, sign-in & password recovery | ✅ |  |
-| B02 | runner | Build: Sign-up, sign-in & password recovery | 🔲 |   |
+| B02 | runner | Build: Sign-up, sign-in & password recovery | ⏳ | 6 tasks done, 3 left |
 | P03 | agent | Plan: Profile, avatar & Guest/Host switch | 🔲 |   |
 | B03 | runner | Build: Profile, avatar & Guest/Host switch | 🔲 |   |
 | P04 | agent | Plan: Host listings & photo management | 🔲 |   |
