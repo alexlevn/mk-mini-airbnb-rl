@@ -158,6 +158,221 @@ public final class APIClient: Sendable {
         throw AppError.invalidResponse
     }
 
+    public func register(_ payload: RegisterPayload) async throws -> AuthSessionResponse {
+        let response: AuthSessionResponse = try await sendAuthRequest(
+            path: "/api/v1/auth/register",
+            method: "POST",
+            body: payload,
+            expectedStatusCodes: [201]
+        )
+        guard !response.token.isEmpty else {
+            throw AuthError.invalidResponse
+        }
+        return response
+    }
+
+    public func login(_ payload: LoginPayload) async throws -> AuthSessionResponse {
+        let response: AuthSessionResponse = try await sendAuthRequest(
+            path: "/api/v1/auth/login",
+            method: "POST",
+            body: payload,
+            expectedStatusCodes: [200]
+        )
+        guard !response.token.isEmpty else {
+            throw AuthError.invalidResponse
+        }
+        return response
+    }
+
+    public func logout(bearerToken: String) async throws -> OkResponse {
+        let response: OkResponse = try await sendAuthRequest(
+            path: "/api/v1/auth/logout",
+            method: "POST",
+            bearerToken: bearerToken,
+            expectedStatusCodes: [200]
+        )
+        guard response.ok else {
+            throw AuthError.invalidResponse
+        }
+        return response
+    }
+
+    public func fetchMe(bearerToken: String) async throws -> AuthMeResponse {
+        try await sendAuthRequest(
+            path: "/api/v1/auth/me",
+            method: "GET",
+            bearerToken: bearerToken,
+            expectedStatusCodes: [200]
+        )
+    }
+
+    public func forgotPassword(_ payload: ForgotPasswordPayload) async throws -> MessageResponse {
+        let response: MessageResponse = try await sendAuthRequest(
+            path: "/api/v1/auth/forgot-password",
+            method: "POST",
+            body: payload,
+            expectedStatusCodes: [200]
+        )
+        guard !response.message.isEmpty else {
+            throw AuthError.invalidResponse
+        }
+        return response
+    }
+
+    public func resetPassword(_ payload: ResetPasswordPayload) async throws -> MessageResponse {
+        let response: MessageResponse = try await sendAuthRequest(
+            path: "/api/v1/auth/reset-password",
+            method: "POST",
+            body: payload,
+            expectedStatusCodes: [200]
+        )
+        guard !response.message.isEmpty else {
+            throw AuthError.invalidResponse
+        }
+        return response
+    }
+
+    private func sendAuthRequest<Body: Encodable, Response: Decodable>(
+        path: String,
+        method: String,
+        body: Body,
+        bearerToken: String? = nil,
+        expectedStatusCodes: Set<Int>
+    ) async throws -> Response {
+        let encodedBody: Data
+        do {
+            encodedBody = try JSONEncoder().encode(body)
+        } catch {
+            throw AuthError.invalidResponse
+        }
+
+        return try await sendAuthRequest(
+            path: path,
+            method: method,
+            bodyData: encodedBody,
+            bearerToken: bearerToken,
+            expectedStatusCodes: expectedStatusCodes
+        )
+    }
+
+    private func sendAuthRequest<Response: Decodable>(
+        path: String,
+        method: String,
+        bodyData: Data? = nil,
+        bearerToken: String? = nil,
+        expectedStatusCodes: Set<Int>
+    ) async throws -> Response {
+        guard let endpointURL = makeEndpointURL(path: path) else {
+            throw AuthError.invalidResponse
+        }
+
+        var request = URLRequest(url: endpointURL)
+        request.httpMethod = method
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        // Native clients authenticate strictly via Bearer tokens, never URLSession cookies.
+        request.httpShouldHandleCookies = false
+
+        if let bodyData {
+            request.httpBody = bodyData
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
+
+        if let bearerToken, !bearerToken.isEmpty {
+            request.setValue("Bearer \(bearerToken)", forHTTPHeaderField: "Authorization")
+        }
+
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await dataLoader(request)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch let urlError as URLError where urlError.code == .cancelled {
+            throw CancellationError()
+        } catch {
+            throw AuthError.networkUnavailable
+        }
+
+        guard let httpResponse = response as? HTTPURLResponse else {
+            throw AuthError.invalidResponse
+        }
+
+        let decoder = JSONDecoder()
+
+        if expectedStatusCodes.contains(httpResponse.statusCode) {
+            guard let decoded = try? decoder.decode(Response.self, from: data) else {
+                throw AuthError.invalidResponse
+            }
+            return decoded
+        }
+
+        if let envelope = try? decoder.decode(AuthErrorEnvelope.self, from: data),
+            !envelope.error.code.isEmpty,
+            !envelope.error.message.isEmpty
+        {
+            let fieldErrors = Self.extractFieldErrors(
+                details: envelope.error.details,
+                fallbackMessage: envelope.error.message
+            )
+            throw AuthError.serverError(
+                statusCode: httpResponse.statusCode,
+                code: envelope.error.code,
+                message: envelope.error.message,
+                fieldErrors: fieldErrors
+            )
+        }
+
+        throw AuthError.invalidResponse
+    }
+
+    private func makeEndpointURL(path: String) -> URL? {
+        guard var components = URLComponents(url: baseURL, resolvingAgainstBaseURL: false),
+            let scheme = components.scheme?.lowercased(),
+            scheme == "http" || scheme == "https",
+            let host = components.host,
+            !host.isEmpty
+        else {
+            return nil
+        }
+
+        let cleanedBasePath = Self.trimTrailingSlashes(components.path)
+        let normalizedPath = path.hasPrefix("/") ? path : "/\(path)"
+        components.path = "\(cleanedBasePath)\(normalizedPath)"
+        components.query = nil
+        components.fragment = nil
+        return components.url
+    }
+
+    private static func extractFieldErrors(
+        details: AuthErrorDetails?,
+        fallbackMessage: String
+    ) -> [String: String] {
+        guard let details else {
+            return [:]
+        }
+
+        var fieldErrors: [String: String] = [:]
+
+        if let issues = details.issues {
+            for issue in issues {
+                let key = issue.path.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !key.isEmpty, fieldErrors[key] == nil, !issue.message.isEmpty {
+                    fieldErrors[key] = issue.message
+                }
+            }
+        }
+
+        if let field = details.field {
+            let key = field.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !key.isEmpty, fieldErrors[key] == nil {
+                fieldErrors[key] = fallbackMessage
+            }
+        }
+
+        return fieldErrors
+    }
+
     private static func trimTrailingSlashes(_ path: String) -> String {
         var result = path
         while result.hasSuffix("/") {
