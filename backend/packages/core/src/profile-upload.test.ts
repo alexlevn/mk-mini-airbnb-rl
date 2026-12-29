@@ -86,6 +86,21 @@ describe("profile-schemas", () => {
     expect(updateProfileSchema.safeParse({ full_name: "Alex\u0000Smith" }).success).toBe(false);
     expect(updateProfileSchema.safeParse({ phone: "555\u00001234" }).success).toBe(false);
     expect(updateProfileSchema.safeParse({ bio: "Hello\u0000World" }).success).toBe(false);
+
+    // Ensure nullable string fields surface specific field messages rather than generic union errors.
+    const longPhone = updateProfileSchema.safeParse({ phone: "1".repeat(31) });
+    expect(longPhone.success).toBe(false);
+    if (!longPhone.success) {
+      expect(longPhone.error.issues[0]?.path).toEqual(["phone"]);
+      expect(longPhone.error.issues[0]?.message).toBe("Phone must be at most 30 characters.");
+    }
+
+    const nulBio = updateProfileSchema.safeParse({ bio: "Hello\u0000World" });
+    expect(nulBio.success).toBe(false);
+    if (!nulBio.success) {
+      expect(nulBio.error.issues[0]?.path).toEqual(["bio"]);
+      expect(nulBio.error.issues[0]?.message).toBe("Bio contains invalid characters.");
+    }
   });
 
   it("validates updateModeSchema and userIdParamSchema", () => {

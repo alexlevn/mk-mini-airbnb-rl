@@ -4,16 +4,14 @@ import { z } from "zod";
 const noNullByte = (value: string): boolean => !value.includes("\0");
 
 function optionalNullableText(label: string, maxLength: number) {
+  // Use .nullable() instead of z.union so string length/NUL failures keep specific field messages.
   return z
-    .union([
-      z
-        .string()
-        .trim()
-        .max(maxLength, `${label} must be at most ${maxLength} characters.`)
-        .refine(noNullByte, `${label} contains invalid characters.`)
-        .transform((value) => (value.length === 0 ? null : value)),
-      z.null(),
-    ])
+    .string()
+    .trim()
+    .max(maxLength, `${label} must be at most ${maxLength} characters.`)
+    .refine(noNullByte, `${label} contains invalid characters.`)
+    .transform((value) => (value.length === 0 ? null : value))
+    .nullable()
     .optional();
 }
 
