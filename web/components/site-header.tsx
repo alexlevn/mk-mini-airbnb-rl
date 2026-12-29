@@ -1,11 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { UserAvatar } from "@/components/user-avatar";
 import { fetchCurrentUser, logoutUser } from "@/lib/api/auth";
 import { isAbortError } from "@/lib/api/health";
+import { updateActiveMode } from "@/lib/api/profile";
 import type { ServerAuthSession } from "@/lib/auth-session";
+import type { UserActiveMode } from "@/types/api";
 
 interface SiteHeaderProps {
   apiBaseUrl: string;
@@ -17,18 +20,48 @@ interface HeaderError {
   message: string;
 }
 
+interface ModeSwitchError extends HeaderError {
+  targetMode: UserActiveMode;
+}
+
 interface SessionOverride {
   base: ServerAuthSession;
   session: ServerAuthSession;
 }
 
+interface PrimaryNavItem {
+  readonly href: string;
+  readonly label: string;
+}
+
+const GUEST_NAV_ITEMS: readonly PrimaryNavItem[] = [
+  { href: "/", label: "Explore" },
+  { href: "/profile", label: "Profile" },
+];
+
+const HOST_NAV_ITEMS: readonly PrimaryNavItem[] = [
+  { href: "/host", label: "Host Hub" },
+  { href: "/profile", label: "Profile" },
+];
+
+function isNavItemActive(pathname: string, href: string): boolean {
+  if (href === "/") {
+    return pathname === "/";
+  }
+  return pathname === href || pathname.startsWith(`${href}/`);
+}
+
 export function SiteHeader({ apiBaseUrl, initialSession }: SiteHeaderProps) {
   const router = useRouter();
+  const pathname = usePathname();
   const [sessionOverride, setSessionOverride] =
     useState<SessionOverride | null>(null);
   const [isSigningOut, setIsSigningOut] = useState(false);
+  const [isSwitchingMode, setIsSwitchingMode] = useState(false);
   const [isRetryingSession, setIsRetryingSession] = useState(false);
   const [signOutError, setSignOutError] = useState<HeaderError | null>(null);
+  const [modeSwitchError, setModeSwitchError] =
+    useState<ModeSwitchError | null>(null);
 
   // Derive active session from latest server prop unless overridden for the current prop identity.
   const session =
@@ -38,6 +71,7 @@ export function SiteHeader({ apiBaseUrl, initialSession }: SiteHeaderProps) {
 
   // Ref locks block same-render double clicks; state only drives disabled UI.
   const signOutLockRef = useRef(false);
+  const modeSwitchLockRef = useRef(false);
   const retrySessionLockRef = useRef(false);
   const abortControllerRef = useRef<AbortController | null>(null);
   const brandLinkRef = useRef<HTMLAnchorElement | null>(null);
@@ -56,6 +90,7 @@ export function SiteHeader({ apiBaseUrl, initialSession }: SiteHeaderProps) {
     signOutLockRef.current = true;
     setIsSigningOut(true);
     setSignOutError(null);
+    setModeSwitchError(null);
 
     abortControllerRef.current?.abort();
     const controller = new AbortController();
@@ -73,6 +108,7 @@ export function SiteHeader({ apiBaseUrl, initialSession }: SiteHeaderProps) {
           session: { status: "unauthenticated" },
         });
         setSignOutError(null);
+        setModeSwitchError(null);
         router.refresh();
         // Move focus explicitly when the Sign out button unmounts so keyboard focus does not drop to body.
         brandLinkRef.current?.focus();
@@ -96,6 +132,80 @@ export function SiteHeader({ apiBaseUrl, initialSession }: SiteHeaderProps) {
       setIsSigningOut(false);
     }
   }, [apiBaseUrl, initialSession, router]);
+
+  const handleModeSwitch = useCallback(
+    async (targetMode: UserActiveMode) => {
+      if (modeSwitchLockRef.current || signOutLockRef.current) {
+        return;
+      }
+
+      modeSwitchLockRef.current = true;
+      setIsSwitchingMode(true);
+      setModeSwitchError(null);
+      setSignOutError(null);
+
+      abortControllerRef.current?.abort();
+      const controller = new AbortController();
+      abortControllerRef.current = controller;
+
+      try {
+        const result = await updateActiveMode(
+          { active_mode: targetMode },
+          {
+            baseUrl: apiBaseUrl,
+            signal: controller.signal,
+          },
+        );
+
+        if (result.ok) {
+          setSessionOverride({
+            base: initialSession,
+            session: { status: "authenticated", user: result.data.user },
+          });
+          setModeSwitchError(null);
+
+          if (
+            result.data.user.active_mode === "guest" &&
+            (pathname === "/host" || pathname.startsWith("/host/"))
+          ) {
+            router.push("/");
+          }
+          router.refresh();
+          return;
+        }
+
+        if (result.kind === "api" && result.status === 401) {
+          setSessionOverride({
+            base: initialSession,
+            session: { status: "unauthenticated" },
+          });
+          setModeSwitchError(null);
+          router.refresh();
+          brandLinkRef.current?.focus();
+          return;
+        }
+
+        setModeSwitchError({
+          kind: result.kind,
+          message: result.message,
+          targetMode,
+        });
+      } catch (error) {
+        if (!isAbortError(error, controller.signal)) {
+          setModeSwitchError({
+            kind: "network",
+            message:
+              "Unable to reach the local Mini-airbnb API. Check that the server is running and try again.",
+            targetMode,
+          });
+        }
+      } finally {
+        modeSwitchLockRef.current = false;
+        setIsSwitchingMode(false);
+      }
+    },
+    [apiBaseUrl, initialSession, pathname, router],
+  );
 
   const handleRetrySession = useCallback(async () => {
     if (retrySessionLockRef.current) {
@@ -154,12 +264,12 @@ export function SiteHeader({ apiBaseUrl, initialSession }: SiteHeaderProps) {
     }
   }, [apiBaseUrl, initialSession, router]);
 
+  const activeMode =
+    session.status === "authenticated" ? session.user.active_mode : null;
   const modeLabel =
-    session.status === "authenticated"
-      ? session.user.active_mode === "host"
-        ? "Host"
-        : "Guest"
-      : null;
+    activeMode === "host" ? "Host" : activeMode === "guest" ? "Guest" : null;
+  const nextMode: UserActiveMode = activeMode === "host" ? "guest" : "host";
+  const navItems = activeMode === "host" ? HOST_NAV_ITEMS : GUEST_NAV_ITEMS;
 
   return (
     <header className="border-b border-border bg-surface-elevated">
@@ -198,12 +308,18 @@ export function SiteHeader({ apiBaseUrl, initialSession }: SiteHeaderProps) {
         >
           {session.status === "authenticated" ? (
             <>
-              <div className="flex min-w-0 items-center gap-2">
-                <div className="min-w-0 text-left sm:text-right">
-                  <p className="max-w-40 truncate text-sm font-semibold text-ink sm:max-w-52">
+              <div className="flex min-w-0 items-center gap-2.5">
+                <UserAvatar
+                  fullName={session.user.full_name}
+                  avatarUrl={session.user.avatar_url}
+                  apiBaseUrl={apiBaseUrl}
+                  size="sm"
+                />
+                <div className="min-w-0 text-left">
+                  <p className="max-w-32 truncate text-sm font-semibold text-ink sm:max-w-44">
                     {session.user.full_name}
                   </p>
-                  <p className="max-w-40 truncate text-xs text-ink-muted sm:max-w-52">
+                  <p className="max-w-32 truncate text-xs text-ink-muted sm:max-w-44">
                     {session.user.email}
                   </p>
                 </div>
@@ -240,6 +356,73 @@ export function SiteHeader({ apiBaseUrl, initialSession }: SiteHeaderProps) {
           )}
         </nav>
       </div>
+
+      {session.status === "authenticated" ? (
+        <div className="border-t border-border bg-surface">
+          <div className="mx-auto flex max-w-3xl flex-wrap items-center justify-between gap-2 px-4 py-2 sm:px-6">
+            <nav
+              aria-label="Primary navigation"
+              className="flex min-w-0 flex-wrap items-center gap-1.5"
+            >
+              {navItems.map((item) => {
+                const active = isNavItemActive(pathname, item.href);
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    aria-current={active ? "page" : undefined}
+                    className={
+                      active
+                        ? "inline-flex min-h-11 shrink-0 items-center justify-center rounded-xl bg-surface-elevated px-3.5 py-2 text-sm font-semibold text-accent shadow-2xs ring-1 ring-border focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                        : "inline-flex min-h-11 shrink-0 items-center justify-center rounded-xl px-3.5 py-2 text-sm font-medium text-ink-muted transition-colors hover:bg-surface-subtle hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                    }
+                  >
+                    {item.label}
+                  </Link>
+                );
+              })}
+            </nav>
+
+            <button
+              type="button"
+              onClick={() => {
+                void handleModeSwitch(nextMode);
+              }}
+              disabled={isSwitchingMode || isSigningOut}
+              className="inline-flex min-h-11 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-border bg-surface-elevated px-3.5 py-2 text-sm font-semibold text-ink transition-colors hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {isSwitchingMode
+                ? "Switching..."
+                : activeMode === "host"
+                  ? "Switch to Guest"
+                  : "Switch to Host"}
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      {session.status === "authenticated" && modeSwitchError ? (
+        <div className="border-t border-danger-border bg-danger-surface">
+          <div
+            role="alert"
+            className="mx-auto flex max-w-3xl flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm text-danger sm:px-6"
+          >
+            <p className="min-w-0 flex-1 leading-relaxed">
+              {modeSwitchError.message}
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                void handleModeSwitch(modeSwitchError.targetMode);
+              }}
+              disabled={isSwitchingMode}
+              className="inline-flex min-h-11 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-danger-border bg-surface-elevated px-3.5 py-2 text-sm font-semibold text-danger transition-colors hover:bg-danger-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              Retry
+            </button>
+          </div>
+        </div>
+      ) : null}
 
       {session.status === "authenticated" && signOutError ? (
         <div className="border-t border-danger-border bg-danger-surface">

@@ -48,6 +48,20 @@ export interface AuthMeResponse {
   user: AuthUser;
 }
 
+export interface ProfileResponse {
+  user: AuthUser;
+}
+
+export interface UpdateProfileInput {
+  full_name?: string;
+  phone?: string | null;
+  bio?: string | null;
+}
+
+export interface UpdateModeInput {
+  active_mode: UserActiveMode;
+}
+
 export interface MessageResponse {
   message: string;
 }
