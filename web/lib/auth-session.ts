@@ -18,14 +18,25 @@ export type ServerAuthSession =
 
 const MAX_SESSION_COOKIE_LENGTH = 512;
 
-export async function getServerAuthSession(
-  apiBaseUrl?: string,
-): Promise<ServerAuthSession> {
+export async function getServerSessionCookieHeader(): Promise<string | null> {
   // Read cookies outside any catch block so Next.js dynamic bail-out signals propagate.
   const cookieStore = await cookies();
   const sessionCookie = cookieStore.get(SESSION_COOKIE_NAME)?.value?.trim();
 
   if (!sessionCookie || sessionCookie.length > MAX_SESSION_COOKIE_LENGTH) {
+    return null;
+  }
+
+  // Percent-encode so malformed cookie bytes never break the outbound Cookie header.
+  return `${SESSION_COOKIE_NAME}=${encodeURIComponent(sessionCookie)}`;
+}
+
+export async function getServerAuthSession(
+  apiBaseUrl?: string,
+): Promise<ServerAuthSession> {
+  const cookieHeader = await getServerSessionCookieHeader();
+
+  if (!cookieHeader) {
     return { status: "unauthenticated" };
   }
 
@@ -39,8 +50,7 @@ export async function getServerAuthSession(
     const result = await fetchCurrentUser({
       baseUrl: resolvedApiBaseUrl,
       headers: {
-        // Percent-encode so malformed cookie bytes never break the outbound Cookie header.
-        Cookie: `${SESSION_COOKIE_NAME}=${encodeURIComponent(sessionCookie)}`,
+        Cookie: cookieHeader,
       },
       signal: AbortSignal.timeout(5_000),
     });

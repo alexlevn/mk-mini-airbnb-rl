@@ -2,8 +2,14 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { SiteHeader } from "@/components/site-header";
 import { UserAvatar } from "@/components/user-avatar";
+import { HostListingsDashboard } from "@/features/host-listings";
 import { resolveApiBaseUrl } from "@/lib/api/health";
-import { getServerAuthSession } from "@/lib/auth-session";
+import { fetchHostListings } from "@/lib/api/listings";
+import {
+  getServerAuthSession,
+  getServerSessionCookieHeader,
+} from "@/lib/auth-session";
+import type { HostListing } from "@/types/api";
 
 // Read runtime API_BASE_URL and session cookie per request without caching across users.
 export const dynamic = "force-dynamic";
@@ -20,6 +26,35 @@ export default async function HostPage() {
     process.env.NEXT_PUBLIC_API_BASE_URL,
   );
   const session = await getServerAuthSession(apiBaseUrl);
+
+  let initialListings: HostListing[] = [];
+  let initialListingsError: string | null = null;
+
+  if (session.status === "authenticated") {
+    // Read cookies outside try/catch so Next.js dynamic bail-out signals propagate.
+    const cookieHeader = await getServerSessionCookieHeader();
+
+    if (cookieHeader) {
+      try {
+        const listingsResult = await fetchHostListings({
+          baseUrl: apiBaseUrl,
+          headers: {
+            Cookie: cookieHeader,
+          },
+          signal: AbortSignal.timeout(5_000),
+        });
+
+        if (listingsResult.ok) {
+          initialListings = listingsResult.data.listings;
+        } else {
+          initialListingsError = listingsResult.message;
+        }
+      } catch {
+        initialListingsError =
+          "Unable to load your listings from the local Mini-airbnb API. Check that the server is running and try again.";
+      }
+    }
+  }
 
   return (
     <div className="min-h-dvh bg-surface">
@@ -140,35 +175,29 @@ export default async function HostPage() {
               </div>
             </section>
 
-            <section
-              aria-label="Host workspace sections"
-              className="grid grid-cols-1 gap-4 sm:grid-cols-2"
-            >
-              <div className="min-w-0 rounded-2xl border border-dashed border-border bg-surface-elevated p-5">
-                <p className="text-xs font-semibold uppercase tracking-wider text-ink-muted">
-                  Coming soon
-                </p>
-                <h2 className="mt-1 text-base font-semibold text-ink">
-                  Your Listings
-                </h2>
-                <p className="mt-2 text-sm leading-relaxed text-ink-muted">
-                  No stays published yet. Draft creation, photo uploads, and
-                  listing publishing will be available in the next phase.
-                </p>
-              </div>
+            <HostListingsDashboard
+              apiBaseUrl={apiBaseUrl}
+              initialListings={initialListings}
+              initialError={initialListingsError}
+            />
 
-              <div className="min-w-0 rounded-2xl border border-dashed border-border bg-surface-elevated p-5">
-                <p className="text-xs font-semibold uppercase tracking-wider text-ink-muted">
-                  Coming soon
-                </p>
-                <h2 className="mt-1 text-base font-semibold text-ink">
-                  Booking Requests
-                </h2>
-                <p className="mt-2 text-sm leading-relaxed text-ink-muted">
-                  No guest requests pending yet. Incoming reservation requests
-                  and approval actions will appear here.
-                </p>
-              </div>
+            <section
+              aria-labelledby="host-booking-requests-heading"
+              className="rounded-2xl border border-dashed border-border bg-surface-elevated p-5"
+            >
+              <p className="text-xs font-semibold uppercase tracking-wider text-ink-muted">
+                Coming soon
+              </p>
+              <h2
+                id="host-booking-requests-heading"
+                className="mt-1 text-base font-semibold text-ink"
+              >
+                Booking Requests
+              </h2>
+              <p className="mt-2 text-sm leading-relaxed text-ink-muted">
+                No guest requests pending yet. Incoming reservation requests and
+                approval actions will appear here.
+              </p>
             </section>
           </>
         )}

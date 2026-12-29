@@ -76,3 +76,147 @@ export interface ValidationIssue {
 }
 
 export type FieldErrors = Partial<Record<string, string>>;
+
+export type PropertyType =
+  | "apartment"
+  | "house"
+  | "villa"
+  | "studio"
+  | "private_room";
+
+export type ListingAmenity =
+  | "wifi"
+  | "kitchen"
+  | "ac"
+  | "washer"
+  | "parking"
+  | "pool"
+  | "workspace"
+  | "tv"
+  | "pet_friendly"
+  | "self_checkin";
+
+export type CancellationPolicy = "flexible" | "moderate" | "strict";
+
+export type ListingStatus = "draft" | "published" | "unlisted" | "suspended";
+
+export type HostMutableListingStatus = "draft" | "published" | "unlisted";
+
+export interface ListingPhoto {
+  id: string;
+  listing_id: string;
+  url: string;
+  sort_order: number;
+  created_at: string;
+}
+
+export interface HostListing {
+  id: string;
+  host_id: string;
+  title: string;
+  description: string;
+  property_type: PropertyType;
+  city: string;
+  neighborhood: string;
+  full_address: string;
+  check_in_instructions: string | null;
+  house_rules: string | null;
+  max_guests: number;
+  bedrooms: number;
+  beds: number;
+  bathrooms: number;
+  amenities: ListingAmenity[];
+  nightly_price_cents: number;
+  cleaning_fee_cents: number;
+  min_nights: number;
+  cancellation_policy: CancellationPolicy;
+  status: ListingStatus;
+  avg_rating: number | null;
+  review_count: number;
+  photos: ListingPhoto[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PublicListingSummary {
+  id: string;
+  host_id: string;
+  title: string;
+  description: string;
+  property_type: PropertyType;
+  city: string;
+  neighborhood: string;
+  house_rules: string | null;
+  max_guests: number;
+  bedrooms: number;
+  beds: number;
+  bathrooms: number;
+  amenities: ListingAmenity[];
+  nightly_price_cents: number;
+  cleaning_fee_cents: number;
+  min_nights: number;
+  cancellation_policy: CancellationPolicy;
+  status: ListingStatus;
+  avg_rating: number | null;
+  review_count: number;
+  photos: ListingPhoto[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CreateHostListingInput {
+  title: string;
+  description?: string;
+  property_type: PropertyType;
+  city: string;
+  neighborhood: string;
+  full_address?: string;
+  check_in_instructions?: string | null;
+  house_rules?: string | null;
+  max_guests: number;
+  bedrooms: number;
+  beds: number;
+  bathrooms: number;
+  amenities?: ListingAmenity[];
+  nightly_price_cents: number;
+  cleaning_fee_cents?: number;
+  min_nights?: number;
+  cancellation_policy?: CancellationPolicy;
+}
+
+export interface UpdateHostListingInput {
+  title?: string;
+  description?: string;
+  property_type?: PropertyType;
+  city?: string;
+  neighborhood?: string;
+  full_address?: string;
+  check_in_instructions?: string | null;
+  house_rules?: string | null;
+  max_guests?: number;
+  bedrooms?: number;
+  beds?: number;
+  bathrooms?: number;
+  amenities?: ListingAmenity[];
+  nightly_price_cents?: number;
+  cleaning_fee_cents?: number;
+  min_nights?: number;
+  cancellation_policy?: CancellationPolicy;
+}
+
+export interface HostListingResponse {
+  listing: HostListing;
+}
+
+export interface HostListingsResponse {
+  listings: HostListing[];
+}
+
+export interface ListingPhotoCreatedResponse {
+  listing: HostListing;
+  photo: ListingPhoto;
+}
+
+export interface PublicListingsResponse {
+  listings: PublicListingSummary[];
+}
