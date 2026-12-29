@@ -474,7 +474,7 @@ export async function addListingPhoto(
 
     const [countRow] = await tx
       .select({
-        count: sql<number>`count(*)::integer`,
+        count: sql<number>`count(*)::integer`.mapWith(Number),
       })
       .from(listingPhotos)
       .where(eq(listingPhotos.listingId, listingId));
@@ -539,6 +539,7 @@ export async function reorderListingPhotos(
     const requestedIds = new Set(photoIds);
 
     if (
+      photoIds.length === 0 ||
       photoIds.length !== existingPhotos.length ||
       requestedIds.size !== existingIds.size ||
       photoIds.some((id) => !existingIds.has(id))
