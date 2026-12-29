@@ -8,6 +8,7 @@ struct MiniAirbnbApp: App {
         WindowGroup {
             AuthRoute(
                 authRepository: container.authRepository,
+                profileRepository: container.profileRepository,
                 healthRepository: container.healthRepository,
                 apiBaseURLDisplay: container.apiBaseURL.absoluteString
             )

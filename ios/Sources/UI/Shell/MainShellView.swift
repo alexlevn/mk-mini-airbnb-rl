@@ -1,0 +1,729 @@
+import Foundation
+import MiniAirbnbCore
+import SwiftUI
+
+enum MainShellTab: Hashable {
+    case explore
+    case trips
+    case listings
+    case bookings
+    case profile
+}
+
+struct MainShellView: View {
+    let user: AuthUser
+    let isSigningOut: Bool
+    let authBannerError: String?
+    let isAuthNetworkError: Bool
+    let onSignOut: () -> Void
+    let onRetryAuth: () -> Void
+    let onOpenHealthStatus: () -> Void
+
+    @State private var profileViewModel: ProfileViewModel
+    @State private var selectedTab: MainShellTab
+    @State private var pendingAction: PendingShellAction?
+    @State private var nextActionID = 0
+
+    init(
+        user: AuthUser,
+        profileRepository: any ProfileRepository,
+        isSigningOut: Bool,
+        authBannerError: String?,
+        isAuthNetworkError: Bool,
+        onUserUpdated: @escaping @MainActor (AuthUser) -> Void,
+        onSignOut: @escaping () -> Void,
+        onRetryAuth: @escaping () -> Void,
+        onOpenHealthStatus: @escaping () -> Void
+    ) {
+        self.user = user
+        self.isSigningOut = isSigningOut
+        self.authBannerError = authBannerError
+        self.isAuthNetworkError = isAuthNetworkError
+        self.onSignOut = onSignOut
+        self.onRetryAuth = onRetryAuth
+        self.onOpenHealthStatus = onOpenHealthStatus
+        _profileViewModel = State(
+            initialValue: ProfileViewModel(
+                initialUser: user,
+                repository: profileRepository,
+                onUserUpdated: onUserUpdated
+            )
+        )
+        _selectedTab = State(initialValue: user.activeMode == .host ? .listings : .explore)
+    }
+
+    private var activeUser: AuthUser {
+        profileViewModel.user
+    }
+
+    private var isBusy: Bool {
+        profileViewModel.isSavingProfile
+            || profileViewModel.isUploadingAvatar
+            || profileViewModel.isSwitchingMode
+            || isSigningOut
+    }
+
+    var body: some View {
+        TabView(selection: $selectedTab) {
+            switch activeUser.activeMode {
+            case .guest:
+                Tab("Explore", systemImage: "magnifyingglass", value: MainShellTab.explore) {
+                    exploreTab
+                }
+                Tab("Trips", systemImage: "suitcase", value: MainShellTab.trips) {
+                    tripsTab
+                }
+            case .host:
+                Tab("Listings", systemImage: "house", value: MainShellTab.listings) {
+                    listingsTab
+                }
+                Tab("Bookings", systemImage: "calendar.badge.clock", value: MainShellTab.bookings) {
+                    bookingsTab
+                }
+            }
+
+            Tab("Profile", systemImage: "person.crop.circle", value: MainShellTab.profile) {
+                profileTab
+            }
+        }
+        .tint(AppTheme.Colors.accent)
+        .task {
+            await profileViewModel.refreshProfile()
+        }
+        .task(id: pendingAction) {
+            guard let action = pendingAction else {
+                return
+            }
+            await perform(action.kind)
+        }
+        .onChange(of: user) { _, updatedUser in
+            profileViewModel.syncUser(updatedUser)
+        }
+        .onChange(of: activeUser.activeMode) { _, newMode in
+            reconcileSelectedTab(for: newMode)
+        }
+    }
+
+    private var exploreTab: some View {
+        NavigationStack {
+            GuestExploreTabView(
+                user: activeUser,
+                resolvedAvatarURL: profileViewModel.resolvedAvatarURL,
+                bannerError: profileViewModel.bannerError,
+                isNetworkError: profileViewModel.isNetworkError,
+                infoMessage: profileViewModel.infoMessage,
+                authBannerError: authBannerError,
+                isAuthNetworkError: isAuthNetworkError,
+                isRetrying: profileViewModel.isRefreshing || profileViewModel.isSwitchingMode,
+                isSigningOut: isSigningOut,
+                onRetry: { enqueue(.retryProfileAction) },
+                onRetryAuth: onRetryAuth,
+                onOpenProfile: { selectedTab = .profile },
+                onOpenHealthStatus: onOpenHealthStatus
+            )
+            .toolbar {
+                modeSwitchToolbarItem
+            }
+        }
+    }
+
+    private var tripsTab: some View {
+        NavigationStack {
+            ShellPlaceholderTabView(
+                navigationTitle: "Trips",
+                iconName: "suitcase",
+                heading: "Your trips",
+                description:
+                    "Confirmed stays, pending booking requests, and past trip history will appear here.",
+                bannerError: profileViewModel.bannerError,
+                isNetworkError: profileViewModel.isNetworkError,
+                infoMessage: profileViewModel.infoMessage,
+                authBannerError: authBannerError,
+                isAuthNetworkError: isAuthNetworkError,
+                isRetrying: profileViewModel.isRefreshing || profileViewModel.isSwitchingMode,
+                isSigningOut: isSigningOut,
+                onRetry: { enqueue(.retryProfileAction) },
+                onRetryAuth: onRetryAuth
+            )
+            .toolbar {
+                modeSwitchToolbarItem
+            }
+        }
+    }
+
+    private var listingsTab: some View {
+        NavigationStack {
+            HostListingsTabView(
+                user: activeUser,
+                resolvedAvatarURL: profileViewModel.resolvedAvatarURL,
+                bannerError: profileViewModel.bannerError,
+                isNetworkError: profileViewModel.isNetworkError,
+                infoMessage: profileViewModel.infoMessage,
+                authBannerError: authBannerError,
+                isAuthNetworkError: isAuthNetworkError,
+                isRetrying: profileViewModel.isRefreshing || profileViewModel.isSwitchingMode,
+                isSigningOut: isSigningOut,
+                onRetry: { enqueue(.retryProfileAction) },
+                onRetryAuth: onRetryAuth,
+                onOpenProfile: { selectedTab = .profile },
+                onOpenHealthStatus: onOpenHealthStatus
+            )
+            .toolbar {
+                modeSwitchToolbarItem
+            }
+        }
+    }
+
+    private var bookingsTab: some View {
+        NavigationStack {
+            ShellPlaceholderTabView(
+                navigationTitle: "Bookings",
+                iconName: "calendar.badge.clock",
+                heading: "Guest bookings",
+                description:
+                    "Incoming reservation requests and upcoming guest stays for your listings will appear here.",
+                bannerError: profileViewModel.bannerError,
+                isNetworkError: profileViewModel.isNetworkError,
+                infoMessage: profileViewModel.infoMessage,
+                authBannerError: authBannerError,
+                isAuthNetworkError: isAuthNetworkError,
+                isRetrying: profileViewModel.isRefreshing || profileViewModel.isSwitchingMode,
+                isSigningOut: isSigningOut,
+                onRetry: { enqueue(.retryProfileAction) },
+                onRetryAuth: onRetryAuth
+            )
+            .toolbar {
+                modeSwitchToolbarItem
+            }
+        }
+    }
+
+    private var profileTab: some View {
+        NavigationStack {
+            ProfileRoute(
+                viewModel: profileViewModel,
+                isSigningOut: isSigningOut,
+                authBannerError: authBannerError,
+                isAuthNetworkError: isAuthNetworkError,
+                onSwitchMode: { targetMode in
+                    enqueue(.switchMode(targetMode))
+                },
+                onSignOut: onSignOut,
+                onRetryAuth: onRetryAuth,
+                onOpenHealthStatus: onOpenHealthStatus
+            )
+            .toolbar {
+                modeSwitchToolbarItem
+            }
+        }
+    }
+
+    @ToolbarContentBuilder
+    private var modeSwitchToolbarItem: some ToolbarContent {
+        ToolbarItem(placement: .topBarTrailing) {
+            ModeSwitchToolbarButton(
+                activeMode: activeUser.activeMode,
+                isSwitching: profileViewModel.isSwitchingMode,
+                isDisabled: isBusy,
+                onSwitchMode: { targetMode in
+                    enqueue(.switchMode(targetMode))
+                }
+            )
+        }
+    }
+
+    private func reconcileSelectedTab(for mode: UserMode) {
+        switch mode {
+        case .guest:
+            if selectedTab == .listings || selectedTab == .bookings {
+                selectedTab = .explore
+            }
+        case .host:
+            if selectedTab == .explore || selectedTab == .trips {
+                selectedTab = .listings
+            }
+        }
+    }
+
+    private func enqueue(_ kind: PendingShellAction.Kind) {
+        guard !isBusy else {
+            return
+        }
+        nextActionID += 1
+        pendingAction = PendingShellAction(id: nextActionID, kind: kind)
+    }
+
+    private func perform(_ kind: PendingShellAction.Kind) async {
+        switch kind {
+        case .switchMode(let targetMode):
+            await profileViewModel.switchMode(to: targetMode)
+        case .retryProfileAction:
+            await profileViewModel.retryLastAction()
+        }
+    }
+}
+
+private struct PendingShellAction: Equatable {
+    enum Kind: Equatable {
+        case switchMode(UserMode)
+        case retryProfileAction
+    }
+
+    let id: Int
+    let kind: Kind
+}
+
+private struct ModeSwitchToolbarButton: View {
+    let activeMode: UserMode
+    let isSwitching: Bool
+    let isDisabled: Bool
+    let onSwitchMode: (UserMode) -> Void
+
+    private var targetMode: UserMode {
+        activeMode == .guest ? .host : .guest
+    }
+
+    var body: some View {
+        Button(action: { onSwitchMode(targetMode) }) {
+            HStack(spacing: 6) {
+                if isSwitching {
+                    ProgressView()
+                        .controlSize(.small)
+                        .accessibilityHidden(true)
+                }
+                Text(buttonTitle)
+                    .font(AppTheme.Fonts.buttonLabel)
+            }
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .disabled(isDisabled)
+        .accessibilityLabel(accessibilityLabel)
+    }
+
+    private var buttonTitle: LocalizedStringKey {
+        if isSwitching {
+            return "Switching..."
+        }
+        return targetMode == .host ? "Switch to Host" : "Switch to Guest"
+    }
+
+    private var accessibilityLabel: LocalizedStringKey {
+        if isSwitching {
+            return "Switching mode"
+        }
+        return targetMode == .host ? "Switch to Host mode" : "Switch to Guest mode"
+    }
+}
+
+private struct ShellFeedbackSection: View {
+    let bannerError: String?
+    let isNetworkError: Bool
+    let infoMessage: String?
+    let authBannerError: String?
+    let isAuthNetworkError: Bool
+    let isRetrying: Bool
+    let isSigningOut: Bool
+    let onRetry: () -> Void
+    let onRetryAuth: () -> Void
+
+    var body: some View {
+        if let infoMessage {
+            AuthInfoBanner(message: infoMessage)
+        }
+
+        if let bannerError {
+            AuthErrorBanner(
+                message: bannerError,
+                isNetworkError: isNetworkError,
+                isRetrying: isRetrying,
+                onRetry: onRetry
+            )
+        }
+
+        if let authBannerError {
+            AuthErrorBanner(
+                message: authBannerError,
+                isNetworkError: isAuthNetworkError,
+                isRetrying: isSigningOut,
+                onRetry: onRetryAuth
+            )
+        }
+    }
+}
+
+private struct ShellProfileSummaryCard: View {
+    let user: AuthUser
+    let resolvedAvatarURL: URL?
+    let subtitle: LocalizedStringKey
+    let onOpenProfile: () -> Void
+
+    var body: some View {
+        AuthCard {
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .center, spacing: 12) {
+                    UserAvatarView(
+                        fullName: user.fullName,
+                        avatarURL: resolvedAvatarURL,
+                        size: 48
+                    )
+                    identityBlock
+                    Spacer(minLength: 8)
+                    UserModeBadge(mode: user.activeMode)
+                }
+
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(alignment: .center, spacing: 12) {
+                        UserAvatarView(
+                            fullName: user.fullName,
+                            avatarURL: resolvedAvatarURL,
+                            size: 48
+                        )
+                        identityBlock
+                    }
+                    UserModeBadge(mode: user.activeMode)
+                }
+            }
+
+            if let bio = user.bio, !bio.isEmpty {
+                Text(bio)
+                    .font(AppTheme.Fonts.subheadline)
+                    .foregroundStyle(AppTheme.Colors.secondaryText)
+                    .lineLimit(2)
+            } else {
+                Text(subtitle)
+                    .font(AppTheme.Fonts.subheadline)
+                    .foregroundStyle(AppTheme.Colors.secondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Button(action: onOpenProfile) {
+                Label {
+                    Text("Edit profile")
+                        .font(AppTheme.Fonts.buttonLabel)
+                } icon: {
+                    Image(systemName: "person.crop.circle")
+                        .accessibilityHidden(true)
+                }
+                .frame(maxWidth: .infinity, minHeight: 44)
+            }
+            .buttonStyle(.bordered)
+            .tint(AppTheme.Colors.accent)
+        }
+    }
+
+    private var identityBlock: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(user.fullName)
+                .font(AppTheme.Fonts.cardTitle)
+                .foregroundStyle(AppTheme.Colors.primaryText)
+                .lineLimit(1)
+
+            Text(user.email)
+                .font(AppTheme.Fonts.subheadline)
+                .foregroundStyle(AppTheme.Colors.secondaryText)
+                .lineLimit(1)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+private struct GuestExploreTabView: View {
+    let user: AuthUser
+    let resolvedAvatarURL: URL?
+    let bannerError: String?
+    let isNetworkError: Bool
+    let infoMessage: String?
+    let authBannerError: String?
+    let isAuthNetworkError: Bool
+    let isRetrying: Bool
+    let isSigningOut: Bool
+    let onRetry: () -> Void
+    let onRetryAuth: () -> Void
+    let onOpenProfile: () -> Void
+    let onOpenHealthStatus: () -> Void
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                ShellFeedbackSection(
+                    bannerError: bannerError,
+                    isNetworkError: isNetworkError,
+                    infoMessage: infoMessage,
+                    authBannerError: authBannerError,
+                    isAuthNetworkError: isAuthNetworkError,
+                    isRetrying: isRetrying,
+                    isSigningOut: isSigningOut,
+                    onRetry: onRetry,
+                    onRetryAuth: onRetryAuth
+                )
+
+                ShellProfileSummaryCard(
+                    user: user,
+                    resolvedAvatarURL: resolvedAvatarURL,
+                    subtitle: "Add a photo and short bio so hosts recognize your profile.",
+                    onOpenProfile: onOpenProfile
+                )
+
+                ShellSectionCard(
+                    iconName: "magnifyingglass",
+                    heading: "Explore stays",
+                    description:
+                        "Browse published stays, filter by dates and guest count, and review transparent nightly pricing here."
+                )
+
+                ShellApiStatusCard(
+                    isDisabled: isSigningOut,
+                    onOpenHealthStatus: onOpenHealthStatus
+                )
+            }
+            .padding(16)
+        }
+        .background(AppTheme.Colors.background)
+        .navigationTitle("Explore")
+        .navigationBarTitleDisplayMode(.large)
+    }
+}
+
+private struct HostListingsTabView: View {
+    let user: AuthUser
+    let resolvedAvatarURL: URL?
+    let bannerError: String?
+    let isNetworkError: Bool
+    let infoMessage: String?
+    let authBannerError: String?
+    let isAuthNetworkError: Bool
+    let isRetrying: Bool
+    let isSigningOut: Bool
+    let onRetry: () -> Void
+    let onRetryAuth: () -> Void
+    let onOpenProfile: () -> Void
+    let onOpenHealthStatus: () -> Void
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                ShellFeedbackSection(
+                    bannerError: bannerError,
+                    isNetworkError: isNetworkError,
+                    infoMessage: infoMessage,
+                    authBannerError: authBannerError,
+                    isAuthNetworkError: isAuthNetworkError,
+                    isRetrying: isRetrying,
+                    isSigningOut: isSigningOut,
+                    onRetry: onRetry,
+                    onRetryAuth: onRetryAuth
+                )
+
+                ShellProfileSummaryCard(
+                    user: user,
+                    resolvedAvatarURL: resolvedAvatarURL,
+                    subtitle: "Keep your host profile and photo up to date for incoming guests.",
+                    onOpenProfile: onOpenProfile
+                )
+
+                ShellSectionCard(
+                    iconName: "house",
+                    heading: "Your listings",
+                    description:
+                        "Create stays, upload property photos, set nightly prices, and manage calendar availability from this workspace."
+                )
+
+                ShellApiStatusCard(
+                    isDisabled: isSigningOut,
+                    onOpenHealthStatus: onOpenHealthStatus
+                )
+            }
+            .padding(16)
+        }
+        .background(AppTheme.Colors.background)
+        .navigationTitle("Listings")
+        .navigationBarTitleDisplayMode(.large)
+    }
+}
+
+private struct ShellPlaceholderTabView: View {
+    let navigationTitle: LocalizedStringKey
+    let iconName: String
+    let heading: LocalizedStringKey
+    let description: LocalizedStringKey
+    let bannerError: String?
+    let isNetworkError: Bool
+    let infoMessage: String?
+    let authBannerError: String?
+    let isAuthNetworkError: Bool
+    let isRetrying: Bool
+    let isSigningOut: Bool
+    let onRetry: () -> Void
+    let onRetryAuth: () -> Void
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                ShellFeedbackSection(
+                    bannerError: bannerError,
+                    isNetworkError: isNetworkError,
+                    infoMessage: infoMessage,
+                    authBannerError: authBannerError,
+                    isAuthNetworkError: isAuthNetworkError,
+                    isRetrying: isRetrying,
+                    isSigningOut: isSigningOut,
+                    onRetry: onRetry,
+                    onRetryAuth: onRetryAuth
+                )
+
+                ShellSectionCard(
+                    iconName: iconName,
+                    heading: heading,
+                    description: description
+                )
+            }
+            .padding(16)
+        }
+        .background(AppTheme.Colors.background)
+        .navigationTitle(navigationTitle)
+        .navigationBarTitleDisplayMode(.large)
+    }
+}
+
+private struct ShellSectionCard: View {
+    let iconName: String
+    let heading: LocalizedStringKey
+    let description: LocalizedStringKey
+
+    var body: some View {
+        AuthCard {
+            Label {
+                Text(heading)
+                    .font(AppTheme.Fonts.cardTitle)
+                    .foregroundStyle(AppTheme.Colors.primaryText)
+            } icon: {
+                Image(systemName: iconName)
+                    .foregroundStyle(AppTheme.Colors.accent)
+                    .accessibilityHidden(true)
+            }
+
+            Text(description)
+                .font(AppTheme.Fonts.subheadline)
+                .foregroundStyle(AppTheme.Colors.secondaryText)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+private struct ShellApiStatusCard: View {
+    let isDisabled: Bool
+    let onOpenHealthStatus: () -> Void
+
+    var body: some View {
+        AuthCard {
+            Button(action: onOpenHealthStatus) {
+                Label {
+                    Text("Local API Status")
+                        .font(AppTheme.Fonts.buttonLabel)
+                } icon: {
+                    Image(systemName: "network")
+                        .accessibilityHidden(true)
+                }
+                .frame(maxWidth: .infinity, minHeight: 44)
+            }
+            .buttonStyle(.bordered)
+            .tint(AppTheme.Colors.accent)
+            .disabled(isDisabled)
+        }
+    }
+}
+
+private struct PreviewProfileRepository: ProfileRepository {
+    let user: AuthUser
+
+    var apiBaseURL: URL {
+        URL(filePath: "/")
+    }
+
+    func resolveAvatarURL(path: String?) -> URL? {
+        nil
+    }
+
+    func fetchProfile() async throws -> AuthUser {
+        user
+    }
+
+    func updateProfile(
+        fullName: String,
+        phone: String?,
+        bio: String?
+    ) async throws -> AuthUser {
+        user
+    }
+
+    func updateActiveMode(_ mode: UserMode) async throws -> AuthUser {
+        AuthUser(
+            id: user.id,
+            email: user.email,
+            fullName: user.fullName,
+            phone: user.phone,
+            avatarURL: user.avatarURL,
+            bio: user.bio,
+            activeMode: mode,
+            role: user.role,
+            createdAt: user.createdAt
+        )
+    }
+
+    func uploadAvatar(_ avatar: AvatarUploadData) async throws -> AuthUser {
+        user
+    }
+}
+
+#Preview("Guest Shell - Light") {
+    let previewUser = AuthUser(
+        id: "usr-1",
+        email: "alex@example.com",
+        fullName: "Alex Morgan",
+        phone: "+1 555 0100",
+        avatarURL: nil,
+        bio: "Weekend traveler looking for quiet mountain stays.",
+        activeMode: .guest,
+        role: .user,
+        createdAt: "2026-12-29T12:00:00.000Z"
+    )
+    MainShellView(
+        user: previewUser,
+        profileRepository: PreviewProfileRepository(user: previewUser),
+        isSigningOut: false,
+        authBannerError: nil,
+        isAuthNetworkError: false,
+        onUserUpdated: { _ in },
+        onSignOut: {},
+        onRetryAuth: {},
+        onOpenHealthStatus: {}
+    )
+    .preferredColorScheme(.light)
+}
+
+#Preview("Host Shell - Dark") {
+    let previewUser = AuthUser(
+        id: "usr-2",
+        email: "host@example.com",
+        fullName: "Jordan Lee",
+        phone: nil,
+        avatarURL: nil,
+        bio: nil,
+        activeMode: .host,
+        role: .user,
+        createdAt: "2026-12-29T12:00:00.000Z"
+    )
+    MainShellView(
+        user: previewUser,
+        profileRepository: PreviewProfileRepository(user: previewUser),
+        isSigningOut: false,
+        authBannerError: nil,
+        isAuthNetworkError: false,
+        onUserUpdated: { _ in },
+        onSignOut: {},
+        onRetryAuth: {},
+        onOpenHealthStatus: {}
+    )
+    .preferredColorScheme(.dark)
+}

@@ -7,15 +7,18 @@ struct AuthRoute: View {
     @State private var nextActionID = 0
     @State private var activeSheet: AuthSheet?
 
+    private let profileRepository: any ProfileRepository
     private let healthRepository: any HealthRepository
     private let apiBaseURLDisplay: String
 
     init(
         authRepository: any AuthRepository,
+        profileRepository: any ProfileRepository,
         healthRepository: any HealthRepository,
         apiBaseURLDisplay: String
     ) {
         _viewModel = State(initialValue: AuthViewModel(repository: authRepository))
+        self.profileRepository = profileRepository
         self.healthRepository = healthRepository
         self.apiBaseURLDisplay = apiBaseURLDisplay
     }
@@ -67,15 +70,21 @@ struct AuthRoute: View {
         case .unauthenticated(let step):
             unauthenticatedView(step: step, formState: formState)
         case .authenticated(let user):
-            SignedInHomeView(
+            MainShellView(
                 user: user,
+                profileRepository: profileRepository,
                 isSigningOut: viewModel.isSubmitting,
-                bannerError: viewModel.bannerError,
-                isNetworkError: viewModel.isNetworkError,
+                authBannerError: viewModel.bannerError,
+                isAuthNetworkError: viewModel.isNetworkError,
+                onUserUpdated: { updatedUser in
+                    viewModel.updateAuthenticatedUser(updatedUser)
+                },
                 onSignOut: { enqueue(.logout) },
-                onRetry: { enqueue(.retryLastAction) },
+                onRetryAuth: { enqueue(.retryLastAction) },
                 onOpenHealthStatus: { activeSheet = .healthStatus }
             )
+            // Reset shell state when switching to a different account.
+            .id(user.id)
         }
     }
 
