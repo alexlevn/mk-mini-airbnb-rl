@@ -8,7 +8,7 @@ Stages of the automated build pipeline for this project.
 | G1 | gate | Owner review: requirements | ✅ | auto-approved 12-29 21:25 |
 | R2 | agent | Roadmap | ✅ |  |
 | R3 | agent | Architecture & coding rules | ✅ |  |
-| R4 | agent | Roadmap & architecture review | ⏳ | attempt 1 |
+| R4 | agent | Roadmap & architecture review | ✅ |  |
 | G2 | gate | Owner review: roadmap + architecture | 🔲 |  |
 | P01 | agent | Plan: Cross-platform scaffold & local infrastructure | 🔲 |   |
 | B01 | runner | Build: Cross-platform scaffold & local infrastructure | 🔲 |   |
