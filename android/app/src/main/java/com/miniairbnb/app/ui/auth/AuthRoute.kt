@@ -1,6 +1,7 @@
 package com.miniairbnb.app.ui.auth
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,7 +14,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -46,6 +46,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -55,6 +56,8 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.miniairbnb.app.R
@@ -76,16 +79,6 @@ fun AuthRoute(
 
     LaunchedEffect(Unit) {
         viewModel.loadSessionIfNeeded()
-    }
-
-    if (isHealthStatusVisible) {
-        HealthStatusOverlay(
-            healthRepository = healthRepository,
-            apiBaseUrl = apiBaseUrl,
-            onClose = { isHealthStatusVisible = false },
-            modifier = modifier
-        )
-        return
     }
 
     val onFieldChange: (String) -> Unit = { field ->
@@ -113,6 +106,7 @@ fun AuthRoute(
             UnauthenticatedAuthFlow(
                 step = status.step,
                 uiState = uiState,
+                isBackEnabled = !isHealthStatusVisible,
                 onFieldChange = onFieldChange,
                 onNavigateToStep = viewModel::navigateToStep,
                 onSubmitLogin = viewModel::submitLogin,
@@ -136,12 +130,22 @@ fun AuthRoute(
             )
         }
     }
+
+    // Keep the underlying auth screen mounted in a full-screen dialog so form inputs survive checking API status.
+    if (isHealthStatusVisible) {
+        HealthStatusDialog(
+            healthRepository = healthRepository,
+            apiBaseUrl = apiBaseUrl,
+            onDismiss = { isHealthStatusVisible = false }
+        )
+    }
 }
 
 @Composable
 private fun UnauthenticatedAuthFlow(
     step: AuthScreenStep,
     uiState: AuthUiState,
+    isBackEnabled: Boolean,
     onFieldChange: (String) -> Unit,
     onNavigateToStep: (AuthScreenStep) -> Unit,
     onSubmitLogin: (email: String, password: String) -> Unit,
@@ -159,7 +163,7 @@ private fun UnauthenticatedAuthFlow(
         AuthScreenStep.RESET_PASSWORD -> AuthScreenStep.FORGOT_PASSWORD
     }
 
-    BackHandler(enabled = backTarget != null && !uiState.isSubmitting) {
+    BackHandler(enabled = isBackEnabled && backTarget != null && !uiState.isSubmitting) {
         backTarget?.let(onNavigateToStep)
     }
 
@@ -216,57 +220,55 @@ private fun UnauthenticatedAuthFlow(
 }
 
 @Composable
-private fun HealthStatusOverlay(
-    healthRepository: HealthRepository,
-    apiBaseUrl: String,
-    onClose: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    BackHandler(onBack = onClose)
-
-    // Leave top status bar insets to HealthScreen's inner Scaffold while consuming nav bar insets here.
-    Scaffold(
-        modifier = modifier.fillMaxSize(),
-        containerColor = MaterialTheme.colorScheme.background,
-        contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        bottomBar = {
-            Surface(color = MaterialTheme.colorScheme.surface) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .navigationBarsPadding()
-                ) {
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-                    Box(
+private fun HealthStatusDialog(healthRepository: HealthRepository, apiBaseUrl: String, onDismiss: () -> Unit) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        // Consume only the exact Scaffold padding so inner HealthScreen handles any remaining insets cleanly.
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
+            containerColor = MaterialTheme.colorScheme.background,
+            contentWindowInsets = WindowInsets(0, 0, 0, 0),
+            bottomBar = {
+                Surface(color = MaterialTheme.colorScheme.surface) {
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 20.dp, vertical = 12.dp),
-                        contentAlignment = Alignment.Center
+                            .navigationBarsPadding()
                     ) {
-                        Button(
-                            onClick = onClose,
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+                        Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .widthIn(max = 600.dp)
-                                .heightIn(min = 48.dp)
+                                .padding(horizontal = 20.dp, vertical = 12.dp),
+                            contentAlignment = Alignment.Center
                         ) {
-                            Text(text = stringResource(R.string.auth_action_done))
+                            Button(
+                                onClick = onDismiss,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .widthIn(max = 600.dp)
+                                    .heightIn(min = 48.dp)
+                            ) {
+                                Text(text = stringResource(R.string.auth_action_done))
+                            }
                         }
                     }
                 }
             }
-        }
-    ) { innerPadding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .consumeWindowInsets(WindowInsets.navigationBars)
-        ) {
-            HealthRoute(
-                repository = healthRepository,
-                apiBaseUrl = apiBaseUrl
-            )
+        ) { innerPadding ->
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+                    .consumeWindowInsets(innerPadding)
+            ) {
+                HealthRoute(
+                    repository = healthRepository,
+                    apiBaseUrl = apiBaseUrl
+                )
+            }
         }
     }
 }
@@ -476,9 +478,15 @@ internal fun AuthErrorBanner(
             }
 
             if (showRetry) {
+                val borderColor = if (isRetrying) {
+                    MaterialTheme.colorScheme.outline
+                } else {
+                    MaterialTheme.colorScheme.onErrorContainer
+                }
                 OutlinedButton(
                     onClick = onRetry,
                     enabled = !isRetrying,
+                    border = BorderStroke(1.dp, borderColor),
                     colors = ButtonDefaults.outlinedButtonColors(
                         contentColor = MaterialTheme.colorScheme.onErrorContainer
                     ),
@@ -566,10 +574,19 @@ internal fun AuthPasswordField(
             PasswordVisualTransformation()
         },
         trailingIcon = {
+            val toggleDescription = stringResource(
+                if (isPasswordVisible) {
+                    R.string.auth_content_desc_hide_password
+                } else {
+                    R.string.auth_content_desc_show_password
+                }
+            )
             TextButton(
                 onClick = { isPasswordVisible = !isPasswordVisible },
                 enabled = !isSubmitting,
-                modifier = Modifier.heightIn(min = 48.dp)
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .semantics { contentDescription = toggleDescription }
             ) {
                 Text(
                     text = stringResource(

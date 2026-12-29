@@ -36,6 +36,8 @@
     <string name="auth_action_done">Done</string>
     <string name="auth_action_show_password">Show</string>
     <string name="auth_action_hide_password">Hide</string>
+    <string name="auth_content_desc_show_password">Show password</string>
+    <string name="auth_content_desc_hide_password">Hide password</string>
     <string name="auth_label_full_name">Full name</string>
     <string name="auth_placeholder_full_name">Alex Morgan</string>
     <string name="auth_label_email">Email</string>

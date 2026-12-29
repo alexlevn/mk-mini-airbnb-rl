@@ -1,5 +1,6 @@
 package com.miniairbnb.app.ui.auth
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -117,9 +118,15 @@ fun SignedInHomeScreen(
                 Text(text = stringResource(R.string.auth_action_local_api_status))
             }
 
+            val signOutBorderColor = if (uiState.isSubmitting) {
+                MaterialTheme.colorScheme.outline
+            } else {
+                MaterialTheme.colorScheme.error
+            }
             OutlinedButton(
                 onClick = onSignOut,
                 enabled = !uiState.isSubmitting,
+                border = BorderStroke(1.dp, signOutBorderColor),
                 colors = ButtonDefaults.outlinedButtonColors(
                     contentColor = MaterialTheme.colorScheme.error
                 ),
