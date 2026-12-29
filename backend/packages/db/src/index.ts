@@ -26,6 +26,12 @@ export {
   type CreateSessionInput,
   type CreateUserInput,
 } from "./queries/auth.js";
+export {
+  updateUserActiveMode,
+  updateUserAvatar,
+  updateUserProfile,
+  type UpdateUserProfilePatch,
+} from "./queries/profile.js";
 export * as schema from "./schema.js";
 export {
   passwordResetTokens,

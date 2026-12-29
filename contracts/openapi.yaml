@@ -203,6 +203,223 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /api/v1/profile:
+    get:
+      operationId: getProfile
+      summary: Fetch the authenticated user's profile
+      tags:
+        - Profile
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      responses:
+        "200":
+          description: Authenticated user's profile.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProfileResponse"
+        "401":
+          description: Missing, invalid, or revoked session (`UNAUTHORIZED`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    patch:
+      operationId: updateProfile
+      summary: Update the authenticated user's profile fields (full_name, phone, bio)
+      tags:
+        - Profile
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateProfileRequest"
+      responses:
+        "200":
+          description: Profile updated successfully.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProfileResponse"
+        "400":
+          description: Request payload failed validation (`VALIDATION_ERROR`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Missing, invalid, or revoked session (`UNAUTHORIZED`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /api/v1/profile/mode:
+    patch:
+      operationId: updateActiveMode
+      summary: Switch the authenticated user's active UI mode between guest and host
+      tags:
+        - Profile
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateModeRequest"
+      responses:
+        "200":
+          description: Active mode updated without affecting the current session or profile data.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProfileResponse"
+        "400":
+          description: Request payload failed validation (`VALIDATION_ERROR`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Missing, invalid, or revoked session (`UNAUTHORIZED`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /api/v1/profile/avatar:
+    post:
+      operationId: uploadProfileAvatar
+      summary: Upload a new local avatar image (JPEG, PNG, or WebP, max 5 MB)
+      tags:
+        - Profile
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: "#/components/schemas/AvatarUploadRequest"
+      responses:
+        "200":
+          description: Avatar uploaded and profile updated with relative /uploads/avatars/<uuid>.<ext> path.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProfileResponse"
+        "400":
+          description: Missing file (`MISSING_FILE`), unsupported or forged image bytes (`INVALID_FILE_TYPE`), or file exceeding 5 MB (`FILE_TOO_LARGE`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Missing, invalid, or revoked session (`UNAUTHORIZED`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /api/v1/users/{userId}/profile:
+    patch:
+      operationId: updateUserProfileById
+      summary: Update a user's profile by ID with server-side ownership enforcement
+      tags:
+        - Profile
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          description: Target user's UUID.
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateProfileRequest"
+      responses:
+        "200":
+          description: Profile updated by its owner.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProfileResponse"
+        "400":
+          description: Invalid userId UUID or request payload failed validation (`VALIDATION_ERROR`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Missing, invalid, or revoked session (`UNAUTHORIZED`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Authenticated user does not own the target profile (`FORBIDDEN`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /uploads/{path}:
+    get:
+      operationId: getUploadedFile
+      summary: Serve a locally stored uploaded image file
+      tags:
+        - Uploads
+      parameters:
+        - name: path
+          in: path
+          required: true
+          description: Relative file path under /uploads/ (for example `avatars/<uuid>.png`).
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Image file contents.
+          headers:
+            X-Content-Type-Options:
+              description: Always set to `nosniff`.
+              schema:
+                type: string
+                example: nosniff
+            Cache-Control:
+              description: Immutable cache header for UUID-named uploaded images.
+              schema:
+                type: string
+                example: public, max-age=31536000, immutable
+          content:
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+            image/png:
+              schema:
+                type: string
+                format: binary
+            image/webp:
+              schema:
+                type: string
+                format: binary
+        "404":
+          description: Uploaded file not found or path rejected (`NOT_FOUND`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 components:
   securitySchemes:
     bearerAuth:
@@ -382,6 +599,55 @@ components:
       properties:
         user:
           $ref: "#/components/schemas/AuthUser"
+    ProfileResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - user
+      properties:
+        user:
+          $ref: "#/components/schemas/AuthUser"
+    UpdateProfileRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      description: Partial profile update requiring at least one of full_name, phone, or bio. Empty/whitespace phone or bio clears the field to null.
+      properties:
+        full_name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        phone:
+          type:
+            - string
+            - "null"
+          maxLength: 30
+        bio:
+          type:
+            - string
+            - "null"
+          maxLength: 500
+    UpdateModeRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - active_mode
+      properties:
+        active_mode:
+          type: string
+          enum:
+            - guest
+            - host
+    AvatarUploadRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - avatar
+      properties:
+        avatar:
+          type: string
+          format: binary
+          description: Image file in JPEG, PNG, or WebP format up to 5 MB (5,242,880 bytes), verified via magic bytes.
     MessageResponse:
       type: object
       additionalProperties: false

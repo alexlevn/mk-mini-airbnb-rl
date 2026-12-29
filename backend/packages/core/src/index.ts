@@ -47,3 +47,25 @@ export {
   type PasswordResetEmailMessage,
   type PasswordResetEmailParams,
 } from "./mailer.js";
+export {
+  updateModeSchema,
+  updateProfileSchema,
+  userIdParamSchema,
+  type UpdateModeInput,
+  type UpdateProfileInput,
+} from "./profile-schemas.js";
+export {
+  IMAGE_MIME_BY_EXTENSION,
+  MAX_AVATAR_BYTES,
+  deleteLocalUploadBestEffort,
+  detectImageFormat,
+  resolveSafeUploadFilePath,
+  saveLocalUpload,
+  validateAvatarBytes,
+  type AllowedImageExtension,
+  type AllowedImageMimeType,
+  type DetectedImageFormat,
+  type ResolvedUploadFile,
+  type SavedLocalUpload,
+  type UploadCategory,
+} from "./upload-storage.js";
