@@ -40,12 +40,16 @@ function escapeHtml(value: string): string {
 }
 
 export function createMailerTransport(config: MailerConfig): Transporter {
-  // Mailpit accepts plain local SMTP and fails if STARTTLS is forced with self-signed certs.
+  // Mailpit accepts plain local SMTP and fails if STARTTLS is forced with self-signed certs;
+  // bound SMTP timeouts so auth endpoints fail fast instead of hanging if Mailpit is down.
   return nodemailer.createTransport({
     host: config.host,
     port: config.port,
     secure: false,
     ignoreTLS: true,
+    connectionTimeout: 5_000,
+    greetingTimeout: 5_000,
+    socketTimeout: 10_000,
   });
 }
 

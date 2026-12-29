@@ -164,6 +164,14 @@ describe("WEB_BASE_URL config & password reset email", () => {
     expect(message.html).toContain(`href="${message.resetUrl}"`);
     expect(message.html).toContain("Alex &lt;Guest&gt;");
     expect(message.html).not.toContain("<Guest>");
+
+    const fallbackGreeting = buildPasswordResetEmail({
+      to: "guest@example.com",
+      fullName: "   ",
+      token,
+      webBaseUrl: "http://localhost:3514",
+    });
+    expect(fallbackGreeting.text).toContain("Hi there,");
   });
 
   it("sends password reset email through the provided transport", async () => {
