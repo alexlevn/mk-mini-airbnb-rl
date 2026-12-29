@@ -1,0 +1,31 @@
+{
+  "name": "mini-airbnb-backend",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "lint": "eslint .",
+    "typecheck": "tsc -b packages/core packages/db apps/api --emitDeclarationOnly",
+    "db:migrate": "npm run db:migrate --workspace=@mini-airbnb/db",
+    "db:migrate:test": "npm run db:migrate:test --workspace=@mini-airbnb/db",
+    "db:seed": "npm run db:seed --workspace=@mini-airbnb/db",
+    "test": "vitest",
+    "build": "tsc -b packages/core packages/db apps/api",
+    "dev": "tsx apps/api/src/index.ts"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.25.1",
+    "@types/node": "^22.15.3",
+    "eslint": "^9.25.1",
+    "globals": "^16.0.0",
+    "tsx": "^4.19.4",
+    "typescript": "^5.8.3",
+    "typescript-eslint": "^8.31.1",
+    "vitest": "^3.1.2",
+    "yaml": "^2.7.1"
+  }
+}
