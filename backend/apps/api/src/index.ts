@@ -22,6 +22,7 @@ const app = createApp({
   },
   corsOrigins: config.corsOrigins,
   webBaseUrl: config.webBaseUrl,
+  uploadsDir: config.uploadsDir,
   cookieSecure: config.nodeEnv === "production",
 });
 

@@ -11,6 +11,8 @@ import { optionalUser, type AppEnv } from "./middleware/auth-guard.js";
 import { handleAppError, handleNotFound } from "./middleware/error-handler.js";
 import { authRoutes, type SendResetEmailFn } from "./routes/auth.js";
 import { healthRoutes } from "./routes/health.js";
+import { profileRoutes, userProfileRoutes } from "./routes/profile.js";
+import { uploadRoutes } from "./routes/uploads.js";
 
 export interface AppDeps {
   readonly db: DbInstance;
@@ -18,6 +20,7 @@ export interface AppDeps {
   readonly mailerConfig: MailerConfig;
   readonly corsOrigins: readonly string[];
   readonly webBaseUrl?: string;
+  readonly uploadsDir?: string;
   readonly cookieSecure?: boolean;
   readonly sendResetEmail?: SendResetEmailFn;
   readonly now?: () => Date;
@@ -27,6 +30,7 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
   const allowedOrigins = new Set(deps.corsOrigins.map((origin) => origin.toLowerCase()));
   const webBaseUrl = deps.webBaseUrl ?? DEFAULT_CONFIG.webBaseUrl;
+  const uploadsDir = deps.uploadsDir ?? DEFAULT_CONFIG.uploadsDir;
   const cookieSecure = deps.cookieSecure ?? false;
   const mailerTransport = deps.sendResetEmail ? null : createMailerTransport(deps.mailerConfig);
   const sendResetEmail: SendResetEmailFn =
@@ -57,6 +61,8 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
     }),
   );
 
+  app.route("/uploads", uploadRoutes({ uploadsDir }));
+
   app.use(
     "/api/v1/*",
     optionalUser({
@@ -72,6 +78,23 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
       webBaseUrl,
       cookieSecure,
       sendResetEmail,
+      now: deps.now,
+    }),
+  );
+
+  app.route(
+    "/api/v1/profile",
+    profileRoutes({
+      db: deps.db,
+      uploadsDir,
+      now: deps.now,
+    }),
+  );
+
+  app.route(
+    "/api/v1/users",
+    userProfileRoutes({
+      db: deps.db,
       now: deps.now,
     }),
   );
