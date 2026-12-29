@@ -430,7 +430,10 @@ public final class APIClient: Sendable {
         avatar: AvatarUploadData,
         boundary: String
     ) throws -> Data {
-        let trimmedMimeType = avatar.mimeType.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedMimeType =
+            avatar.mimeType
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
         guard !trimmedMimeType.isEmpty,
             !trimmedMimeType.contains("\r"),
             !trimmedMimeType.contains("\n"),

@@ -50,9 +50,12 @@ public final class ProfileViewModel {
     }
 
     public func syncUser(_ updatedUser: AuthUser) {
-        if user != updatedUser {
-            user = updatedUser
+        guard user != updatedUser else {
+            return
         }
+        // Invalidate any in-flight refresh so stale responses cannot revert a newer shell update.
+        latestRequestID += 1
+        user = updatedUser
     }
 
     public func clearFieldError(for field: String) {
@@ -121,6 +124,8 @@ public final class ProfileViewModel {
             bio: bio
         )
         if !validationErrors.isEmpty {
+            // Supersede any in-flight refresh so its failure cannot wipe current form errors.
+            latestRequestID += 1
             lastAction = nil
             fieldErrors = validationErrors
             return
@@ -182,6 +187,8 @@ public final class ProfileViewModel {
 
         clearFeedback()
         if let avatarError = ProfileValidation.validateAvatar(avatar) {
+            // Supersede any in-flight refresh so its failure cannot wipe the avatar error.
+            latestRequestID += 1
             lastAction = nil
             fieldErrors = [ProfileFieldKey.avatar: avatarError]
             return

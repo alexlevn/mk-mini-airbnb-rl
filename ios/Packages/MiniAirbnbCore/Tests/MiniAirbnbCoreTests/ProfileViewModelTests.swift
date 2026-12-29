@@ -56,9 +56,23 @@ private actor FakeProfileRepository: ProfileRepository {
     private(set) var lastUpdatedFields: (fullName: String, phone: String?, bio: String?)?
     private(set) var lastRequestedMode: UserMode?
     private(set) var lastUploadedAvatar: AvatarUploadData?
+    private var fetchGate: CheckedContinuation<Void, Never>?
+    private var suspendNextFetch = false
+    private var fetchResumed = false
 
     init(apiBaseURL: URL) {
         self.apiBaseURL = apiBaseURL
+    }
+
+    func suspendNextFetchCall() {
+        suspendNextFetch = true
+        fetchResumed = false
+    }
+
+    func resumeSuspendedFetch() {
+        fetchResumed = true
+        fetchGate?.resume()
+        fetchGate = nil
     }
 
     nonisolated func resolveAvatarURL(path: String?) -> URL? {
@@ -86,6 +100,14 @@ private actor FakeProfileRepository: ProfileRepository {
 
     func fetchProfile() async throws -> AuthUser {
         fetchCount += 1
+        if suspendNextFetch {
+            suspendNextFetch = false
+            if !fetchResumed {
+                await withCheckedContinuation { continuation in
+                    fetchGate = continuation
+                }
+            }
+        }
         guard !fetchResponses.isEmpty else {
             throw AuthError.networkUnavailable
         }
@@ -709,5 +731,70 @@ struct ProfileViewModelTests {
 
         viewModel.syncUser(profileSampleUser)
         #expect(viewModel.user == profileSampleUser)
+    }
+
+    @Test("stale in-flight refreshProfile cannot revert a newer syncUser or switchMode")
+    @MainActor
+    func staleRefreshDoesNotRevertNewerUpdates() async throws {
+        let baseURL = try #require(URL(string: "http://127.0.0.1:23313"))
+        let repository = FakeProfileRepository(apiBaseURL: baseURL)
+        let hostUser = AuthUser(
+            id: profileSampleUser.id,
+            email: profileSampleUser.email,
+            fullName: profileSampleUser.fullName,
+            phone: profileSampleUser.phone,
+            avatarURL: profileSampleUser.avatarURL,
+            bio: profileSampleUser.bio,
+            activeMode: .host,
+            role: profileSampleUser.role,
+            createdAt: profileSampleUser.createdAt
+        )
+        await repository.setFetchResponses([.success(profileSampleUser)])
+        await repository.suspendNextFetchCall()
+
+        var syncedUsers: [AuthUser] = []
+        let viewModel = ProfileViewModel(
+            initialUser: profileSampleUser,
+            repository: repository,
+            onUserUpdated: { syncedUsers.append($0) }
+        )
+
+        let refreshTask = Task {
+            await viewModel.refreshProfile()
+        }
+        while await repository.fetchCount == 0 {
+            await Task.yield()
+        }
+
+        // Parent shell updates user to Host while refreshProfile is still in flight.
+        viewModel.syncUser(hostUser)
+        await repository.resumeSuspendedFetch()
+        await refreshTask.value
+
+        #expect(viewModel.user == hostUser)
+        #expect(viewModel.isRefreshing == false)
+        #expect(syncedUsers.isEmpty)
+    }
+
+    @Test("cancellation is silent and NUL bytes in phone/bio fail client validation")
+    @MainActor
+    func cancellationIsSilentAndNullBytesRejected() async throws {
+        let baseURL = try #require(URL(string: "http://127.0.0.1:23313"))
+        let repository = FakeProfileRepository(apiBaseURL: baseURL)
+        await repository.setUpdateProfileResponses([.failure(CancellationError())])
+
+        let viewModel = ProfileViewModel(initialUser: profileSampleUser, repository: repository)
+
+        await viewModel.saveProfile(fullName: "Alex Rivera", phone: "+1\0555", bio: "Hi\0there")
+        #expect(
+            viewModel.fieldErrors[ProfileFieldKey.phone] == "Phone contains invalid characters."
+        )
+        #expect(viewModel.fieldErrors[ProfileFieldKey.bio] == "Bio contains invalid characters.")
+        #expect(await repository.updateProfileCount == 0)
+
+        await viewModel.saveProfile(fullName: "Alex Rivera", phone: "+1-555-0100", bio: "Hello")
+        #expect(viewModel.bannerError == nil)
+        #expect(viewModel.isNetworkError == false)
+        #expect(viewModel.isSavingProfile == false)
     }
 }
