@@ -233,6 +233,8 @@ export function hostListingRoutes(deps: HostListingRouteDeps): Hono<AppEnv> {
   const getNow = deps.now ?? (() => new Date());
 
   router.use("*", async (c, next) => {
+    // Set before and after next() so error responses built by app.onError also carry no-store.
+    c.header("Cache-Control", "no-store");
     await next();
     c.header("Cache-Control", "no-store");
   });
@@ -556,17 +558,18 @@ export function hostListingRoutes(deps: HostListingRouteDeps): Hono<AppEnv> {
       return listingId.response;
     }
 
-    const photoId = parsePhotoIdParam(c);
-    if (!photoId.ok) {
-      return photoId.response;
-    }
-
     const existing = await findListingWithPhotosById(deps.db, listingId.id);
     if (!existing) {
       return jsonError(c, 404, "NOT_FOUND", "Listing not found.", {});
     }
 
+    // Check ownership before validating photoId so unauthorized callers always receive 403.
     assertResourceOwner(authUser, existing.listing.hostId);
+
+    const photoId = parsePhotoIdParam(c);
+    if (!photoId.ok) {
+      return photoId.response;
+    }
 
     const result = await setListingCoverPhoto(deps.db, listingId.id, photoId.id, getNow());
     switch (result.kind) {
@@ -590,17 +593,18 @@ export function hostListingRoutes(deps: HostListingRouteDeps): Hono<AppEnv> {
       return listingId.response;
     }
 
-    const photoId = parsePhotoIdParam(c);
-    if (!photoId.ok) {
-      return photoId.response;
-    }
-
     const existing = await findListingWithPhotosById(deps.db, listingId.id);
     if (!existing) {
       return jsonError(c, 404, "NOT_FOUND", "Listing not found.", {});
     }
 
+    // Check ownership before validating photoId so unauthorized callers always receive 403.
     assertResourceOwner(authUser, existing.listing.hostId);
+
+    const photoId = parsePhotoIdParam(c);
+    if (!photoId.ok) {
+      return photoId.response;
+    }
 
     const result = await deleteListingPhoto(deps.db, listingId.id, photoId.id, getNow());
     switch (result.kind) {
@@ -630,6 +634,8 @@ export function publicListingRoutes(deps: PublicListingRouteDeps): Hono<AppEnv> 
   const router = new Hono<AppEnv>();
 
   router.use("*", async (c, next) => {
+    // Set before and after next() so error responses built by app.onError also carry no-store.
+    c.header("Cache-Control", "no-store");
     await next();
     c.header("Cache-Control", "no-store");
   });

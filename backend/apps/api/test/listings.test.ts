@@ -466,7 +466,8 @@ describe("Listing photos 1-15, serving, reorder, cover, delete, publish/unlist &
       expect(((await missingRes.json()) as ErrorResponseBody).error.code).toBe("MISSING_FILE");
       expect(listFilesInListingsUploads(isolatedUploadsDir)).toHaveLength(0);
 
-      // Upload 15 valid photos across JPEG, PNG, WebP.
+      // Upload 14 valid photos sequentially, then race 2 concurrent uploads for the 15th slot
+      // so we prove both the 15-photo cap and orphan-file cleanup under concurrent contention.
       const variants: ReadonlyArray<{
         bytes: Uint8Array<ArrayBuffer>;
         name: string;
@@ -479,7 +480,7 @@ describe("Listing photos 1-15, serving, reorder, cover, delete, publish/unlist &
       ];
 
       const uploadedPhotos: ListingPhotoDto[] = [];
-      for (let i = 0; i < MAX_LISTING_PHOTOS; i += 1) {
+      for (let i = 0; i < MAX_LISTING_PHOTOS - 1; i += 1) {
         const variant = variants[i % variants.length]!;
         const res = await uploadPhoto(
           app,
@@ -498,9 +499,44 @@ describe("Listing photos 1-15, serving, reorder, cover, delete, publish/unlist &
         uploadedPhotos.push(body.photo);
       }
 
+      const lastVariant = variants[(MAX_LISTING_PHOTOS - 1) % variants.length]!;
+      const [raceResA, raceResB] = await Promise.all([
+        uploadPhoto(
+          app,
+          listing.id,
+          lastVariant.bytes,
+          "14-a.webp",
+          lastVariant.mime,
+          authHeaders,
+        ),
+        uploadPhoto(
+          app,
+          listing.id,
+          lastVariant.bytes,
+          "14-b.webp",
+          lastVariant.mime,
+          authHeaders,
+        ),
+      ]);
+      const raceStatuses = [raceResA.status, raceResB.status].sort((a, b) => a - b);
+      expect(raceStatuses).toEqual([201, 400]);
+
+      const winnerRes = raceResA.status === 201 ? raceResA : raceResB;
+      const loserRes = raceResA.status === 400 ? raceResA : raceResB;
+      const winnerBody = (await winnerRes.json()) as {
+        listing: HostListingDto;
+        photo: ListingPhotoDto;
+      };
+      expect(winnerBody.photo.sort_order).toBe(MAX_LISTING_PHOTOS - 1);
+      expect(winnerBody.listing.photos).toHaveLength(MAX_LISTING_PHOTOS);
+      uploadedPhotos.push(winnerBody.photo);
+      expect(((await loserRes.json()) as ErrorResponseBody).error.code).toBe(
+        "PHOTO_LIMIT_EXCEEDED",
+      );
+
       expect(listFilesInListingsUploads(isolatedUploadsDir)).toHaveLength(MAX_LISTING_PHOTOS);
 
-      // 16th upload must fail with PHOTO_LIMIT_EXCEEDED and leave zero orphan files.
+      // Subsequent 16th upload must also fail fast with PHOTO_LIMIT_EXCEEDED and zero orphans.
       const sixteenthRes = await uploadPhoto(
         app,
         listing.id,
@@ -784,7 +820,15 @@ describe("Ownership guard (403 FORBIDDEN) & authentication (401)", () => {
         method: "PATCH",
         headers: hostBHeaders,
       }),
+      app.request(`/api/v1/host/listings/${listingA.id}/photos/not-a-uuid/cover`, {
+        method: "PATCH",
+        headers: hostBHeaders,
+      }),
       app.request(`/api/v1/host/listings/${listingA.id}/photos/${photoA.id}`, {
+        method: "DELETE",
+        headers: hostBHeaders,
+      }),
+      app.request(`/api/v1/host/listings/${listingA.id}/photos/not-a-uuid`, {
         method: "DELETE",
         headers: hostBHeaders,
       }),
@@ -793,6 +837,7 @@ describe("Ownership guard (403 FORBIDDEN) & authentication (401)", () => {
     for (const checkPromise of forbiddenChecks) {
       const res = await checkPromise;
       expect(res.status).toBe(403);
+      expect(res.headers.get("cache-control")).toBe("no-store");
       expect(((await res.json()) as ErrorResponseBody).error.code).toBe("FORBIDDEN");
     }
 
