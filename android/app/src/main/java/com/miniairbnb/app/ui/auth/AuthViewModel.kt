@@ -8,6 +8,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.miniairbnb.app.data.AuthRepository
 import com.miniairbnb.app.domain.AuthFieldKey
 import com.miniairbnb.app.domain.AuthResult
+import com.miniairbnb.app.domain.AuthUser
 import com.miniairbnb.app.domain.validateForgotPasswordInput
 import com.miniairbnb.app.domain.validateLoginInput
 import com.miniairbnb.app.domain.validateRegisterInput
@@ -128,6 +129,17 @@ class AuthViewModel(
                         canRetry = true
                     )
                 }
+            }
+        }
+    }
+
+    fun updateAuthenticatedUser(user: AuthUser) {
+        _uiState.update { state ->
+            val current = state.sessionStatus as? AuthSessionStatus.Authenticated ?: return@update state
+            if (current.user.id != user.id || current.user == user) {
+                state
+            } else {
+                state.copy(sessionStatus = AuthSessionStatus.Authenticated(user))
             }
         }
     }
