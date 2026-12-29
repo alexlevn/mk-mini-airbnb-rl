@@ -76,6 +76,8 @@ export function diffNights(checkInIso: string, checkOutIso: string): number {
   return Math.trunc(diffMs / MS_PER_UTC_DAY);
 }
 
+const SAFE_UPLOAD_SEGMENT_RE = /^[A-Za-z0-9._-]+$/;
+
 // Media URLs are stored relative (/uploads/...) so Web, iOS, and Android resolve their own host.
 export function resolveRelativeUploadPath(inputPath: string): string {
   const trimmed = inputPath.trim();
@@ -92,10 +94,14 @@ export function resolveRelativeUploadPath(inputPath: string): string {
   const normalized = trimmed.startsWith("/") ? trimmed : `/${trimmed}`;
   const segments = normalized.split("/").filter((segment) => segment.length > 0);
 
+  // Reject encoded traversal (%2e%2e), query/fragment chars, and unsafe segments.
   if (
     segments.length < 2 ||
     segments[0] !== "uploads" ||
-    segments.some((segment) => segment === "." || segment === "..")
+    segments.some(
+      (segment) =>
+        segment === "." || segment === ".." || !SAFE_UPLOAD_SEGMENT_RE.test(segment),
+    )
   ) {
     throw new RangeError("Upload path must stay within /uploads/ without traversal.");
   }

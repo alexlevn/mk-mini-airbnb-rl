@@ -10,6 +10,7 @@ export type Database = DbInstance | DbTransaction;
 export interface DbPoolOptions {
   readonly max?: number;
   readonly connectionTimeoutMillis?: number;
+  readonly queryTimeoutMillis?: number;
 }
 
 export interface DbConnection {
@@ -25,6 +26,7 @@ export function createDbPool(
     connectionString,
     max: options.max ?? 10,
     connectionTimeoutMillis: options.connectionTimeoutMillis ?? 5_000,
+    query_timeout: options.queryTimeoutMillis ?? 10_000,
     options: "-c timezone=UTC",
   });
 
@@ -73,7 +75,12 @@ export function extractSafeDbErrorMessage(err: unknown): string {
     return "Unknown database error";
   }
   const cause = asErrorRecord(record.cause);
-  if (cause && typeof cause.message === "string" && cause.message.length > 0) {
+  if (
+    cause &&
+    typeof cause.message === "string" &&
+    cause.message.length > 0 &&
+    !cause.message.startsWith("Failed query:")
+  ) {
     return cause.message;
   }
   if (err instanceof Error && !err.message.startsWith("Failed query:")) {

@@ -70,12 +70,15 @@ describe("resolveRelativeUploadPath", () => {
     expect(resolveRelativeUploadPath("uploads/avatars/u1.png")).toBe("/uploads/avatars/u1.png");
   });
 
-  it("rejects absolute URLs, traversal, null bytes, and outside paths", () => {
+  it("rejects absolute URLs, traversal, encoded traversal, query/fragments, null bytes, and outside paths", () => {
     expect(() => resolveRelativeUploadPath("http://localhost:23313/uploads/a.jpg")).toThrow(
       RangeError,
     );
     expect(() => resolveRelativeUploadPath("//evil.test/uploads/a.jpg")).toThrow(RangeError);
     expect(() => resolveRelativeUploadPath("/uploads/../secrets.txt")).toThrow(RangeError);
+    expect(() => resolveRelativeUploadPath("/uploads/%2e%2e/secrets.txt")).toThrow(RangeError);
+    expect(() => resolveRelativeUploadPath("/uploads/listings/a.jpg?x=1")).toThrow(RangeError);
+    expect(() => resolveRelativeUploadPath("/uploads/listings/a.jpg#frag")).toThrow(RangeError);
     expect(() => resolveRelativeUploadPath("/uploads/a\0.jpg")).toThrow(RangeError);
     expect(() => resolveRelativeUploadPath("/other/a.jpg")).toThrow(RangeError);
   });

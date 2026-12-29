@@ -248,4 +248,17 @@ describe("parseBody", () => {
       expect(result.reason).toBe("schema");
     }
   });
+
+  it("returns reason=too_large when payload exceeds maxBytes", async () => {
+    const req = new Request("http://localhost/test", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ nights: 3, extra: "x".repeat(256) }),
+    });
+    const result = await parseBody(req, sampleSchema, { maxBytes: 64 });
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.reason).toBe("too_large");
+    }
+  });
 });

@@ -18,7 +18,7 @@ export function createApp(deps: AppDeps): Hono {
   app.use(
     "*",
     cors({
-      origin: (origin) => (allowedOrigins.has(origin.toLowerCase()) ? origin : ""),
+      origin: (origin) => (allowedOrigins.has(origin.toLowerCase()) ? origin : null),
       credentials: true,
       allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
       allowHeaders: ["Content-Type", "Authorization"],
