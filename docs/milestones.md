@@ -7,9 +7,29 @@ Stages of the automated build pipeline for this project.
 | R1 | agent | Requirements | ✅ |  |
 | G1 | gate | Owner review: requirements | ✅ | auto-approved 12-29 21:25 |
 | R2 | agent | Roadmap | ✅ |  |
-| R3 | agent | Architecture & coding rules | 🔲 |  |
+| R3 | agent | Architecture & coding rules | ⏳ | attempt 1 |
 | R4 | agent | Roadmap & architecture review | 🔲 |  |
 | G2 | gate | Owner review: roadmap + architecture | 🔲 |  |
+| P01 | agent | Plan: Cross-platform scaffold & local infrastructure | 🔲 |   |
+| B01 | runner | Build: Cross-platform scaffold & local infrastructure | 🔲 |   |
+| P02 | agent | Plan: Sign-up, sign-in & password recovery | 🔲 |   |
+| B02 | runner | Build: Sign-up, sign-in & password recovery | 🔲 |   |
+| P03 | agent | Plan: Profile, avatar & Guest/Host switch | 🔲 |   |
+| B03 | runner | Build: Profile, avatar & Guest/Host switch | 🔲 |   |
+| P04 | agent | Plan: Host listings & photo management | 🔲 |   |
+| B04 | runner | Build: Host listings & photo management | 🔲 |   |
+| P05 | agent | Plan: Host availability calendar | 🔲 |   |
+| B05 | runner | Build: Host availability calendar | 🔲 |   |
+| P06 | agent | Plan: Stay search, filters & details | 🔲 |   |
+| B06 | runner | Build: Stay search, filters & details | 🔲 |   |
+| P07 | agent | Plan: Booking requests & guest trips | 🔲 |   |
+| B07 | runner | Build: Booking requests & guest trips | 🔲 |   |
+| P08 | agent | Plan: Host approval, overlap prevention & auto-expiry | 🔲 |   |
+| B08 | runner | Build: Host approval, overlap prevention & auto-expiry | 🔲 |   |
+| P09 | agent | Plan: Booking management, cancellation & completion | 🔲 |   |
+| B09 | runner | Build: Booking management, cancellation & completion | 🔲 |   |
+| P10 | agent | Plan: Guest-Host messaging | 🔲 |   |
+| B10 | runner | Build: Guest-Host messaging | 🔲 |   |
 | F1 | agent | Full run & MVP report | 🔲 |  |
 
 Legend: 🔲 todo · ⏳ running · ✅ done · ⏸ awaiting review · ❌ failed
