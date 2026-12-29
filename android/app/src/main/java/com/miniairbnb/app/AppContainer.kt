@@ -1,8 +1,15 @@
 package com.miniairbnb.app
 
+import android.content.Context
+import com.miniairbnb.app.data.AuthApi
+import com.miniairbnb.app.data.AuthRepository
 import com.miniairbnb.app.data.HealthApi
 import com.miniairbnb.app.data.HealthRepository
+import com.miniairbnb.app.data.InMemoryTokenStore
+import com.miniairbnb.app.data.KeystoreTokenStore
+import com.miniairbnb.app.data.RemoteAuthRepository
 import com.miniairbnb.app.data.RemoteHealthRepository
+import com.miniairbnb.app.data.TokenStore
 import java.util.concurrent.TimeUnit
 import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaType
@@ -11,8 +18,11 @@ import retrofit2.Retrofit
 import retrofit2.converter.kotlinx.serialization.asConverterFactory
 
 class AppContainer(
+    context: Context? = null,
     val apiBaseUrl: String = BuildConfig.API_BASE_URL
 ) {
+    private val appContext: Context? = context?.applicationContext
+
     private val json: Json by lazy {
         Json {
             ignoreUnknownKeys = true
@@ -40,8 +50,24 @@ class AppContainer(
         retrofit.create(HealthApi::class.java)
     }
 
+    private val authApi: AuthApi by lazy {
+        retrofit.create(AuthApi::class.java)
+    }
+
+    val tokenStore: TokenStore by lazy {
+        appContext?.let { KeystoreTokenStore(context = it) } ?: InMemoryTokenStore()
+    }
+
     val healthRepository: HealthRepository by lazy {
         RemoteHealthRepository(api = healthApi, json = json)
+    }
+
+    val authRepository: AuthRepository by lazy {
+        RemoteAuthRepository(
+            api = authApi,
+            tokenStore = tokenStore,
+            json = json
+        )
     }
 
     private companion object {
