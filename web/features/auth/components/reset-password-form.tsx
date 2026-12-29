@@ -26,6 +26,11 @@ interface TokenOverride {
   value: string;
 }
 
+interface ResetSuccessState {
+  baseToken: string;
+  message: string;
+}
+
 function mapResetApiError(
   code: string,
   fallbackMessage: string,
@@ -68,7 +73,9 @@ export function ResetPasswordForm({
   const [confirmPassword, setConfirmPassword] = useState("");
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [formAlert, setFormAlert] = useState<FormAlert | null>(null);
-  const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [successState, setSuccessState] = useState<ResetSuccessState | null>(
+    null,
+  );
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   // Sync with URL query changes without remounting the input or calling setState in an effect.
@@ -76,6 +83,10 @@ export function ResetPasswordForm({
     tokenOverride && tokenOverride.base === initialToken
       ? tokenOverride.value
       : initialToken;
+  const successMessage =
+    successState && successState.baseToken === initialToken
+      ? successState.message
+      : null;
 
   // Ref lock prevents double submission within the same render; state drives UI.
   const submittingRef = useRef(false);
@@ -100,11 +111,16 @@ export function ResetPasswordForm({
   const clearFieldError = useCallback(
     (field: "token" | "new_password" | "confirm_password") => {
       setFieldErrors((current) => {
-        if (!current[field]) {
+        const clearConfirmToo =
+          field === "new_password" && Boolean(current.confirm_password);
+        if (!current[field] && !clearConfirmToo) {
           return current;
         }
         const next = { ...current };
         delete next[field];
+        if (clearConfirmToo) {
+          delete next.confirm_password;
+        }
         return next;
       });
       setFormAlert(null);
@@ -160,7 +176,10 @@ export function ResetPasswordForm({
       }
 
       if (result.ok) {
-        setSuccessMessage(result.data.message);
+        setSuccessState({
+          baseToken: initialToken,
+          message: result.data.message,
+        });
         return;
       }
 
@@ -204,7 +223,7 @@ export function ResetPasswordForm({
         setIsSubmitting(false);
       }
     }
-  }, [apiBaseUrl, confirmPassword, newPassword, token]);
+  }, [apiBaseUrl, confirmPassword, initialToken, newPassword, token]);
 
   if (successMessage) {
     return (
