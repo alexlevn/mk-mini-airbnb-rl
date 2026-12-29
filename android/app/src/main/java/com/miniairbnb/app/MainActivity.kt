@@ -4,7 +4,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import com.miniairbnb.app.ui.health.HealthRoute
+import com.miniairbnb.app.ui.auth.AuthRoute
 import com.miniairbnb.app.ui.theme.MiniAirbnbTheme
 
 class MainActivity : ComponentActivity() {
@@ -15,8 +15,9 @@ class MainActivity : ComponentActivity() {
         val container = (application as MiniAirbnbApplication).container
         setContent {
             MiniAirbnbTheme {
-                HealthRoute(
-                    repository = container.healthRepository,
+                AuthRoute(
+                    authRepository = container.authRepository,
+                    healthRepository = container.healthRepository,
                     apiBaseUrl = container.apiBaseUrl
                 )
             }

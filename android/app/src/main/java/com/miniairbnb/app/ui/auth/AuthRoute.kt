@@ -1,0 +1,673 @@
+package com.miniairbnb.app.ui.auth
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.miniairbnb.app.R
+import com.miniairbnb.app.data.AuthRepository
+import com.miniairbnb.app.data.HealthRepository
+import com.miniairbnb.app.ui.health.HealthRoute
+import com.miniairbnb.app.ui.theme.MiniAirbnbTheme
+
+@Composable
+fun AuthRoute(
+    authRepository: AuthRepository,
+    healthRepository: HealthRepository,
+    apiBaseUrl: String,
+    modifier: Modifier = Modifier
+) {
+    val viewModel: AuthViewModel = viewModel(factory = AuthViewModel.factory(authRepository))
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    var isHealthStatusVisible by rememberSaveable { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        viewModel.loadSessionIfNeeded()
+    }
+
+    if (isHealthStatusVisible) {
+        HealthStatusOverlay(
+            healthRepository = healthRepository,
+            apiBaseUrl = apiBaseUrl,
+            onClose = { isHealthStatusVisible = false },
+            modifier = modifier
+        )
+        return
+    }
+
+    val onFieldChange: (String) -> Unit = { field ->
+        viewModel.clearFieldError(field)
+        viewModel.clearBannerError()
+    }
+
+    when (val status = uiState.sessionStatus) {
+        AuthSessionStatus.CheckingSession -> {
+            SessionCheckingScreen(modifier = modifier)
+        }
+
+        is AuthSessionStatus.SessionError -> {
+            SessionErrorScreen(
+                message = status.message,
+                isNetworkError = status.isNetworkError,
+                isRetrying = uiState.isSubmitting,
+                onRetry = viewModel::retryLastAction,
+                onOpenHealthStatus = { isHealthStatusVisible = true },
+                modifier = modifier
+            )
+        }
+
+        is AuthSessionStatus.Unauthenticated -> {
+            UnauthenticatedAuthFlow(
+                step = status.step,
+                uiState = uiState,
+                onFieldChange = onFieldChange,
+                onNavigateToStep = viewModel::navigateToStep,
+                onSubmitLogin = viewModel::submitLogin,
+                onSubmitRegister = viewModel::submitRegister,
+                onSubmitForgotPassword = viewModel::submitForgotPassword,
+                onSubmitResetPassword = viewModel::submitResetPassword,
+                onRetry = viewModel::retryLastAction,
+                onOpenHealthStatus = { isHealthStatusVisible = true },
+                modifier = modifier
+            )
+        }
+
+        is AuthSessionStatus.Authenticated -> {
+            SignedInHomeScreen(
+                user = status.user,
+                uiState = uiState,
+                onSignOut = viewModel::submitLogout,
+                onRetry = viewModel::retryLastAction,
+                onOpenHealthStatus = { isHealthStatusVisible = true },
+                modifier = modifier
+            )
+        }
+    }
+}
+
+@Composable
+private fun UnauthenticatedAuthFlow(
+    step: AuthScreenStep,
+    uiState: AuthUiState,
+    onFieldChange: (String) -> Unit,
+    onNavigateToStep: (AuthScreenStep) -> Unit,
+    onSubmitLogin: (email: String, password: String) -> Unit,
+    onSubmitRegister: (fullName: String, email: String, password: String) -> Unit,
+    onSubmitForgotPassword: (email: String) -> Unit,
+    onSubmitResetPassword: (token: String, newPassword: String, confirmPassword: String) -> Unit,
+    onRetry: () -> Unit,
+    onOpenHealthStatus: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val backTarget = when (step) {
+        AuthScreenStep.LOGIN -> null
+        AuthScreenStep.REGISTER -> AuthScreenStep.LOGIN
+        AuthScreenStep.FORGOT_PASSWORD -> AuthScreenStep.LOGIN
+        AuthScreenStep.RESET_PASSWORD -> AuthScreenStep.FORGOT_PASSWORD
+    }
+
+    BackHandler(enabled = backTarget != null && !uiState.isSubmitting) {
+        backTarget?.let(onNavigateToStep)
+    }
+
+    when (step) {
+        AuthScreenStep.LOGIN -> {
+            LoginScreen(
+                uiState = uiState,
+                onFieldChange = onFieldChange,
+                onSubmit = onSubmitLogin,
+                onRetry = onRetry,
+                onOpenRegister = { onNavigateToStep(AuthScreenStep.REGISTER) },
+                onOpenForgotPassword = { onNavigateToStep(AuthScreenStep.FORGOT_PASSWORD) },
+                onOpenHealthStatus = onOpenHealthStatus,
+                modifier = modifier
+            )
+        }
+
+        AuthScreenStep.REGISTER -> {
+            RegisterScreen(
+                uiState = uiState,
+                onFieldChange = onFieldChange,
+                onSubmit = onSubmitRegister,
+                onRetry = onRetry,
+                onOpenLogin = { onNavigateToStep(AuthScreenStep.LOGIN) },
+                onOpenHealthStatus = onOpenHealthStatus,
+                modifier = modifier
+            )
+        }
+
+        AuthScreenStep.FORGOT_PASSWORD -> {
+            ForgotPasswordScreen(
+                uiState = uiState,
+                onFieldChange = onFieldChange,
+                onSubmit = onSubmitForgotPassword,
+                onRetry = onRetry,
+                onOpenResetPassword = { onNavigateToStep(AuthScreenStep.RESET_PASSWORD) },
+                onOpenLogin = { onNavigateToStep(AuthScreenStep.LOGIN) },
+                modifier = modifier
+            )
+        }
+
+        AuthScreenStep.RESET_PASSWORD -> {
+            ResetPasswordScreen(
+                uiState = uiState,
+                onFieldChange = onFieldChange,
+                onSubmit = onSubmitResetPassword,
+                onRetry = onRetry,
+                onOpenForgotPassword = { onNavigateToStep(AuthScreenStep.FORGOT_PASSWORD) },
+                onOpenLogin = { onNavigateToStep(AuthScreenStep.LOGIN) },
+                modifier = modifier
+            )
+        }
+    }
+}
+
+@Composable
+private fun HealthStatusOverlay(
+    healthRepository: HealthRepository,
+    apiBaseUrl: String,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    BackHandler(onBack = onClose)
+
+    // Leave top status bar insets to HealthScreen's inner Scaffold while consuming nav bar insets here.
+    Scaffold(
+        modifier = modifier.fillMaxSize(),
+        containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        bottomBar = {
+            Surface(color = MaterialTheme.colorScheme.surface) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                ) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 12.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Button(
+                            onClick = onClose,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .widthIn(max = 600.dp)
+                                .heightIn(min = 48.dp)
+                        ) {
+                            Text(text = stringResource(R.string.auth_action_done))
+                        }
+                    }
+                }
+            }
+        }
+    ) { innerPadding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .consumeWindowInsets(WindowInsets.navigationBars)
+        ) {
+            HealthRoute(
+                repository = healthRepository,
+                apiBaseUrl = apiBaseUrl
+            )
+        }
+    }
+}
+
+@Composable
+private fun SessionCheckingScreen(modifier: Modifier = Modifier) {
+    AuthScreenScaffold(
+        title = stringResource(R.string.auth_checking_title),
+        subtitle = stringResource(R.string.auth_checking_subtitle),
+        modifier = modifier
+    ) {
+        AuthCard {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 8.dp)
+                    .semantics(mergeDescendants = true) {},
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(24.dp),
+                    strokeWidth = 2.5.dp,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Text(
+                    text = stringResource(R.string.auth_checking_message),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SessionErrorScreen(
+    message: String,
+    isNetworkError: Boolean,
+    isRetrying: Boolean,
+    onRetry: () -> Unit,
+    onOpenHealthStatus: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    AuthScreenScaffold(
+        title = stringResource(R.string.auth_session_error_title),
+        subtitle = stringResource(R.string.auth_session_error_subtitle),
+        modifier = modifier
+    ) {
+        AuthCard {
+            AuthErrorBanner(
+                message = message,
+                isNetworkError = isNetworkError,
+                showRetry = true,
+                isRetrying = isRetrying,
+                onRetry = onRetry
+            )
+
+            OutlinedButton(
+                onClick = onOpenHealthStatus,
+                enabled = !isRetrying,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+            ) {
+                Text(text = stringResource(R.string.auth_action_local_api_status))
+            }
+        }
+    }
+}
+
+@Composable
+internal fun AuthScreenScaffold(
+    title: String,
+    subtitle: String,
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Scaffold(
+        modifier = modifier.fillMaxSize(),
+        containerColor = MaterialTheme.colorScheme.background
+    ) { innerPadding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .imePadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 24.dp),
+            contentAlignment = Alignment.TopCenter
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 600.dp),
+                verticalArrangement = Arrangement.spacedBy(20.dp)
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = stringResource(R.string.app_name),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = MaterialTheme.colorScheme.onBackground
+                    )
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                content()
+            }
+        }
+    }
+}
+
+@Composable
+internal fun AuthCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.medium,
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surface
+        )
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+            content = content
+        )
+    }
+}
+
+@Composable
+internal fun AuthInfoBanner(message: String, modifier: Modifier = Modifier) {
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.small,
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp)
+                .semantics(mergeDescendants = true) {},
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(
+                text = stringResource(R.string.auth_banner_info_title),
+                style = MaterialTheme.typography.labelLarge
+            )
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodyMedium
+            )
+        }
+    }
+}
+
+@Composable
+internal fun AuthErrorBanner(
+    message: String,
+    isNetworkError: Boolean,
+    showRetry: Boolean,
+    isRetrying: Boolean,
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val titleRes = if (isNetworkError) {
+        R.string.auth_banner_network_title
+    } else {
+        R.string.auth_banner_error_title
+    }
+
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.small,
+        color = MaterialTheme.colorScheme.errorContainer,
+        contentColor = MaterialTheme.colorScheme.onErrorContainer
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Column(
+                modifier = Modifier.semantics(mergeDescendants = true) {},
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = stringResource(titleRes),
+                    style = MaterialTheme.typography.labelLarge
+                )
+                Text(
+                    text = message,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            }
+
+            if (showRetry) {
+                OutlinedButton(
+                    onClick = onRetry,
+                    enabled = !isRetrying,
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = MaterialTheme.colorScheme.onErrorContainer
+                    ),
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Text(
+                        text = stringResource(
+                            if (isRetrying) R.string.auth_action_retrying else R.string.auth_action_retry
+                        )
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun AuthTextField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    label: String,
+    placeholder: String,
+    isSubmitting: Boolean,
+    modifier: Modifier = Modifier,
+    helperText: String? = null,
+    errorMessage: String? = null,
+    keyboardType: KeyboardType = KeyboardType.Text,
+    capitalization: KeyboardCapitalization = KeyboardCapitalization.None,
+    autoCorrectEnabled: Boolean = false,
+    imeAction: ImeAction = ImeAction.Next,
+    onImeAction: () -> Unit = {}
+) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        modifier = modifier.fillMaxWidth(),
+        enabled = !isSubmitting,
+        singleLine = true,
+        label = { Text(text = label) },
+        placeholder = { Text(text = placeholder) },
+        isError = errorMessage != null,
+        supportingText = supportingTextOrNull(errorMessage = errorMessage, helperText = helperText),
+        keyboardOptions = KeyboardOptions(
+            capitalization = capitalization,
+            autoCorrectEnabled = autoCorrectEnabled,
+            keyboardType = keyboardType,
+            imeAction = imeAction
+        ),
+        keyboardActions = KeyboardActions(
+            onNext = { onImeAction() },
+            onDone = { onImeAction() },
+            onSend = { onImeAction() }
+        )
+    )
+}
+
+@Composable
+internal fun AuthPasswordField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    label: String,
+    placeholder: String,
+    isSubmitting: Boolean,
+    modifier: Modifier = Modifier,
+    helperText: String? = null,
+    errorMessage: String? = null,
+    imeAction: ImeAction = ImeAction.Done,
+    onImeAction: () -> Unit = {}
+) {
+    var isPasswordVisible by remember { mutableStateOf(false) }
+
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        modifier = modifier.fillMaxWidth(),
+        enabled = !isSubmitting,
+        singleLine = true,
+        label = { Text(text = label) },
+        placeholder = { Text(text = placeholder) },
+        isError = errorMessage != null,
+        supportingText = supportingTextOrNull(errorMessage = errorMessage, helperText = helperText),
+        visualTransformation = if (isPasswordVisible) {
+            VisualTransformation.None
+        } else {
+            PasswordVisualTransformation()
+        },
+        trailingIcon = {
+            TextButton(
+                onClick = { isPasswordVisible = !isPasswordVisible },
+                enabled = !isSubmitting,
+                modifier = Modifier.heightIn(min = 48.dp)
+            ) {
+                Text(
+                    text = stringResource(
+                        if (isPasswordVisible) {
+                            R.string.auth_action_hide_password
+                        } else {
+                            R.string.auth_action_show_password
+                        }
+                    )
+                )
+            }
+        },
+        keyboardOptions = KeyboardOptions(
+            capitalization = KeyboardCapitalization.None,
+            autoCorrectEnabled = false,
+            keyboardType = KeyboardType.Password,
+            imeAction = imeAction
+        ),
+        keyboardActions = KeyboardActions(
+            onNext = { onImeAction() },
+            onDone = { onImeAction() }
+        )
+    )
+}
+
+@Composable
+internal fun AuthPrimaryButton(
+    text: String,
+    loadingText: String,
+    isLoading: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Button(
+        onClick = onClick,
+        enabled = !isLoading,
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+    ) {
+        if (isLoading) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(18.dp),
+                strokeWidth = 2.dp
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+        }
+        Text(text = if (isLoading) loadingText else text)
+    }
+}
+
+@Composable
+internal fun AuthLinkButton(text: String, enabled: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    TextButton(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+    ) {
+        Text(
+            text = text,
+            textAlign = TextAlign.Start,
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
+}
+
+private fun supportingTextOrNull(errorMessage: String?, helperText: String?): (@Composable () -> Unit)? = when {
+    errorMessage != null -> {
+        { Text(text = errorMessage) }
+    }
+
+    helperText != null -> {
+        { Text(text = helperText) }
+    }
+
+    else -> null
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun SessionCheckingScreenPreview() {
+    MiniAirbnbTheme {
+        SessionCheckingScreen()
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun SessionErrorScreenPreview() {
+    MiniAirbnbTheme(darkTheme = true) {
+        SessionErrorScreen(
+            message = AuthViewModel.NETWORK_ERROR_MESSAGE,
+            isNetworkError = true,
+            isRetrying = false,
+            onRetry = {},
+            onOpenHealthStatus = {}
+        )
+    }
+}
