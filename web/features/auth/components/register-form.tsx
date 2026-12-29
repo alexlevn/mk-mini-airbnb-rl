@@ -103,8 +103,19 @@ export function RegisterForm({ apiBaseUrl }: RegisterFormProps) {
         return;
       }
 
-      if (Object.keys(result.fieldErrors).length > 0) {
-        setFieldErrors(result.fieldErrors);
+      const visibleFieldErrors: FieldErrors = {};
+      if (result.fieldErrors.full_name) {
+        visibleFieldErrors.full_name = result.fieldErrors.full_name;
+      }
+      if (result.fieldErrors.email) {
+        visibleFieldErrors.email = result.fieldErrors.email;
+      }
+      if (result.fieldErrors.password) {
+        visibleFieldErrors.password = result.fieldErrors.password;
+      }
+
+      if (Object.keys(visibleFieldErrors).length > 0) {
+        setFieldErrors(visibleFieldErrors);
       } else {
         setFormAlert({ kind: "api", message: result.message });
       }

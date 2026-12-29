@@ -241,7 +241,7 @@ export function SiteHeader({ apiBaseUrl, initialSession }: SiteHeaderProps) {
         </nav>
       </div>
 
-      {signOutError ? (
+      {session.status === "authenticated" && signOutError ? (
         <div className="border-t border-danger-border bg-danger-surface">
           <div
             role="alert"

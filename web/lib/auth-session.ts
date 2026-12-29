@@ -16,6 +16,8 @@ export type ServerAuthSession =
       message: string;
     };
 
+const MAX_SESSION_COOKIE_LENGTH = 512;
+
 export async function getServerAuthSession(
   apiBaseUrl?: string,
 ): Promise<ServerAuthSession> {
@@ -23,7 +25,7 @@ export async function getServerAuthSession(
   const cookieStore = await cookies();
   const sessionCookie = cookieStore.get(SESSION_COOKIE_NAME)?.value?.trim();
 
-  if (!sessionCookie) {
+  if (!sessionCookie || sessionCookie.length > MAX_SESSION_COOKIE_LENGTH) {
     return { status: "unauthenticated" };
   }
 
@@ -37,7 +39,8 @@ export async function getServerAuthSession(
     const result = await fetchCurrentUser({
       baseUrl: resolvedApiBaseUrl,
       headers: {
-        Cookie: `${SESSION_COOKIE_NAME}=${sessionCookie}`,
+        // Percent-encode so malformed cookie bytes never break the outbound Cookie header.
+        Cookie: `${SESSION_COOKIE_NAME}=${encodeURIComponent(sessionCookie)}`,
       },
       signal: AbortSignal.timeout(5_000),
     });
