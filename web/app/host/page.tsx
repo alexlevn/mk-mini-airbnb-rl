@@ -91,7 +91,7 @@ export default async function HostPage() {
               className="rounded-2xl border border-border bg-surface-elevated p-5 sm:p-6"
             >
               <div className="flex flex-wrap items-start justify-between gap-4">
-                <div className="flex min-w-0 items-start gap-3.5">
+                <div className="flex min-w-0 max-w-full flex-1 items-start gap-3.5">
                   <UserAvatar
                     fullName={session.user.full_name}
                     avatarUrl={session.user.avatar_url}
@@ -112,7 +112,7 @@ export default async function HostPage() {
                       {session.user.email}
                     </p>
                     {session.user.phone ? (
-                      <p className="text-sm text-ink-muted">
+                      <p className="break-words text-sm text-ink-muted">
                         Phone: {session.user.phone}
                       </p>
                     ) : null}

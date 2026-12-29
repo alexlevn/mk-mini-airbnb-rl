@@ -169,8 +169,9 @@ export function SiteHeader({ apiBaseUrl, initialSession }: SiteHeaderProps) {
             (pathname === "/host" || pathname.startsWith("/host/"))
           ) {
             router.push("/");
+          } else {
+            router.refresh();
           }
-          router.refresh();
           return;
         }
 

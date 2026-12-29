@@ -41,7 +41,7 @@ export default async function HomePage() {
               className="rounded-2xl border border-success-border bg-success-surface p-5 sm:p-6"
             >
               <div className="flex flex-wrap items-start justify-between gap-4">
-                <div className="flex min-w-0 items-start gap-3.5">
+                <div className="flex min-w-0 max-w-full flex-1 items-start gap-3.5">
                   <UserAvatar
                     fullName={session.user.full_name}
                     avatarUrl={session.user.avatar_url}
