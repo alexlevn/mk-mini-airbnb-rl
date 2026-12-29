@@ -126,7 +126,10 @@
     <string name="profile_helper_phone">Optional. Up to 30 characters.</string>
     <string name="profile_label_bio">Bio</string>
     <string name="profile_placeholder_bio">Tell guests or hosts a little about yourself</string>
-    <string name="profile_helper_bio">Optional. %1$d / %2$d characters.</string>
+    <plurals name="profile_helper_bio">
+        <item quantity="one">Optional. Up to %2$d character (%1$d/%2$d).</item>
+        <item quantity="other">Optional. Up to %2$d characters (%1$d/%2$d).</item>
+    </plurals>
     <string name="profile_action_save">Save profile</string>
     <string name="profile_action_saving">Saving profile…</string>
     <string name="profile_section_workspace">Workspace &amp; account</string>

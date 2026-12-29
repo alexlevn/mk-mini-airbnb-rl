@@ -136,13 +136,20 @@ fun AuthRoute(
                 )
             )
             val profileUiState by profileViewModel.uiState.collectAsStateWithLifecycle()
+            var hasRequestedInitialProfileRefresh by rememberSaveable(user.id) {
+                mutableStateOf(false)
+            }
 
             LaunchedEffect(user) {
                 profileViewModel.syncUser(user)
             }
 
+            // Fetch once per signed-in user so configuration changes keep active errors and retry state intact.
             LaunchedEffect(user.id) {
-                profileViewModel.refreshProfile()
+                if (!hasRequestedInitialProfileRefresh) {
+                    hasRequestedInitialProfileRefresh = true
+                    profileViewModel.refreshProfile()
+                }
             }
 
             MainShellScreen(

@@ -8,7 +8,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -49,11 +48,6 @@ fun ProfileRoute(
 
     var isPreparingPhoto by remember(uiState.user.id) { mutableStateOf(false) }
     var localAvatarError by remember(uiState.user.id) { mutableStateOf<String?>(null) }
-
-    LaunchedEffect(uiState.user.id) {
-        isPreparingPhoto = false
-        localAvatarError = null
-    }
 
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -184,6 +178,8 @@ private fun readAvatarFromUri(context: Context, uri: Uri): AvatarReadResult {
     } catch (_: IOException) {
         return AvatarReadResult.ReadError
     } catch (_: SecurityException) {
+        return AvatarReadResult.ReadError
+    } catch (_: IllegalArgumentException) {
         return AvatarReadResult.ReadError
     }
 

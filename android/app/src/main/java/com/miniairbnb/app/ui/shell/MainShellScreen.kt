@@ -124,6 +124,7 @@ fun MainShellScreen(
                 ),
                 title = {
                     Row(
+                        modifier = Modifier.semantics(mergeDescendants = true) {},
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
@@ -338,7 +339,7 @@ private fun ShellHomeTabContent(
         ShellCard {
             OutlinedButton(
                 onClick = onOpenHealthStatus,
-                enabled = !isSigningOut,
+                enabled = !profileUiState.isMutating && !isSigningOut,
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 48.dp)
@@ -642,6 +643,7 @@ private fun ShellModeBadge(mode: UserMode) {
             text = stringResource(labelRes),
             style = MaterialTheme.typography.labelMedium,
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
         )
     }

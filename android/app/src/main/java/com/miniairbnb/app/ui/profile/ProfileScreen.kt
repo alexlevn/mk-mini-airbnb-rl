@@ -44,6 +44,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -491,8 +492,9 @@ private fun ProfileDetailsCard(
             keyboardActions = KeyboardActions(onNext = { onMoveFocusNext() })
         )
 
-        val bioHelper = stringResource(
-            R.string.profile_helper_bio,
+        val bioHelper = pluralStringResource(
+            id = R.plurals.profile_helper_bio,
+            count = MAX_BIO_CHARACTERS,
             bio.trim().length,
             MAX_BIO_CHARACTERS
         )
