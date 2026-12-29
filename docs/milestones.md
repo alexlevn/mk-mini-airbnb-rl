@@ -15,7 +15,7 @@ Stages of the automated build pipeline for this project.
 | P02 | agent | Plan: Sign-up, sign-in & password recovery | ✅ |  |
 | B02 | runner | Build: Sign-up, sign-in & password recovery | ✅ | 9 tasks |
 | P03 | agent | Plan: Profile, avatar & Guest/Host switch | ✅ |  |
-| B03 | runner | Build: Profile, avatar & Guest/Host switch | 🔲 |   |
+| B03 | runner | Build: Profile, avatar & Guest/Host switch | ⏳ | 0 tasks done, 9 left |
 | P04 | agent | Plan: Host listings & photo management | 🔲 |   |
 | B04 | runner | Build: Host listings & photo management | 🔲 |   |
 | P05 | agent | Plan: Host availability calendar | 🔲 |   |
