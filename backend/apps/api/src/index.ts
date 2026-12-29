@@ -14,12 +14,15 @@ fs.mkdirSync(config.uploadsDir, { recursive: true });
 const { pool, db } = createDbPool(config.databaseUrl);
 
 const app = createApp({
+  db,
   pingDb: () => pingDatabase(db),
   mailerConfig: {
     host: config.smtpHost,
     port: config.smtpPort,
   },
   corsOrigins: config.corsOrigins,
+  webBaseUrl: config.webBaseUrl,
+  cookieSecure: config.nodeEnv === "production",
 });
 
 const server = serve(

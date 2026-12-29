@@ -49,6 +49,7 @@ describe("GET /health & error envelope (integration against mini_airbnb_test)", 
   it("returns 200 connected status against real PostgreSQL test DB and matches OpenAPI contract", async () => {
     const fixedNow = new Date("2026-12-29T12:00:00.000Z");
     const app = createApp({
+      db,
       pingDb: () => pingDatabase(db),
       mailerConfig: { host: config.smtpHost, port: config.smtpPort },
       corsOrigins: config.corsOrigins,
@@ -89,6 +90,7 @@ describe("GET /health & error envelope (integration against mini_airbnb_test)", 
     const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
     try {
       const app = createApp({
+        db,
         pingDb: () =>
           Promise.reject(
             new Error("Failed query: SELECT * FROM users WHERE secret_token = 'tok_123'"),
@@ -125,6 +127,7 @@ describe("GET /health & error envelope (integration against mini_airbnb_test)", 
 
   it("returns 404 NOT_FOUND envelope for unknown routes", async () => {
     const app = createApp({
+      db,
       pingDb: () => pingDatabase(db),
       mailerConfig: { host: config.smtpHost, port: config.smtpPort },
       corsOrigins: config.corsOrigins,
@@ -145,6 +148,7 @@ describe("GET /health & error envelope (integration against mini_airbnb_test)", 
     const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
     try {
       const app = createApp({
+        db,
         pingDb: () => pingDatabase(db),
         mailerConfig: { host: config.smtpHost, port: config.smtpPort },
         corsOrigins: config.corsOrigins,
@@ -186,6 +190,7 @@ describe("GET /health & error envelope (integration against mini_airbnb_test)", 
 
   it("allows configured local web and E2E CORS origins with credentials and blocks others", async () => {
     const app = createApp({
+      db,
       pingDb: () => pingDatabase(db),
       mailerConfig: { host: config.smtpHost, port: config.smtpPort },
       corsOrigins: config.corsOrigins,
