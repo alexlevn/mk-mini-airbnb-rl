@@ -1,3 +1,24 @@
+export {
+  DUMMY_PASSWORD_HASH,
+  PASSWORD_RESET_TTL_MS,
+  SESSION_COOKIE_NAME,
+  SESSION_TTL_SECONDS,
+  generateOpaqueToken,
+  hashPassword,
+  hashToken,
+  normalizeEmail,
+  verifyPassword,
+} from "./auth-crypto.js";
+export {
+  forgotPasswordSchema,
+  loginSchema,
+  registerSchema,
+  resetPasswordSchema,
+  type ForgotPasswordInput,
+  type LoginInput,
+  type RegisterInput,
+  type ResetPasswordInput,
+} from "./auth-schemas.js";
 export { DEFAULT_CONFIG, parseConfig, type AppConfig } from "./config.js";
 export {
   AppError,
@@ -16,8 +37,13 @@ export {
   resolveRelativeUploadPath,
 } from "./format.js";
 export {
+  DEFAULT_FROM_EMAIL,
+  buildPasswordResetEmail,
   createMailerTransport,
   getMailerStatus,
+  sendPasswordResetEmail,
   type MailerConfig,
   type MailerStatus,
+  type PasswordResetEmailMessage,
+  type PasswordResetEmailParams,
 } from "./mailer.js";

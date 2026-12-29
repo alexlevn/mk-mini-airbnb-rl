@@ -17,6 +17,7 @@ export const DEFAULT_CONFIG = {
   smtpHost: "127.0.0.1",
   smtpPort: 11414,
   mailpitApiUrl: "http://127.0.0.1:18414",
+  webBaseUrl: "http://localhost:3514",
   uploadsDir: resolveDefaultUploadsDir(),
   corsOrigins: [
     "http://localhost:3514",
@@ -34,6 +35,7 @@ export interface AppConfig {
   readonly smtpHost: string;
   readonly smtpPort: number;
   readonly mailpitApiUrl: string;
+  readonly webBaseUrl: string;
   readonly uploadsDir: string;
   readonly corsOrigins: readonly string[];
 }
@@ -45,6 +47,14 @@ function normalizeEnvString(raw: string | undefined): string | undefined {
   }
   const withoutComment = raw.replace(/\s+#.*$/, "").trim();
   return withoutComment.length === 0 ? undefined : withoutComment;
+}
+
+function normalizeBaseUrl(raw: string | undefined, fallback: string): string {
+  const normalized = normalizeEnvString(raw);
+  if (normalized === undefined) {
+    return fallback;
+  }
+  return normalized.replace(/\/+$/, "");
 }
 
 function parsePortValue(raw: string | undefined, fallback: number): number | undefined {
@@ -72,6 +82,10 @@ function parseOriginList(raw: string | undefined): readonly string[] {
 
 const portSchema = z.number().int().min(1).max(65535);
 const urlSchema = z.string().url();
+const httpUrlSchema = z
+  .string()
+  .url()
+  .refine((v) => v.startsWith("http://") || v.startsWith("https://"));
 
 const envSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]),
@@ -81,6 +95,7 @@ const envSchema = z.object({
   SMTP_HOST: z.string().min(1),
   SMTP_PORT: portSchema,
   MAILPIT_API_URL: urlSchema,
+  WEB_BASE_URL: httpUrlSchema,
   UPLOADS_DIR: z.string().min(1),
   CORS_ORIGINS: z.array(urlSchema).min(1),
 });
@@ -95,6 +110,7 @@ export function parseConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     SMTP_HOST: normalizeEnvString(env.SMTP_HOST) ?? DEFAULT_CONFIG.smtpHost,
     SMTP_PORT: parsePortValue(env.SMTP_PORT, DEFAULT_CONFIG.smtpPort),
     MAILPIT_API_URL: normalizeEnvString(env.MAILPIT_API_URL) ?? DEFAULT_CONFIG.mailpitApiUrl,
+    WEB_BASE_URL: normalizeBaseUrl(env.WEB_BASE_URL, DEFAULT_CONFIG.webBaseUrl),
     UPLOADS_DIR: rawUploadsDir !== undefined ? path.resolve(rawUploadsDir) : DEFAULT_CONFIG.uploadsDir,
     CORS_ORIGINS: parseOriginList(env.CORS_ORIGINS),
   };
@@ -120,6 +136,7 @@ export function parseConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     smtpHost: parsed.data.SMTP_HOST,
     smtpPort: parsed.data.SMTP_PORT,
     mailpitApiUrl: parsed.data.MAILPIT_API_URL,
+    webBaseUrl: parsed.data.WEB_BASE_URL,
     uploadsDir: parsed.data.UPLOADS_DIR,
     corsOrigins: parsed.data.CORS_ORIGINS,
   };

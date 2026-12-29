@@ -26,7 +26,194 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /api/v1/auth/register:
+    post:
+      operationId: registerUser
+      summary: Register a new user account and open an authenticated session
+      tags:
+        - Auth
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RegisterRequest"
+      responses:
+        "201":
+          description: User registered and session created.
+          headers:
+            Set-Cookie:
+              description: HttpOnly SameSite=Lax session cookie (`mini_airbnb_session`) for Web clients.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthSessionResponse"
+        "400":
+          description: Request payload failed validation (`VALIDATION_ERROR`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Email address is already registered (`EMAIL_ALREADY_EXISTS`, `details.field = "email"`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /api/v1/auth/login:
+    post:
+      operationId: loginUser
+      summary: Sign in with email and password and open an authenticated session
+      tags:
+        - Auth
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginRequest"
+      responses:
+        "200":
+          description: Authenticated session created.
+          headers:
+            Set-Cookie:
+              description: HttpOnly SameSite=Lax session cookie (`mini_airbnb_session`) for Web clients.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthSessionResponse"
+        "400":
+          description: Request payload failed validation (`VALIDATION_ERROR`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Invalid email or password (`INVALID_CREDENTIALS`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /api/v1/auth/logout:
+    post:
+      operationId: logoutUser
+      summary: Revoke the current session and clear the session cookie
+      tags:
+        - Auth
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      responses:
+        "200":
+          description: Session revoked and cookie cleared.
+          headers:
+            Set-Cookie:
+              description: Expired `mini_airbnb_session` cookie clearing the Web session.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OkResponse"
+        "401":
+          description: Missing, invalid, or revoked session (`UNAUTHORIZED`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /api/v1/auth/me:
+    get:
+      operationId: getCurrentUser
+      summary: Fetch the currently authenticated user profile
+      tags:
+        - Auth
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      responses:
+        "200":
+          description: Current authenticated user.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthMeResponse"
+        "401":
+          description: Missing, invalid, or revoked session (`UNAUTHORIZED`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /api/v1/auth/forgot-password:
+    post:
+      operationId: forgotPassword
+      summary: Request a single-use password reset code and link via local Mailpit
+      tags:
+        - Auth
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ForgotPasswordRequest"
+      responses:
+        "200":
+          description: Generic confirmation response whether or not the email exists.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessageResponse"
+        "400":
+          description: Request payload failed validation (`VALIDATION_ERROR`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /api/v1/auth/reset-password:
+    post:
+      operationId: resetPassword
+      summary: Reset password using a single-use token and revoke all active sessions
+      tags:
+        - Auth
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ResetPasswordRequest"
+      responses:
+        "200":
+          description: Password updated and all active sessions revoked.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessageResponse"
+        "400":
+          description: Validation error (`VALIDATION_ERROR`), unknown token (`INVALID_RESET_TOKEN`), or expired token (`RESET_TOKEN_EXPIRED`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Token has already been used (`RESET_TOKEN_ALREADY_USED`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: Opaque session token sent by iOS and Android clients in the Authorization header.
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: mini_airbnb_session
+      description: HttpOnly SameSite=Lax session cookie sent automatically by Web browsers.
   schemas:
     MailerStatus:
       type: object
@@ -69,6 +256,160 @@ components:
           type: string
           format: date-time
           example: "2026-12-29T12:00:00.000Z"
+    AuthUser:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - email
+        - full_name
+        - phone
+        - avatar_url
+        - bio
+        - active_mode
+        - role
+        - created_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+        full_name:
+          type: string
+        phone:
+          type:
+            - string
+            - "null"
+        avatar_url:
+          type:
+            - string
+            - "null"
+        bio:
+          type:
+            - string
+            - "null"
+        active_mode:
+          type: string
+          enum:
+            - guest
+            - host
+        role:
+          type: string
+          enum:
+            - user
+            - admin
+        created_at:
+          type: string
+          format: date-time
+    RegisterRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - email
+        - password
+        - full_name
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 254
+        password:
+          type: string
+          minLength: 8
+          maxLength: 128
+        full_name:
+          type: string
+          minLength: 1
+          maxLength: 100
+    LoginRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - email
+        - password
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 254
+        password:
+          type: string
+          minLength: 1
+          maxLength: 128
+    ForgotPasswordRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - email
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 254
+    ResetPasswordRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - token
+        - new_password
+      properties:
+        token:
+          type: string
+          minLength: 1
+          maxLength: 256
+        new_password:
+          type: string
+          minLength: 8
+          maxLength: 128
+    AuthSessionResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - user
+        - token
+      properties:
+        user:
+          $ref: "#/components/schemas/AuthUser"
+        token:
+          type: string
+    AuthMeResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - user
+      properties:
+        user:
+          $ref: "#/components/schemas/AuthUser"
+    MessageResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - message
+      properties:
+        message:
+          type: string
+    OkResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - ok
+      properties:
+        ok:
+          type: boolean
+          example: true
+    ValidationIssue:
+      type: object
+      additionalProperties: false
+      required:
+        - path
+        - message
+      properties:
+        path:
+          type: string
+        message:
+          type: string
     ErrorDetail:
       type: object
       additionalProperties: false
@@ -87,7 +428,7 @@ components:
         details:
           type: object
           additionalProperties: true
-          description: Optional structured error details.
+          description: Optional structured error details (for example `issues` as ValidationIssue[] or `field`).
     ErrorResponse:
       type: object
       additionalProperties: false
