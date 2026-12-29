@@ -4,7 +4,7 @@ Stages of the automated build pipeline for this project.
 
 | Stage | Kind | Title | Status | Note |
 | --- | --- | --- | --- | --- |
-| R1 | agent | Requirements | 🔲 |  |
+| R1 | agent | Requirements | ⏳ | attempt 1 |
 | G1 | gate | Owner review: requirements | 🔲 |  |
 | R2 | agent | Roadmap | 🔲 |  |
 | R3 | agent | Architecture & coding rules | 🔲 |  |
