@@ -13,6 +13,7 @@ import com.miniairbnb.app.ui.auth.AuthScreenStep
 import com.miniairbnb.app.ui.auth.AuthSessionStatus
 import com.miniairbnb.app.ui.auth.AuthViewModel
 import com.miniairbnb.app.ui.profile.ProfileViewModel
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -351,6 +352,55 @@ class ProfileViewModelTest {
             AuthSessionStatus.Unauthenticated(AuthScreenStep.LOGIN),
             authViewModel.uiState.value.sessionStatus
         )
+    }
+
+    @Test
+    fun `syncUser during an in-flight save does not strand loading state and account change resets state`() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val pendingSave = CompletableDeferred<AuthResult<AuthUser>>()
+        val savedUser = initialUser.copy(fullName = "Alex Saved")
+        val repository = object : ProfileRepository {
+            override suspend fun getProfile(): AuthResult<AuthUser> = throw AssertionError("Unexpected getProfile")
+
+            override suspend fun updateProfile(fullName: String, phone: String?, bio: String?): AuthResult<AuthUser> =
+                pendingSave.await()
+
+            override suspend fun updateActiveMode(mode: UserMode): AuthResult<AuthUser> =
+                throw AssertionError("Unexpected updateActiveMode")
+
+            override suspend fun uploadAvatar(payload: AvatarUploadPayload): AuthResult<AuthUser> =
+                throw AssertionError("Unexpected uploadAvatar")
+        }
+        val viewModel = ProfileViewModel(
+            initialUser = initialUser,
+            apiBaseUrl = apiBaseUrl,
+            repository = repository,
+            dispatcher = dispatcher
+        )
+
+        viewModel.saveProfile(fullName = "Alex Saved", phone = initialUser.phone, bio = initialUser.bio)
+        assertTrue(viewModel.uiState.value.isSavingProfile)
+
+        // Same-user sync while save is in flight must not orphan the loading indicator.
+        viewModel.syncUser(initialUser.copy(activeMode = UserMode.HOST))
+        pendingSave.complete(AuthResult.Success(savedUser))
+        advanceUntilIdle()
+
+        assertFalse(viewModel.uiState.value.isSavingProfile)
+        assertEquals(savedUser, viewModel.uiState.value.user)
+        assertEquals(ProfileViewModel.PROFILE_UPDATED_MESSAGE, viewModel.uiState.value.infoMessage)
+
+        // Switching to a different account resets feedback state cleanly.
+        val otherUser = initialUser.copy(
+            id = "660e8400-e29b-41d4-a716-446655440001",
+            fullName = "Jordan Host",
+            avatarUrl = null
+        )
+        viewModel.syncUser(otherUser)
+        assertEquals(otherUser, viewModel.uiState.value.user)
+        assertNull(viewModel.uiState.value.resolvedAvatarUrl)
+        assertNull(viewModel.uiState.value.infoMessage)
+        assertFalse(viewModel.uiState.value.isMutating)
     }
 
     private class FakeProfileRepository(

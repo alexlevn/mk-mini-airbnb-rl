@@ -59,14 +59,39 @@ class ProfileViewModel(
     private var lastAction: RetryableAction? = null
 
     fun syncUser(user: AuthUser) {
-        if (_uiState.value.user == user) {
+        val current = _uiState.value
+        if (current.user == user) {
             return
         }
+
+        if (current.user.id != user.id) {
+            // Account changed: cancel in-flight work and reset feedback state for the new user.
+            activeJob?.cancel()
+            latestRequestId += 1
+            lastAction = null
+            _uiState.value = ProfileUiState(
+                user = user,
+                resolvedAvatarUrl = resolveAvatarUrl(user.avatarUrl)
+            )
+            return
+        }
+
+        if (current.isMutating) {
+            // Keep the active mutation requestId alive so its loading indicator always clears cleanly.
+            _uiState.update { state ->
+                state.copy(
+                    user = user,
+                    resolvedAvatarUrl = resolveAvatarUrl(user.avatarUrl)
+                )
+            }
+            return
+        }
+
         // Supersede any in-flight refresh so a stale response cannot revert a newer shell update.
-        latestRequestId += 1
-        if (_uiState.value.isRefreshing) {
+        if (current.isRefreshing) {
             activeJob?.cancel()
         }
+        latestRequestId += 1
         _uiState.update { state ->
             state.copy(
                 user = user,
@@ -87,6 +112,9 @@ class ProfileViewModel(
     }
 
     fun clearBannerError() {
+        if (_uiState.value.isMutating || _uiState.value.isRefreshing) {
+            return
+        }
         // Drop retained retry payloads (including avatar bytes) once the user dismisses the banner.
         lastAction = null
         _uiState.update { state ->
