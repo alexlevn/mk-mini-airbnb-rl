@@ -24,7 +24,11 @@ import type { HostListing } from "@/types/api";
 interface ListingPhotoManagerProps {
   apiBaseUrl: string;
   listing: HostListing;
-  onListingChanged: (listing: HostListing) => void;
+  onListingChanged: (
+    listing: HostListing,
+    options?: { refresh?: boolean },
+  ) => void;
+  onRefreshRequested: () => void;
   onSessionExpired: () => void;
 }
 
@@ -46,6 +50,7 @@ export function ListingPhotoManager({
   apiBaseUrl,
   listing,
   onListingChanged,
+  onRefreshRequested,
   onSessionExpired,
 }: ListingPhotoManagerProps) {
   const [isBusy, setIsBusy] = useState(false);
@@ -155,7 +160,8 @@ export function ListingPhotoManager({
 
           if (result.ok) {
             uploadedCount += 1;
-            onListingChanged(result.data.listing);
+            // Defer router.refresh() until the sequential batch settles to avoid stale out-of-order RSC overwrites.
+            onListingChanged(result.data.listing, { refresh: false });
             continue;
           }
 
@@ -224,13 +230,23 @@ export function ListingPhotoManager({
         }
       } finally {
         if (requestIdRef.current === currentRequestId) {
+          if (uploadedCount > 0) {
+            onRefreshRequested();
+          }
           busyRef.current = false;
           setIsBusy(false);
           setBusyLabel(null);
         }
       }
     },
-    [apiBaseUrl, listing.id, listing.photos.length, onListingChanged, onSessionExpired],
+    [
+      apiBaseUrl,
+      listing.id,
+      listing.photos.length,
+      onListingChanged,
+      onRefreshRequested,
+      onSessionExpired,
+    ],
   );
 
   const runSetCover = useCallback(

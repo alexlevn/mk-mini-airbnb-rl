@@ -27,13 +27,20 @@ import type {
   PropertyType,
 } from "@/types/api";
 
-interface ListingFormProps {
-  apiBaseUrl: string;
-  mode: "create" | "edit";
-  listing?: HostListing;
-  onSaved: (listing: HostListing) => void;
-  onSessionExpired: () => void;
-}
+type ListingFormProps =
+  | {
+      apiBaseUrl: string;
+      mode: "create";
+      onSaved: (listing: HostListing) => void;
+      onSessionExpired: () => void;
+    }
+  | {
+      apiBaseUrl: string;
+      mode: "edit";
+      listing: HostListing;
+      onSaved: (listing: HostListing) => void;
+      onSessionExpired: () => void;
+    };
 
 interface FormAlert {
   kind: "network" | "api" | "publish";
@@ -163,16 +170,12 @@ function parseBathrooms(raw: string): number | null {
   return Number.isFinite(value) ? value : null;
 }
 
-export function ListingForm({
-  apiBaseUrl,
-  mode,
-  listing,
-  onSaved,
-  onSessionExpired,
-}: ListingFormProps) {
+export function ListingForm(props: ListingFormProps) {
+  const { apiBaseUrl, mode, onSaved, onSessionExpired } = props;
+  const listing = props.mode === "edit" ? props.listing : undefined;
   const serverFields =
-    mode === "edit" && listing
-      ? fieldsFromListing(listing)
+    props.mode === "edit"
+      ? fieldsFromListing(props.listing)
       : createEmptyFields();
 
   const [fields, setFields] = useState<ListingFormFields>(serverFields);
@@ -382,16 +385,21 @@ export function ListingForm({
       cancellation_policy: fields.cancellationPolicy,
     };
 
-    const schema =
+    const createParsed =
       mode === "create"
-        ? createHostListingInputSchema
-        : updateHostListingInputSchema;
-    const parsed = schema.safeParse(rawCandidate);
+        ? createHostListingInputSchema.safeParse(rawCandidate)
+        : null;
+    const editParsed =
+      mode === "edit"
+        ? updateHostListingInputSchema.safeParse(rawCandidate)
+        : null;
+    const activeParsed = createParsed ?? editParsed;
 
-    if (!parsed.success || Object.keys(parseErrors).length > 0) {
-      const zodErrors = parsed.success
-        ? {}
-        : extractZodFieldErrors(parsed.error);
+    if (!activeParsed || !activeParsed.success || Object.keys(parseErrors).length > 0) {
+      const zodErrors =
+        activeParsed && !activeParsed.success
+          ? extractZodFieldErrors(activeParsed.error)
+          : {};
       const mergedErrors: FieldErrors = {
         ...zodErrors,
         ...parseErrors,
@@ -405,11 +413,17 @@ export function ListingForm({
         setFormAlert({
           kind: "api",
           message:
-            (!parsed.success && parsed.error.issues[0]?.message) ||
+            (activeParsed && !activeParsed.success
+              ? activeParsed.error.issues[0]?.message
+              : undefined) ||
             "Please check your listing details and try again.",
           missingFields: [],
         });
       }
+      return;
+    }
+
+    if (mode === "edit" && !listing) {
       return;
     }
 
@@ -427,22 +441,21 @@ export function ListingForm({
 
     try {
       const result =
-        mode === "create"
-          ? await createHostListing(
-              createHostListingInputSchema.parse(rawCandidate),
-              {
+        createParsed && createParsed.success
+          ? await createHostListing(createParsed.data, {
+              baseUrl: apiBaseUrl,
+              signal: controller.signal,
+            })
+          : editParsed && editParsed.success && listing
+            ? await updateHostListing(listing.id, editParsed.data, {
                 baseUrl: apiBaseUrl,
                 signal: controller.signal,
-              },
-            )
-          : await updateHostListing(
-              listing!.id,
-              updateHostListingInputSchema.parse(rawCandidate),
-              {
-                baseUrl: apiBaseUrl,
-                signal: controller.signal,
-              },
-            );
+              })
+            : null;
+
+      if (!result) {
+        return;
+      }
 
       if (requestIdRef.current !== currentRequestId) {
         return;

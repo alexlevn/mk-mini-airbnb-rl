@@ -70,14 +70,16 @@ export function ListingEditorWorkspace(props: ListingEditorWorkspaceProps) {
   const statusLockRef = useRef(false);
   const statusRequestIdRef = useRef(0);
   const statusAbortRef = useRef<AbortController | null>(null);
+  const statusHeadingRef = useRef<HTMLHeadingElement | null>(null);
 
-  // Derive active listing from latest server prop unless updated for the current prop identity.
-  const listing =
-    initialListing &&
-    listingOverride &&
-    listingOverride.base === initialListing
-      ? listingOverride.listing
-      : initialListing;
+  // Keep local mutation state until the server prop catches up to the mutated updated_at timestamp.
+  const hasNewerOverride =
+    initialListing !== null &&
+    listingOverride !== null &&
+    listingOverride.listing.id === initialListing.id &&
+    (listingOverride.base === initialListing ||
+      listingOverride.listing.updated_at > initialListing.updated_at);
+  const listing = hasNewerOverride ? listingOverride.listing : initialListing;
 
   useEffect(() => {
     return () => {
@@ -91,7 +93,7 @@ export function ListingEditorWorkspace(props: ListingEditorWorkspaceProps) {
   }, [router]);
 
   const handleListingChanged = useCallback(
-    (updatedListing: HostListing) => {
+    (updatedListing: HostListing, options?: { refresh?: boolean }) => {
       if (initialListing) {
         setListingOverride({
           base: initialListing,
@@ -99,10 +101,16 @@ export function ListingEditorWorkspace(props: ListingEditorWorkspaceProps) {
         });
       }
       setStatusAlert(null);
-      router.refresh();
+      if (options?.refresh !== false) {
+        router.refresh();
+      }
     },
     [initialListing, router],
   );
+
+  const handleRefreshRequested = useCallback(() => {
+    router.refresh();
+  }, [router]);
 
   const handleCreated = useCallback(
     (createdListing: HostListing) => {
@@ -155,6 +163,8 @@ export function ListingEditorWorkspace(props: ListingEditorWorkspaceProps) {
                 : "Listing moved to draft.",
           );
           router.refresh();
+          // Move focus explicitly because status transition buttons unmount on state change.
+          statusHeadingRef.current?.focus();
           return;
         }
 
@@ -165,6 +175,8 @@ export function ListingEditorWorkspace(props: ListingEditorWorkspaceProps) {
             missingFields: [],
           });
           router.refresh();
+          // Move focus explicitly because status transition buttons unmount on state change.
+          statusHeadingRef.current?.focus();
           return;
         }
 
@@ -267,7 +279,11 @@ export function ListingEditorWorkspace(props: ListingEditorWorkspaceProps) {
             <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
               <div className="min-w-0 space-y-1.5">
                 <div className="flex flex-wrap items-center gap-2.5">
-                  <h2 className="text-base font-semibold text-ink sm:text-lg">
+                  <h2
+                    ref={statusHeadingRef}
+                    tabIndex={-1}
+                    className="text-base font-semibold text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent sm:text-lg"
+                  >
                     Publication status
                   </h2>
                   <span
@@ -370,7 +386,10 @@ export function ListingEditorWorkspace(props: ListingEditorWorkspaceProps) {
                       type="button"
                       disabled={isUpdatingStatus}
                       onClick={() => {
-                        void handleStatusChange(statusAlert.retryTargetStatus!);
+                        const retryStatus = statusAlert.retryTargetStatus;
+                        if (retryStatus) {
+                          void handleStatusChange(retryStatus);
+                        }
                       }}
                       className="inline-flex min-h-11 cursor-pointer items-center justify-center rounded-xl border border-danger-border bg-surface-elevated px-4 py-2 text-sm font-semibold text-danger transition-colors hover:bg-danger-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-60"
                     >
@@ -386,6 +405,7 @@ export function ListingEditorWorkspace(props: ListingEditorWorkspaceProps) {
             apiBaseUrl={props.apiBaseUrl}
             listing={listing}
             onListingChanged={handleListingChanged}
+            onRefreshRequested={handleRefreshRequested}
             onSessionExpired={handleSessionExpired}
           />
 
