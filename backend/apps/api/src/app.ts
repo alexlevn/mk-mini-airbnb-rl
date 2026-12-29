@@ -11,6 +11,7 @@ import { optionalUser, type AppEnv } from "./middleware/auth-guard.js";
 import { handleAppError, handleNotFound } from "./middleware/error-handler.js";
 import { authRoutes, type SendResetEmailFn } from "./routes/auth.js";
 import { healthRoutes } from "./routes/health.js";
+import { hostListingRoutes, publicListingRoutes } from "./routes/listings.js";
 import { profileRoutes, userProfileRoutes } from "./routes/profile.js";
 import { uploadRoutes } from "./routes/uploads.js";
 
@@ -96,6 +97,22 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
     userProfileRoutes({
       db: deps.db,
       now: deps.now,
+    }),
+  );
+
+  app.route(
+    "/api/v1/host/listings",
+    hostListingRoutes({
+      db: deps.db,
+      uploadsDir,
+      now: deps.now,
+    }),
+  );
+
+  app.route(
+    "/api/v1/listings",
+    publicListingRoutes({
+      db: deps.db,
     }),
   );
 
