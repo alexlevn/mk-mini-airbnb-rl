@@ -8,6 +8,7 @@ import android.util.Base64
 import java.io.IOException
 import java.security.GeneralSecurityException
 import java.security.KeyStore
+import java.security.ProviderException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -63,6 +64,9 @@ class KeystoreTokenStore(
             } catch (_: GeneralSecurityException) {
                 clearLocked()
                 null
+            } catch (_: ProviderException) {
+                clearLocked()
+                null
             } catch (_: IllegalArgumentException) {
                 clearLocked()
                 null
@@ -85,6 +89,8 @@ class KeystoreTokenStore(
                 encryptToken(trimmed, regenerateKey = false)
             } catch (_: GeneralSecurityException) {
                 // Regenerate once if an existing Keystore entry was invalidated by device security changes.
+                encryptToken(trimmed, regenerateKey = true)
+            } catch (_: ProviderException) {
                 encryptToken(trimmed, regenerateKey = true)
             }
 

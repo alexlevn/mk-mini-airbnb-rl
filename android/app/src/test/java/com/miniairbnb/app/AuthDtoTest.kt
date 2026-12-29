@@ -13,6 +13,7 @@ import com.miniairbnb.app.data.OkResponseDto
 import com.miniairbnb.app.data.RegisterRequestDto
 import com.miniairbnb.app.data.RemoteAuthRepository
 import com.miniairbnb.app.data.ResetPasswordRequestDto
+import com.miniairbnb.app.data.TokenStore
 import com.miniairbnb.app.domain.AuthFieldKey
 import com.miniairbnb.app.domain.AuthResult
 import com.miniairbnb.app.domain.AuthUser
@@ -23,6 +24,7 @@ import com.miniairbnb.app.domain.validateLoginInput
 import com.miniairbnb.app.domain.validateRegisterInput
 import com.miniairbnb.app.domain.validateResetPasswordInput
 import java.io.IOException
+import java.security.ProviderException
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -396,6 +398,41 @@ class AuthDtoTest {
         assertEquals(
             setOf(AuthFieldKey.TOKEN, AuthFieldKey.CONFIRM_PASSWORD),
             resetErrors.keys
+        )
+    }
+
+    @Test
+    fun `remote repository maps Keystore ProviderException during login to TOKEN_STORAGE_ERROR`() = runTest {
+        val failingStore = object : TokenStore {
+            override suspend fun readToken(): String? = null
+
+            override suspend fun writeToken(token: String) {
+                throw ProviderException("AndroidKeyStore failure")
+            }
+
+            override suspend fun clearToken() = Unit
+        }
+        val repo = RemoteAuthRepository(
+            api = FakeAuthApi(
+                onLogin = {
+                    Response.success(
+                        200,
+                        AuthSessionResponseDto(user = sampleUserDto, token = "tok_login_1")
+                    )
+                }
+            ),
+            tokenStore = failingStore,
+            json = json
+        )
+
+        val result = repo.login(email = "guest@example.com", password = "password123")
+        assertEquals(
+            AuthResult.ApiError(
+                statusCode = 500,
+                code = "TOKEN_STORAGE_ERROR",
+                message = "Unable to save your session securely. Please try again."
+            ),
+            result
         )
     }
 

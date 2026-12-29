@@ -332,6 +332,39 @@ class AuthViewModelTest {
         assertEquals(2, repository.loginCallCount)
     }
 
+    @Test
+    fun `clearBannerError drops retained retry action and 4xx blank error omits retry prompt`() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val repository = FakeAuthRepository(
+            loginResponses = ArrayDeque(
+                listOf(
+                    AuthResult.NetworkError,
+                    AuthResult.ApiError(
+                        statusCode = 400,
+                        code = "HTTP_400",
+                        message = ""
+                    )
+                )
+            )
+        )
+        val viewModel = AuthViewModel(repository = repository, dispatcher = dispatcher)
+        viewModel.navigateToStep(AuthScreenStep.LOGIN)
+
+        viewModel.submitLogin(email = "alex@example.com", password = "password123")
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.canRetry)
+
+        viewModel.clearBannerError()
+        viewModel.retryLastAction()
+        advanceUntilIdle()
+        assertEquals(1, repository.loginCallCount)
+
+        viewModel.submitLogin(email = "alex@example.com", password = "password123")
+        advanceUntilIdle()
+        assertEquals(AuthViewModel.UNEXPECTED_CLIENT_ERROR_MESSAGE, viewModel.uiState.value.bannerError)
+        assertFalse(viewModel.uiState.value.canRetry)
+    }
+
     private class FakeAuthRepository(
         private val restoreResponses: ArrayDeque<AuthResult<AuthUser?>> = ArrayDeque(),
         private val registerResponses: ArrayDeque<AuthResult<AuthUser>> = ArrayDeque(),

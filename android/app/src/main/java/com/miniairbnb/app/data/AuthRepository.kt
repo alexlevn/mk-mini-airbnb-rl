@@ -6,6 +6,7 @@ import com.miniairbnb.app.domain.UserMode
 import com.miniairbnb.app.domain.UserRole
 import java.io.IOException
 import java.security.GeneralSecurityException
+import java.security.ProviderException
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
@@ -142,6 +143,8 @@ class RemoteAuthRepository(
             } catch (e: CancellationException) {
                 throw e
             } catch (_: GeneralSecurityException) {
+                tokenStorageError()
+            } catch (_: ProviderException) {
                 tokenStorageError()
             } catch (_: IOException) {
                 tokenStorageError()

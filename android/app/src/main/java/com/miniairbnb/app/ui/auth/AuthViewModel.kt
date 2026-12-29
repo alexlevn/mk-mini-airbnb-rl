@@ -154,6 +154,8 @@ class AuthViewModel(
     }
 
     fun clearBannerError() {
+        // Drop retained retry credentials once the user dismisses the error banner.
+        lastAction = null
         _uiState.update { state ->
             state.copy(
                 bannerError = null,
@@ -276,13 +278,14 @@ class AuthViewModel(
                     if (result.statusCode in CLIENT_ERROR_MIN..CLIENT_ERROR_MAX) {
                         lastAction = null
                     }
+                    val canRetryNow = lastAction != null
                     _uiState.update { state ->
                         state.copy(
                             isSubmitting = false,
                             fieldErrors = emptyMap(),
-                            bannerError = result.message.ifBlank { UNEXPECTED_RESPONSE_MESSAGE },
+                            bannerError = fallbackErrorMessage(result.message, canRetryNow),
                             isNetworkError = false,
-                            canRetry = lastAction != null
+                            canRetry = canRetryNow
                         )
                     }
                 }
@@ -459,10 +462,11 @@ class AuthViewModel(
             lastAction = null
         }
 
+        val canRetryNow = lastAction != null
         // Keep only field errors rendered by the active screen so unknown errors stay visible in the banner.
         val visibleFieldErrors = error.fieldErrors.filterKeys { it in allowedFields }
         val banner = if (visibleFieldErrors.isEmpty()) {
-            error.message.ifBlank { UNEXPECTED_RESPONSE_MESSAGE }
+            fallbackErrorMessage(error.message, canRetryNow)
         } else {
             null
         }
@@ -473,8 +477,19 @@ class AuthViewModel(
                 fieldErrors = visibleFieldErrors,
                 bannerError = banner,
                 isNetworkError = false,
-                canRetry = lastAction != null
+                canRetry = canRetryNow
             )
+        }
+    }
+
+    private fun fallbackErrorMessage(rawMessage: String, canRetryNow: Boolean): String {
+        if (rawMessage.isNotBlank()) {
+            return rawMessage
+        }
+        return if (canRetryNow) {
+            UNEXPECTED_RESPONSE_MESSAGE
+        } else {
+            UNEXPECTED_CLIENT_ERROR_MESSAGE
         }
     }
 
@@ -485,6 +500,8 @@ class AuthViewModel(
             "Unable to restore your session. Tap Retry to try again."
         const val UNEXPECTED_RESPONSE_MESSAGE =
             "The API returned an unexpected response. Tap Retry to try again."
+        const val UNEXPECTED_CLIENT_ERROR_MESSAGE =
+            "The API returned an unexpected response. Please check your input and try again."
 
         private const val CLIENT_ERROR_MIN = 400
         private const val CLIENT_ERROR_MAX = 499
