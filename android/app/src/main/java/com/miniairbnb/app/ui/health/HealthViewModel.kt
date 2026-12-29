@@ -24,8 +24,18 @@ class HealthViewModel(
 
     private var activeLoadJob: Job? = null
     private var latestRequestId = 0L
+    private var hasStartedInitialLoad = false
+
+    fun loadIfNeeded() {
+        // Avoid re-fetching and flickering Loading across configuration changes.
+        if (hasStartedInitialLoad) {
+            return
+        }
+        load()
+    }
 
     fun load() {
+        hasStartedInitialLoad = true
         // Cancel any superseded request so slower responses never overwrite newer state.
         activeLoadJob?.cancel()
         val requestId = ++latestRequestId

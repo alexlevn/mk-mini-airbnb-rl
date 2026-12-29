@@ -29,6 +29,12 @@ class RemoteHealthRepository(
                 code = INVALID_RESPONSE_CODE,
                 message = ""
             )
+        } catch (_: IllegalArgumentException) {
+            return HealthResult.ApiError(
+                statusCode = HTTP_OK,
+                code = INVALID_RESPONSE_CODE,
+                message = ""
+            )
         }
 
         if (response.code() == HTTP_OK) {
@@ -46,7 +52,7 @@ class RemoteHealthRepository(
         }
 
         val rawErrorBody = try {
-            response.errorBody()?.string()
+            response.errorBody()?.use { it.string() }
         } catch (_: IOException) {
             null
         }
@@ -58,6 +64,8 @@ class RemoteHealthRepository(
             val decoded = try {
                 json.decodeFromString<ErrorResponseDto>(rawBody)
             } catch (_: SerializationException) {
+                null
+            } catch (_: IllegalArgumentException) {
                 null
             }
             if (decoded != null && decoded.error.code.isNotBlank() && decoded.error.message.isNotBlank()) {

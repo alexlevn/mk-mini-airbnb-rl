@@ -52,5 +52,7 @@ class FormattersTest {
         assertNull(resolveMediaUrl("/images/a.png", baseUrl))
         assertNull(resolveMediaUrl("", baseUrl))
         assertNull(resolveMediaUrl("/uploads/listings/photo-1.jpg", "ftp://10.0.2.2:23313"))
+        assertNull(resolveMediaUrl("/uploads/listings/photo-1.jpg", "http://user:pass@10.0.2.2:23313"))
+        assertNull(resolveMediaUrl("/uploads/listings/photo-1.jpg", "http://10.0.2.2:99999"))
     }
 }

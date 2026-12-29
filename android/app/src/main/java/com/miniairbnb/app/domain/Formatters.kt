@@ -85,11 +85,16 @@ fun resolveMediaUrl(relativePath: String, apiBaseUrl: String): String? {
     }
 
     val host = parsedBase.host ?: return null
-    val authority = parsedBase.rawAuthority ?: return null
-    if (host.isBlank() || authority.isBlank()) {
+    if (host.isBlank() || parsedBase.rawUserInfo != null) {
         return null
     }
 
+    val port = parsedBase.port
+    if (port != -1 && port !in 1..65_535) {
+        return null
+    }
+
+    val authority = if (port == -1) host else "$host:$port"
     val basePath = (parsedBase.rawPath ?: "").trimEnd('/')
     return "$scheme://$authority$basePath/${segments.joinToString("/")}"
 }

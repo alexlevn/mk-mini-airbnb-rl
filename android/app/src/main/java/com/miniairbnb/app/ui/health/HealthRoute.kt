@@ -14,7 +14,7 @@ fun HealthRoute(repository: HealthRepository, apiBaseUrl: String, modifier: Modi
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
     LaunchedEffect(Unit) {
-        viewModel.load()
+        viewModel.loadIfNeeded()
     }
 
     HealthScreen(
