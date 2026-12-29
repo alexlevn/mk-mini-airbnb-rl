@@ -6,8 +6,9 @@ struct MiniAirbnbApp: App {
 
     var body: some Scene {
         WindowGroup {
-            HealthRoute(
-                repository: container.healthRepository,
+            AuthRoute(
+                authRepository: container.authRepository,
+                healthRepository: container.healthRepository,
                 apiBaseURLDisplay: container.apiBaseURL.absoluteString
             )
             .environment(container)

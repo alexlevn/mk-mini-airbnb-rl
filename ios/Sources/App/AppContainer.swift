@@ -13,8 +13,17 @@ final class AppContainer {
     lazy var apiClient = APIClient(baseURL: apiBaseURL)
 
     @ObservationIgnored
+    lazy var tokenStore: any TokenStore = KeychainTokenStore()
+
+    @ObservationIgnored
     lazy var healthRepository: any HealthRepository = RemoteHealthRepository(
         apiClient: apiClient
+    )
+
+    @ObservationIgnored
+    lazy var authRepository: any AuthRepository = RemoteAuthRepository(
+        apiClient: apiClient,
+        tokenStore: tokenStore
     )
 
     init(bundle: Bundle = .main) {
