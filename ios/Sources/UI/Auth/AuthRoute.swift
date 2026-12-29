@@ -59,6 +59,7 @@ struct AuthRoute: View {
         case .sessionError(let message):
             SessionErrorView(
                 message: message,
+                isNetworkError: viewModel.isNetworkError,
                 isRetrying: viewModel.isSubmitting,
                 onRetry: { enqueue(.retryLastAction) },
                 onOpenHealthStatus: { activeSheet = .healthStatus }
@@ -300,8 +301,23 @@ struct AuthInfoBanner: View {
 struct AuthErrorBanner: View {
     let message: String
     let isNetworkError: Bool
+    let showRetry: Bool
     let isRetrying: Bool
     let onRetry: () -> Void
+
+    init(
+        message: String,
+        isNetworkError: Bool,
+        showRetry: Bool? = nil,
+        isRetrying: Bool,
+        onRetry: @escaping () -> Void
+    ) {
+        self.message = message
+        self.isNetworkError = isNetworkError
+        self.showRetry = showRetry ?? isNetworkError
+        self.isRetrying = isRetrying
+        self.onRetry = onRetry
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -320,7 +336,7 @@ struct AuthErrorBanner: View {
             }
             .accessibilityElement(children: .combine)
 
-            if isNetworkError {
+            if showRetry {
                 Button(action: onRetry) {
                     Text(isRetrying ? "Retrying..." : "Retry")
                         .font(AppTheme.Fonts.buttonLabel)
@@ -365,6 +381,7 @@ struct AuthFieldBlock<Field: View>: View {
             field()
                 .font(AppTheme.Fonts.subheadline)
                 .padding(.horizontal, 12)
+                .padding(.vertical, 10)
                 .frame(minHeight: 44)
                 .background(AppTheme.Colors.subtleSurface, in: AppTheme.Shapes.subtlePanel)
                 .overlay(
@@ -407,7 +424,6 @@ struct AuthPrimaryButton: View {
             HStack(spacing: 8) {
                 if isLoading {
                     ProgressView()
-                        .tint(.white)
                         .accessibilityHidden(true)
                 }
                 Text(isLoading ? loadingTitle : title)
@@ -431,6 +447,8 @@ struct AuthLinkButton: View {
             Text(title)
                 .font(AppTheme.Fonts.subheadline)
                 .foregroundStyle(AppTheme.Colors.accent)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 .contentShape(Rectangle())
         }
@@ -463,6 +481,7 @@ private struct SessionCheckingView: View {
 
 private struct SessionErrorView: View {
     let message: String
+    let isNetworkError: Bool
     let isRetrying: Bool
     let onRetry: () -> Void
     let onOpenHealthStatus: () -> Void
@@ -476,7 +495,8 @@ private struct SessionErrorView: View {
             AuthCard {
                 AuthErrorBanner(
                     message: message,
-                    isNetworkError: true,
+                    isNetworkError: isNetworkError,
+                    showRetry: true,
                     isRetrying: isRetrying,
                     onRetry: onRetry
                 )
@@ -536,6 +556,7 @@ private struct HealthStatusSheet: View {
     SessionErrorView(
         message:
             "Unable to reach the local Mini-airbnb API. Check that the server is running and tap Retry.",
+        isNetworkError: true,
         isRetrying: false,
         onRetry: {},
         onOpenHealthStatus: {}
