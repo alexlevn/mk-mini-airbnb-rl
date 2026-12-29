@@ -1,0 +1,14 @@
+# Gradle & build artifacts
+.gradle/
+build/
+app/build/
+
+# Local environment & IDE files
+local.properties
+.idea/
+*.iml
+*.log
+.DS_Store
+captures/
+.cxx/
+.kotlin/

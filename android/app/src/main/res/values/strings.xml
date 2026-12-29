@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Mini-airbnb</string>
+    <string name="health_screen_subtitle">Local stays platform foundation</string>
+    <string name="health_card_title">Local API Status</string>
+    <string name="health_loading_message">Checking connection to the local API server…</string>
+    <string name="health_connected_badge">Connected</string>
+    <string name="health_connected_summary">Local API, PostgreSQL, and Mailpit configuration are ready.</string>
+    <string name="health_label_endpoint">API endpoint</string>
+    <string name="health_label_status">Service status</string>
+    <string name="health_label_database">Database</string>
+    <string name="health_label_mailer">Mailpit SMTP</string>
+    <string name="health_label_checked_at">Checked at</string>
+    <string name="health_mailer_ready">%1$s:%2$d (configured)</string>
+    <string name="health_mailer_unconfigured">%1$s:%2$d (not configured)</string>
+    <string name="health_error_badge">Unavailable</string>
+    <string name="health_error_network_title">Unable to reach local API</string>
+    <string name="health_error_network_message">Make sure the local Mini-airbnb backend is running and reachable from this emulator, then retry.</string>
+    <string name="health_error_api_title">Local API reported an error</string>
+    <string name="health_error_api_fallback_message">The local API server returned an unexpected response.</string>
+    <string name="health_error_code_label">Error code: %1$s</string>
+    <string name="health_action_retry">Retry</string>
+    <string name="health_action_refresh">Refresh status</string>
+</resources>
