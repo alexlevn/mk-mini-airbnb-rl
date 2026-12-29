@@ -11,7 +11,8 @@ services:
       - postgres_data:/var/lib/postgresql/data
       - ./docker/postgres/init-test-db.sql:/docker-entrypoint-initdb.d/01-init-test-db.sql:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d mini_airbnb"]
+      # Check TCP loopback so --wait does not succeed during initdb's Unix-socket-only phase.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d mini_airbnb"]
       interval: 5s
       timeout: 5s
       retries: 10
