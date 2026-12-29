@@ -18,8 +18,61 @@ import { requireUser, toAuthUserDto, type AppEnv } from "../middleware/auth-guar
 import { jsonError } from "../middleware/error-handler.js";
 import { assertResourceOwner } from "../middleware/ownership-guard.js";
 
-// Reserve bounded headroom for multipart boundaries and headers when pre-checking Content-Length.
+// Reserve bounded headroom for multipart boundaries and headers when pre-checking upload size.
 const MULTIPART_OVERHEAD_BYTES = 256_000;
+const MAX_MULTIPART_BODY_BYTES = MAX_AVATAR_BYTES + MULTIPART_OVERHEAD_BYTES;
+
+async function readBoundedBytes(
+  request: Request,
+  maxBytes: number,
+): Promise<{ readonly ok: true; readonly bytes: Uint8Array<ArrayBuffer> } | { readonly ok: false }> {
+  const contentLengthHeader = request.headers.get("content-length");
+  if (contentLengthHeader !== null) {
+    const declaredLength = Number.parseInt(contentLengthHeader, 10);
+    if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
+      return { ok: false };
+    }
+  }
+
+  if (!request.body) {
+    return { ok: true, bytes: new Uint8Array(0) };
+  }
+
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let totalBytes = 0;
+
+  try {
+    for (;;) {
+      const step = await reader.read();
+      if (step.done) {
+        break;
+      }
+      const chunk: unknown = step.value;
+      if (!(chunk instanceof Uint8Array)) {
+        await reader.cancel();
+        return { ok: false };
+      }
+      totalBytes += chunk.byteLength;
+      if (totalBytes > maxBytes) {
+        await reader.cancel();
+        return { ok: false };
+      }
+      chunks.push(chunk);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+
+  const merged = new Uint8Array(totalBytes);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+
+  return { ok: true, bytes: merged };
+}
 
 export interface ProfileRouteDeps {
   readonly db: DbInstance;
@@ -121,7 +174,8 @@ export function profileRoutes(deps: ProfileRouteDeps): Hono<AppEnv> {
     }
 
     const contentType = c.req.header("content-type") ?? "";
-    if (!contentType.toLowerCase().includes("multipart/form-data")) {
+    const mediaType = contentType.split(";")[0]?.trim().toLowerCase() ?? "";
+    if (mediaType !== "multipart/form-data") {
       return jsonError(
         c,
         400,
@@ -131,22 +185,19 @@ export function profileRoutes(deps: ProfileRouteDeps): Hono<AppEnv> {
       );
     }
 
-    const contentLengthHeader = c.req.header("content-length");
-    if (contentLengthHeader !== undefined) {
-      const declaredLength = Number.parseInt(contentLengthHeader, 10);
-      if (
-        Number.isFinite(declaredLength) &&
-        declaredLength > MAX_AVATAR_BYTES + MULTIPART_OVERHEAD_BYTES
-      ) {
-        return jsonError(c, 400, "FILE_TOO_LARGE", "Image file must be at most 5 MB.", {
-          maxBytes: MAX_AVATAR_BYTES,
-        });
-      }
+    // Bound total multipart bytes before parsing so chunked uploads without Content-Length cannot OOM.
+    const boundedBody = await readBoundedBytes(c.req.raw, MAX_MULTIPART_BODY_BYTES);
+    if (!boundedBody.ok) {
+      return jsonError(c, 400, "FILE_TOO_LARGE", "Image file must be at most 5 MB.", {
+        maxBytes: MAX_AVATAR_BYTES,
+      });
     }
 
     let formData: FormData;
     try {
-      formData = await c.req.formData();
+      formData = await new Response(boundedBody.bytes, {
+        headers: { "Content-Type": contentType },
+      }).formData();
     } catch {
       return jsonError(
         c,

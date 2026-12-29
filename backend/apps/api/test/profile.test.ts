@@ -320,6 +320,16 @@ describe("Profile, avatar upload, mode switching & ownership guard integration t
     );
     expect(badJsonRes.status).toBe(400);
     expect(((await badJsonRes.json()) as ErrorResponseBody).error.code).toBe("VALIDATION_ERROR");
+
+    // Wrong field types (null full_name, numeric phone, array bio) return 400, never 500.
+    const wrongTypesRes = await patchJson(
+      app,
+      "/api/v1/profile",
+      { full_name: null, phone: 12345, bio: ["invalid"] },
+      { Authorization: `Bearer ${account.token}` },
+    );
+    expect(wrongTypesRes.status).toBe(400);
+    expect(((await wrongTypesRes.json()) as ErrorResponseBody).error.code).toBe("VALIDATION_ERROR");
   });
 
   it("POST /api/v1/profile/avatar uploads PNG/JPEG/WebP, serves via GET /uploads/*, replaces old file, and rejects invalid/oversized/traversal requests", async () => {
@@ -459,6 +469,21 @@ describe("Profile, avatar upload, mode switching & ownership guard integration t
     });
     expect(oversizedRes.status).toBe(400);
     expect(((await oversizedRes.json()) as ErrorResponseBody).error.code).toBe("FILE_TOO_LARGE");
+
+    // Oversized streamed body without Content-Length exceeding multipart cap → 400 FILE_TOO_LARGE.
+    const hugeStreamBytes = new Uint8Array(MAX_AVATAR_BYTES + 300_000);
+    const hugeStreamForm = new FormData();
+    hugeStreamForm.append(
+      "avatar",
+      new File([hugeStreamBytes], "streamed-huge.png", { type: "image/png" }),
+    );
+    const hugeStreamRes = await app.request("/api/v1/profile/avatar", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${account.token}` },
+      body: hugeStreamForm,
+    });
+    expect(hugeStreamRes.status).toBe(400);
+    expect(((await hugeStreamRes.json()) as ErrorResponseBody).error.code).toBe("FILE_TOO_LARGE");
 
     // 8. Traversal, hidden files, missing files, and symlinks under /uploads/* → 404 NOT_FOUND.
     const symlinkTarget = path.join(os.tmpdir(), `outside-${randomUUID()}.png`);

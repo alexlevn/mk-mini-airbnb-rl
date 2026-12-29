@@ -34,7 +34,7 @@ export function uploadRoutes(deps: UploadRouteDeps): Hono<AppEnv> {
         return jsonError(c, 404, "NOT_FOUND", "Resource not found.", {});
       }
 
-      const bytes = await fs.readFile(resolved.absolutePath);
+      const bytes = await fs.readFile(realFile);
       return new Response(new Uint8Array(bytes), {
         status: 200,
         headers: {
