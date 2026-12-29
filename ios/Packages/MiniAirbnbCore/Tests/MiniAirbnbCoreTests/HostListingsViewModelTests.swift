@@ -794,6 +794,55 @@ struct HostListingsViewModelTests {
         #expect(viewModel.listings == [freshListing])
         #expect(viewModel.isLoading == false)
     }
+
+    @Test("Concurrent status updates on distinct listings both apply without dropping each other")
+    @MainActor
+    func concurrentStatusUpdatesOnDistinctListingsBothApply() async throws {
+        let baseURL = try #require(URL(string: "http://127.0.0.1:23313"))
+        let repository = FakeListingRepository(apiBaseURL: baseURL)
+        let listingAID = "11111111-1111-4111-8111-111111111111"
+        let listingBID = "11111111-1111-4111-8111-111111111112"
+        let listingA = makeSampleHostListing(
+            id: listingAID,
+            title: "Listing A",
+            status: .published,
+            photos: [makeSamplePhoto(listingID: listingAID)]
+        )
+        let listingB = makeSampleHostListing(
+            id: listingBID,
+            title: "Listing B",
+            status: .draft,
+            photos: [makeSamplePhoto(listingID: listingBID)]
+        )
+        let unlistedA = makeSampleHostListing(
+            id: listingAID,
+            title: "Listing A",
+            status: .unlisted,
+            photos: [makeSamplePhoto(listingID: listingAID)]
+        )
+        let publishedB = makeSampleHostListing(
+            id: listingBID,
+            title: "Listing B",
+            status: .published,
+            photos: [makeSamplePhoto(listingID: listingBID)]
+        )
+
+        await repository.setHostListingsResponses([.success([listingA, listingB])])
+        await repository.setStatusResponses([.success(unlistedA), .success(publishedB)])
+
+        let viewModel = HostListingsViewModel(repository: repository)
+        await viewModel.loadListings()
+
+        async let firstUpdate: Void = viewModel.updateStatus(listingID: listingAID, to: .unlisted)
+        async let secondUpdate: Void = viewModel.updateStatus(listingID: listingBID, to: .published)
+        _ = await (firstUpdate, secondUpdate)
+
+        let updatedA = viewModel.listings.first { $0.id == listingAID }
+        let updatedB = viewModel.listings.first { $0.id == listingBID }
+        #expect(updatedA?.status == .unlisted)
+        #expect(updatedB?.status == .published)
+        #expect(viewModel.updatingListingIDs.isEmpty)
+    }
 }
 
 // MARK: - ListingEditorViewModel Tests

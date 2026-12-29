@@ -181,7 +181,6 @@ public final class ListingEditorViewModel {
                 return
             }
             applyFetchedListing(fetched)
-            onListingSaved?(fetched)
             clearFeedback()
             lastAction = nil
         } catch is CancellationError {

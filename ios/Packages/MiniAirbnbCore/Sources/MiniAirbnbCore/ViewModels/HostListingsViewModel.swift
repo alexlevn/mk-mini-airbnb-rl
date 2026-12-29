@@ -20,9 +20,10 @@ public final class HostListingsViewModel {
 
     private let repository: any ListingRepository
     private var lastAction: RetryableAction?
-    // Monotonic token prevents stale load responses from overwriting newer editor mutations.
-    private var latestRequestID = 0
+    // Monotonic tokens keep stale list fetches from reverting independent per-listing edits.
+    private var latestListRequestID = 0
     private var latestLoadID = 0
+    private var latestListingVersionByID: [String: Int] = [:]
 
     public init(repository: any ListingRepository) {
         self.repository = repository
@@ -47,11 +48,10 @@ public final class HostListingsViewModel {
     }
 
     public func upsertListing(_ listing: HostListing) {
-        // Invalidate any in-flight list fetch so stale responses cannot revert this update.
-        latestRequestID += 1
-        listings.removeAll { $0.id == listing.id }
-        listings.insert(listing, at: 0)
-        hasLoaded = true
+        // Invalidate any in-flight list fetch or older status mutation for this listing.
+        latestListRequestID += 1
+        latestListingVersionByID[listing.id, default: 0] += 1
+        applyUpsert(listing)
     }
 
     public func loadListings() async {
@@ -59,8 +59,8 @@ public final class HostListingsViewModel {
             return
         }
 
-        latestRequestID += 1
-        let requestID = latestRequestID
+        latestListRequestID += 1
+        let requestID = latestListRequestID
         latestLoadID += 1
         let loadID = latestLoadID
         isLoading = true
@@ -77,7 +77,7 @@ public final class HostListingsViewModel {
 
         do {
             let fetchedListings = try await repository.fetchHostListings()
-            guard latestRequestID == requestID else {
+            guard latestListRequestID == requestID else {
                 return
             }
             listings = fetchedListings
@@ -89,12 +89,12 @@ public final class HostListingsViewModel {
         } catch is CancellationError {
             return
         } catch let error as ListingError {
-            guard latestRequestID == requestID else {
+            guard latestListRequestID == requestID else {
                 return
             }
             applyError(error)
         } catch {
-            guard latestRequestID == requestID else {
+            guard latestListRequestID == requestID else {
                 return
             }
             bannerError = ListingError.invalidResponse.userMessage
@@ -117,8 +117,9 @@ public final class HostListingsViewModel {
             return
         }
 
-        latestRequestID += 1
-        let requestID = latestRequestID
+        latestListRequestID += 1
+        latestListingVersionByID[listingID, default: 0] += 1
+        let listingVersion = latestListingVersionByID[listingID, default: 0]
         updatingListingIDs.insert(listingID)
         bannerError = nil
         isNetworkError = false
@@ -135,10 +136,11 @@ public final class HostListingsViewModel {
                 id: listingID,
                 status: targetStatus
             )
-            guard latestRequestID == requestID else {
+            guard latestListingVersionByID[listingID] == listingVersion else {
                 return
             }
-            upsertListing(updatedListing)
+            latestListRequestID += 1
+            applyUpsert(updatedListing)
             bannerError = nil
             isNetworkError = false
             missingPublishFields = []
@@ -147,18 +149,33 @@ public final class HostListingsViewModel {
         } catch is CancellationError {
             return
         } catch let error as ListingError {
-            guard latestRequestID == requestID else {
+            guard latestListingVersionByID[listingID] == listingVersion else {
                 return
             }
             applyError(error)
         } catch {
-            guard latestRequestID == requestID else {
+            guard latestListingVersionByID[listingID] == listingVersion else {
                 return
             }
             bannerError = ListingError.invalidResponse.userMessage
             isNetworkError = false
             missingPublishFields = []
         }
+    }
+
+    private func applyUpsert(_ listing: HostListing) {
+        if let existingIndex = listings.firstIndex(where: { $0.id == listing.id }) {
+            let existing = listings[existingIndex]
+            if listing.updatedAt > existing.updatedAt {
+                listings.remove(at: existingIndex)
+                listings.insert(listing, at: 0)
+            } else {
+                listings[existingIndex] = listing
+            }
+        } else {
+            listings.insert(listing, at: 0)
+        }
+        hasLoaded = true
     }
 
     public func retryLastAction() async {
