@@ -85,7 +85,8 @@ export function HostListingsDashboard({
   >({});
 
   const retryInFlightRef = useRef(false);
-  const retryAbortRef = useRef<AbortController | null>(null);
+  const listRefreshAbortRef = useRef<AbortController | null>(null);
+  const listRefreshSeqRef = useRef(0);
   const pendingListingIdsRef = useRef<Set<string>>(new Set());
   const statusAbortControllersRef = useRef<Map<string, AbortController>>(
     new Map(),
@@ -102,7 +103,7 @@ export function HostListingsDashboard({
   useEffect(() => {
     const statusControllers = statusAbortControllersRef.current;
     return () => {
-      retryAbortRef.current?.abort();
+      listRefreshAbortRef.current?.abort();
       for (const controller of statusControllers.values()) {
         controller.abort();
       }
@@ -119,9 +120,10 @@ export function HostListingsDashboard({
     setIsRetrying(true);
     setStatusNotice(null);
 
-    retryAbortRef.current?.abort();
+    listRefreshAbortRef.current?.abort();
     const controller = new AbortController();
-    retryAbortRef.current = controller;
+    listRefreshAbortRef.current = controller;
+    const refreshSeq = ++listRefreshSeqRef.current;
 
     try {
       const result = await fetchHostListings({
@@ -129,7 +131,12 @@ export function HostListingsDashboard({
         signal: controller.signal,
       });
 
+      if (refreshSeq !== listRefreshSeqRef.current) {
+        return;
+      }
+
       if (result.ok) {
+        setCardErrors({});
         setOverride({
           baseListings: initialListings,
           baseError: initialError,
@@ -145,24 +152,43 @@ export function HostListingsDashboard({
         return;
       }
 
-      setOverride({
-        baseListings: initialListings,
-        baseError: initialError,
-        listings,
-        error: result.message,
-      });
-    } catch (error) {
-      if (!isAbortError(error, controller.signal)) {
-        setOverride({
+      setOverride((prev) => {
+        const currentListings =
+          prev &&
+          prev.baseListings === initialListings &&
+          prev.baseError === initialError
+            ? prev.listings
+            : initialListings;
+        return {
           baseListings: initialListings,
           baseError: initialError,
-          listings,
-          error: "Unable to reload your listings. Please try again.",
+          listings: currentListings,
+          error: result.message,
+        };
+      });
+    } catch (error) {
+      if (
+        !isAbortError(error, controller.signal) &&
+        refreshSeq === listRefreshSeqRef.current
+      ) {
+        setOverride((prev) => {
+          const currentListings =
+            prev &&
+            prev.baseListings === initialListings &&
+            prev.baseError === initialError
+              ? prev.listings
+              : initialListings;
+          return {
+            baseListings: initialListings,
+            baseError: initialError,
+            listings: currentListings,
+            error: "Unable to reload your listings. Please try again.",
+          };
         });
       }
     } finally {
-      if (retryAbortRef.current === controller) {
-        retryAbortRef.current = null;
+      if (listRefreshAbortRef.current === controller) {
+        listRefreshAbortRef.current = null;
       }
       retryInFlightRef.current = false;
       setIsRetrying(false);
@@ -200,35 +226,58 @@ export function HostListingsDashboard({
 
       if (result.ok) {
         const updatedListing = result.data.listing;
-        // Re-read the host listings from the server so ordering and counts stay authoritative.
-        let nextListings = listings.map((item) =>
-          item.id === updatedListing.id ? updatedListing : item,
-        );
-        try {
-          const refreshed = await fetchHostListings({
-            baseUrl: apiBaseUrl,
-            signal: controller.signal,
-          });
-          if (refreshed.ok) {
-            nextListings = refreshed.data.listings;
-          }
-        } catch (refreshError) {
-          if (isAbortError(refreshError, controller.signal)) {
-            return;
-          }
-        }
-
-        setOverride({
-          baseListings: initialListings,
-          baseError: initialError,
-          listings: nextListings,
-          error: null,
+        // Apply the server-returned listing via functional update so concurrent card toggles never clobber each other.
+        setOverride((prev) => {
+          const currentListings =
+            prev &&
+            prev.baseListings === initialListings &&
+            prev.baseError === initialError
+              ? prev.listings
+              : initialListings;
+          return {
+            baseListings: initialListings,
+            baseError: initialError,
+            listings: currentListings.map((item) =>
+              item.id === updatedListing.id ? updatedListing : item,
+            ),
+            error: null,
+          };
         });
         setStatusNotice(
           targetStatus === "published"
             ? `Published "${updatedListing.title}".`
             : `Unlisted "${updatedListing.title}".`,
         );
+
+        // Re-read authoritative host listings; abort superseded refreshes to prevent out-of-order overwrites.
+        listRefreshAbortRef.current?.abort();
+        const refreshController = new AbortController();
+        listRefreshAbortRef.current = refreshController;
+        const refreshSeq = ++listRefreshSeqRef.current;
+
+        try {
+          const refreshed = await fetchHostListings({
+            baseUrl: apiBaseUrl,
+            signal: refreshController.signal,
+          });
+          if (refreshed.ok && refreshSeq === listRefreshSeqRef.current) {
+            setOverride({
+              baseListings: initialListings,
+              baseError: initialError,
+              listings: refreshed.data.listings,
+              error: null,
+            });
+          }
+        } catch (refreshError) {
+          if (isAbortError(refreshError, refreshController.signal)) {
+            return;
+          }
+        } finally {
+          if (listRefreshAbortRef.current === refreshController) {
+            listRefreshAbortRef.current = null;
+          }
+        }
+
         router.refresh();
         return;
       }
@@ -373,7 +422,10 @@ export function HostListingsDashboard({
       ) : (
         <ul className="mt-5 flex flex-col gap-4">
           {listings.map((listing) => {
-            const coverPhoto = listing.photos[0] ?? null;
+            const coverPhoto =
+              listing.photos.find((photo) => photo.sort_order === 0) ??
+              listing.photos[0] ??
+              null;
             const coverSrc = resolveListingPhotoSrc(coverPhoto?.url, apiBaseUrl);
             const showCoverImage =
               coverSrc !== null && !failedImageUrls[coverSrc];

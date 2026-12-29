@@ -783,6 +783,7 @@ describe("listings API client", () => {
     });
     expect("description" in patched).toBe(false);
     expect("cleaning_fee_cents" in patched).toBe(false);
+    expect("check_in_instructions" in patched).toBe(false);
     expect(updateHostListingInputSchema.safeParse({}).success).toBe(false);
 
     // Validate photo file helper.
