@@ -163,15 +163,22 @@ public struct ValidationIssue: Codable, Equatable, Sendable {
 public struct AuthErrorDetails: Codable, Equatable, Sendable {
     public let issues: [ValidationIssue]?
     public let field: String?
+    public let missingFields: [String]?
 
     enum CodingKeys: String, CodingKey {
         case issues
         case field
+        case missingFields = "missing_fields"
     }
 
-    public init(issues: [ValidationIssue]? = nil, field: String? = nil) {
+    public init(
+        issues: [ValidationIssue]? = nil,
+        field: String? = nil,
+        missingFields: [String]? = nil
+    ) {
         self.issues = issues
         self.field = field
+        self.missingFields = missingFields
     }
 
     public init(from decoder: any Decoder) throws {
@@ -179,6 +186,10 @@ public struct AuthErrorDetails: Codable, Equatable, Sendable {
         // Tolerate unrelated detail shapes on non-validation server errors.
         self.issues = try? container.decodeIfPresent([ValidationIssue].self, forKey: .issues)
         self.field = try? container.decodeIfPresent(String.self, forKey: .field)
+        self.missingFields = try? container.decodeIfPresent(
+            [String].self,
+            forKey: .missingFields
+        )
     }
 }
 

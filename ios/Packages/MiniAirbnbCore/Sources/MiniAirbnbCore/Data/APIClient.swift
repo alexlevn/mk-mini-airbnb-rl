@@ -258,7 +258,18 @@ public final class APIClient: Sendable {
         bearerToken: String
     ) async throws -> AuthMeResponse {
         let boundary = "MiniAirbnb-\(UUID().uuidString)"
-        let bodyData = try Self.makeMultipartAvatarBody(avatar: avatar, boundary: boundary)
+        guard
+            let bodyData = Self.makeMultipartFileBody(
+                fieldName: "avatar",
+                data: avatar.data,
+                filename: avatar.filename,
+                mimeType: avatar.mimeType,
+                fallbackStem: "avatar",
+                boundary: boundary
+            )
+        else {
+            throw AuthError.invalidResponse
+        }
         return try await sendAuthRequest(
             path: "/api/v1/profile/avatar",
             method: "POST",
@@ -267,6 +278,260 @@ public final class APIClient: Sendable {
             bearerToken: bearerToken,
             expectedStatusCodes: [200]
         )
+    }
+
+    // MARK: - Listings
+
+    public func fetchHostListings(bearerToken: String) async throws -> HostListingsResponse {
+        try await sendListingRequest(
+            path: "/api/v1/host/listings",
+            method: "GET",
+            bearerToken: bearerToken,
+            expectedStatusCodes: [200]
+        )
+    }
+
+    public func fetchHostListing(
+        id listingID: String,
+        bearerToken: String
+    ) async throws -> HostListingResponse {
+        let safeListingID = try Self.validatePathIdentifier(listingID)
+        return try await sendListingRequest(
+            path: "/api/v1/host/listings/\(safeListingID)",
+            method: "GET",
+            bearerToken: bearerToken,
+            expectedStatusCodes: [200]
+        )
+    }
+
+    public func createHostListing(
+        _ payload: CreateHostListingPayload,
+        bearerToken: String
+    ) async throws -> HostListingResponse {
+        try await sendListingRequest(
+            path: "/api/v1/host/listings",
+            method: "POST",
+            body: payload,
+            bearerToken: bearerToken,
+            expectedStatusCodes: [201]
+        )
+    }
+
+    public func updateHostListing(
+        id listingID: String,
+        payload: UpdateHostListingPayload,
+        bearerToken: String
+    ) async throws -> HostListingResponse {
+        let safeListingID = try Self.validatePathIdentifier(listingID)
+        return try await sendListingRequest(
+            path: "/api/v1/host/listings/\(safeListingID)",
+            method: "PATCH",
+            body: payload,
+            bearerToken: bearerToken,
+            expectedStatusCodes: [200]
+        )
+    }
+
+    public func updateHostListingStatus(
+        id listingID: String,
+        payload: UpdateListingStatusPayload,
+        bearerToken: String
+    ) async throws -> HostListingResponse {
+        let safeListingID = try Self.validatePathIdentifier(listingID)
+        return try await sendListingRequest(
+            path: "/api/v1/host/listings/\(safeListingID)/status",
+            method: "PATCH",
+            body: payload,
+            bearerToken: bearerToken,
+            expectedStatusCodes: [200]
+        )
+    }
+
+    public func uploadListingPhoto(
+        listingID: String,
+        photo: ListingPhotoUploadData,
+        bearerToken: String
+    ) async throws -> ListingPhotoCreatedResponse {
+        let safeListingID = try Self.validatePathIdentifier(listingID)
+        let boundary = "MiniAirbnb-\(UUID().uuidString)"
+        guard
+            let bodyData = Self.makeMultipartFileBody(
+                fieldName: "photo",
+                data: photo.data,
+                filename: photo.filename,
+                mimeType: photo.mimeType,
+                fallbackStem: "photo",
+                boundary: boundary
+            )
+        else {
+            throw ListingError.invalidResponse
+        }
+        return try await sendListingRequest(
+            path: "/api/v1/host/listings/\(safeListingID)/photos",
+            method: "POST",
+            bodyData: bodyData,
+            contentType: "multipart/form-data; boundary=\(boundary)",
+            bearerToken: bearerToken,
+            expectedStatusCodes: [201]
+        )
+    }
+
+    public func reorderListingPhotos(
+        listingID: String,
+        payload: ReorderListingPhotosPayload,
+        bearerToken: String
+    ) async throws -> HostListingResponse {
+        let safeListingID = try Self.validatePathIdentifier(listingID)
+        return try await sendListingRequest(
+            path: "/api/v1/host/listings/\(safeListingID)/photos/order",
+            method: "PUT",
+            body: payload,
+            bearerToken: bearerToken,
+            expectedStatusCodes: [200]
+        )
+    }
+
+    public func setListingCoverPhoto(
+        listingID: String,
+        photoID: String,
+        bearerToken: String
+    ) async throws -> HostListingResponse {
+        let safeListingID = try Self.validatePathIdentifier(listingID)
+        let safePhotoID = try Self.validatePathIdentifier(photoID)
+        return try await sendListingRequest(
+            path: "/api/v1/host/listings/\(safeListingID)/photos/\(safePhotoID)/cover",
+            method: "PATCH",
+            bearerToken: bearerToken,
+            expectedStatusCodes: [200]
+        )
+    }
+
+    public func deleteListingPhoto(
+        listingID: String,
+        photoID: String,
+        bearerToken: String
+    ) async throws -> HostListingResponse {
+        let safeListingID = try Self.validatePathIdentifier(listingID)
+        let safePhotoID = try Self.validatePathIdentifier(photoID)
+        return try await sendListingRequest(
+            path: "/api/v1/host/listings/\(safeListingID)/photos/\(safePhotoID)",
+            method: "DELETE",
+            bearerToken: bearerToken,
+            expectedStatusCodes: [200]
+        )
+    }
+
+    public func fetchPublicListings() async throws -> PublicListingsResponse {
+        try await sendListingRequest(
+            path: "/api/v1/listings",
+            method: "GET",
+            bearerToken: nil,
+            expectedStatusCodes: [200]
+        )
+    }
+
+    private func sendListingRequest<Body: Encodable, Response: Decodable>(
+        path: String,
+        method: String,
+        body: Body,
+        bearerToken: String? = nil,
+        expectedStatusCodes: Set<Int>
+    ) async throws -> Response {
+        let encodedBody: Data
+        do {
+            encodedBody = try JSONEncoder().encode(body)
+        } catch {
+            throw ListingError.invalidResponse
+        }
+
+        return try await sendListingRequest(
+            path: path,
+            method: method,
+            bodyData: encodedBody,
+            bearerToken: bearerToken,
+            expectedStatusCodes: expectedStatusCodes
+        )
+    }
+
+    private func sendListingRequest<Response: Decodable>(
+        path: String,
+        method: String,
+        bodyData: Data? = nil,
+        contentType: String = "application/json",
+        bearerToken: String? = nil,
+        expectedStatusCodes: Set<Int>
+    ) async throws -> Response {
+        guard let endpointURL = makeEndpointURL(path: path) else {
+            throw ListingError.invalidResponse
+        }
+
+        var request = URLRequest(url: endpointURL)
+        request.httpMethod = method
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        // Native clients authenticate strictly via Bearer tokens, never URLSession cookies.
+        request.httpShouldHandleCookies = false
+
+        if let bodyData {
+            request.httpBody = bodyData
+            request.setValue(contentType, forHTTPHeaderField: "Content-Type")
+        }
+
+        if let bearerToken {
+            let trimmedToken = bearerToken.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmedToken.isEmpty,
+                !trimmedToken.contains("\r"),
+                !trimmedToken.contains("\n")
+            else {
+                throw ListingError.invalidResponse
+            }
+            request.setValue("Bearer \(trimmedToken)", forHTTPHeaderField: "Authorization")
+        }
+
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await dataLoader(request)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch let urlError as URLError where urlError.code == .cancelled {
+            throw CancellationError()
+        } catch {
+            throw ListingError.networkUnavailable
+        }
+
+        guard let httpResponse = response as? HTTPURLResponse else {
+            throw ListingError.invalidResponse
+        }
+
+        let decoder = JSONDecoder()
+
+        if expectedStatusCodes.contains(httpResponse.statusCode) {
+            guard let decoded = try? decoder.decode(Response.self, from: data) else {
+                throw ListingError.invalidResponse
+            }
+            return decoded
+        }
+
+        if let envelope = try? decoder.decode(AuthErrorEnvelope.self, from: data),
+            !envelope.error.code.isEmpty,
+            !envelope.error.message.isEmpty
+        {
+            let fieldErrors = Self.extractFieldErrors(
+                details: envelope.error.details,
+                fallbackMessage: envelope.error.message
+            )
+            let missingFields = Self.extractMissingFields(details: envelope.error.details)
+            throw ListingError.serverError(
+                statusCode: httpResponse.statusCode,
+                code: envelope.error.code,
+                message: envelope.error.message,
+                fieldErrors: fieldErrors,
+                missingFields: missingFields
+            )
+        }
+
+        throw ListingError.invalidResponse
     }
 
     private func sendAuthRequest<Body: Encodable, Response: Decodable>(
@@ -418,6 +683,39 @@ public final class APIClient: Sendable {
         return fieldErrors
     }
 
+    private static func extractMissingFields(details: AuthErrorDetails?) -> [String] {
+        guard let rawFields = details?.missingFields else {
+            return []
+        }
+
+        var seen: Set<String> = []
+        var result: [String] = []
+        for field in rawFields {
+            let trimmed = field.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty, seen.insert(trimmed).inserted {
+                result.append(trimmed)
+            }
+        }
+        return result
+    }
+
+    private static func validatePathIdentifier(_ rawID: String) throws -> String {
+        let trimmed = rawID.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+            trimmed.unicodeScalars.allSatisfy({ scalar in
+                switch scalar.value {
+                case 0x30...0x39, 0x41...0x5A, 0x61...0x7A, 0x2D, 0x5F:
+                    true
+                default:
+                    false
+                }
+            })
+        else {
+            throw ListingError.invalidResponse
+        }
+        return trimmed
+    }
+
     private static func trimTrailingSlashes(_ path: String) -> String {
         var result = path
         while result.hasSuffix("/") {
@@ -426,12 +724,16 @@ public final class APIClient: Sendable {
         return result
     }
 
-    private static func makeMultipartAvatarBody(
-        avatar: AvatarUploadData,
+    private static func makeMultipartFileBody(
+        fieldName: String,
+        data: Data,
+        filename: String,
+        mimeType: String,
+        fallbackStem: String,
         boundary: String
-    ) throws -> Data {
+    ) -> Data? {
         let trimmedMimeType =
-            avatar.mimeType
+            mimeType
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .lowercased()
         guard !trimmedMimeType.isEmpty,
@@ -439,30 +741,34 @@ public final class APIClient: Sendable {
             !trimmedMimeType.contains("\n"),
             !trimmedMimeType.contains("\0")
         else {
-            throw AuthError.invalidResponse
+            return nil
         }
 
         let safeFilename = sanitizeMultipartFilename(
-            avatar.filename,
-            mimeType: trimmedMimeType
+            filename,
+            mimeType: trimmedMimeType,
+            fallbackStem: fallbackStem
         )
 
         var body = Data()
         body.append(Data("--\(boundary)\r\n".utf8))
         body.append(
             Data(
-                "Content-Disposition: form-data; name=\"avatar\"; filename=\"\(safeFilename)\"\r\n"
+                "Content-Disposition: form-data; name=\"\(fieldName)\"; filename=\"\(safeFilename)\"\r\n"
                     .utf8
             )
         )
         body.append(Data("Content-Type: \(trimmedMimeType)\r\n\r\n".utf8))
-        body.append(avatar.data)
+        body.append(data)
         body.append(Data("\r\n--\(boundary)--\r\n".utf8))
         return body
     }
 
-    private static func sanitizeMultipartFilename(_ rawFilename: String, mimeType: String) -> String
-    {
+    private static func sanitizeMultipartFilename(
+        _ rawFilename: String,
+        mimeType: String,
+        fallbackStem: String
+    ) -> String {
         let disallowedCharacters: Set<Character> = ["\r", "\n", "\"", "\0", "/", "\\"]
         let cleaned = String(
             rawFilename
@@ -476,11 +782,11 @@ public final class APIClient: Sendable {
 
         switch mimeType.lowercased() {
         case "image/png":
-            return "avatar.png"
+            return "\(fallbackStem).png"
         case "image/webp":
-            return "avatar.webp"
+            return "\(fallbackStem).webp"
         default:
-            return "avatar.jpg"
+            return "\(fallbackStem).jpg"
         }
     }
 
