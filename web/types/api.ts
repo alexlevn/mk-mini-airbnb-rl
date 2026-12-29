@@ -22,3 +22,43 @@ export interface ApiErrorDetail {
 export interface ApiErrorEnvelope {
   error: ApiErrorDetail;
 }
+
+export type UserActiveMode = "guest" | "host";
+
+export type UserRole = "user" | "admin";
+
+export interface AuthUser {
+  id: string;
+  email: string;
+  full_name: string;
+  phone: string | null;
+  avatar_url: string | null;
+  bio: string | null;
+  active_mode: UserActiveMode;
+  role: UserRole;
+  created_at: string;
+}
+
+export interface AuthSessionResponse {
+  user: AuthUser;
+  token: string;
+}
+
+export interface AuthMeResponse {
+  user: AuthUser;
+}
+
+export interface MessageResponse {
+  message: string;
+}
+
+export interface OkResponse {
+  ok: true;
+}
+
+export interface ValidationIssue {
+  path: string;
+  message: string;
+}
+
+export type FieldErrors = Partial<Record<string, string>>;

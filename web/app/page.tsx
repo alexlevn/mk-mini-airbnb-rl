@@ -1,47 +1,21 @@
 import { HealthStatusCard } from "@/components/health-status-card";
+import { SiteHeader } from "@/components/site-header";
 import { resolveApiBaseUrl } from "@/lib/api/health";
+import { getServerAuthSession } from "@/lib/auth-session";
 
-// Read runtime API_BASE_URL per request so E2E and local servers can inject ports without rebuilds.
+// Read runtime API_BASE_URL and session cookie per request without caching across users.
 export const dynamic = "force-dynamic";
 
-export default function HomePage() {
+export default async function HomePage() {
   const apiBaseUrl = resolveApiBaseUrl(
     process.env.API_BASE_URL,
     process.env.NEXT_PUBLIC_API_BASE_URL,
   );
+  const session = await getServerAuthSession(apiBaseUrl);
 
   return (
     <div className="min-h-dvh bg-surface">
-      <header className="border-b border-border bg-surface-elevated">
-        <div className="mx-auto flex max-w-3xl items-center justify-between gap-4 px-4 py-4 sm:px-6">
-          <div className="flex min-w-0 items-center gap-2.5">
-            <span
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-accent text-accent-ink"
-              aria-hidden="true"
-            >
-              <svg
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                className="h-5 w-5"
-              >
-                <path d="M3 10.5 12 3l9 7.5" />
-                <path d="M5.5 9.5V20h13V9.5" />
-                <path d="M9.5 20v-5.5h5V20" />
-              </svg>
-            </span>
-            <span className="truncate text-lg font-semibold tracking-tight text-ink">
-              Mini-airbnb
-            </span>
-          </div>
-          <span className="shrink-0 rounded-full border border-border bg-surface-subtle px-3 py-1 text-xs font-medium text-ink-muted">
-            Local Environment
-          </span>
-        </div>
-      </header>
+      <SiteHeader apiBaseUrl={apiBaseUrl} initialSession={session} />
 
       <main className="mx-auto flex max-w-3xl flex-col gap-6 px-4 py-8 sm:px-6 sm:py-12">
         <section className="space-y-2">
@@ -57,6 +31,33 @@ export default function HomePage() {
             end-to-end stack.
           </p>
         </section>
+
+        {session.status === "authenticated" ? (
+          <section
+            aria-labelledby="signed-in-account-heading"
+            className="rounded-2xl border border-success-border bg-success-surface p-5 sm:p-6"
+          >
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="min-w-0 space-y-1">
+                <p className="text-xs font-semibold uppercase tracking-wider text-success">
+                  Active Session
+                </p>
+                <h2
+                  id="signed-in-account-heading"
+                  className="break-words text-base font-semibold text-ink sm:text-lg"
+                >
+                  Signed in as {session.user.full_name}
+                </h2>
+                <p className="break-all text-sm text-ink-muted">
+                  {session.user.email}
+                </p>
+              </div>
+              <span className="inline-flex shrink-0 items-center rounded-full border border-success-border bg-surface-elevated px-3 py-1 text-xs font-semibold text-success">
+                {session.user.active_mode === "host" ? "Host" : "Guest"}
+              </span>
+            </div>
+          </section>
+        ) : null}
 
         <HealthStatusCard apiBaseUrl={apiBaseUrl} />
 
