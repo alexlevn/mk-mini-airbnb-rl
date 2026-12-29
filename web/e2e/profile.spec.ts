@@ -27,12 +27,11 @@ async function registerViaUi(
 
 async function expectLoadedImage(imageLocator: Locator): Promise<string> {
   await expect(imageLocator).toBeVisible();
-  const src = await imageLocator.getAttribute("src");
-  expect(src).not.toBeNull();
-  const resolvedSrc = src ?? "";
-  expect(resolvedSrc.startsWith(`${E2E_API_BASE_URL}/uploads/avatars/`)).toBe(
-    true,
+  await expect(imageLocator).toHaveAttribute(
+    "src",
+    new RegExp(`^${E2E_API_BASE_URL.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/uploads/avatars/`),
   );
+  const resolvedSrc = (await imageLocator.getAttribute("src")) ?? "";
 
   await expect
     .poll(
@@ -115,8 +114,8 @@ test.describe("Web profile, avatar upload, and Guest/Host mode switching", () =>
     ).toContainText("Avatar updated.");
 
     const profileAvatar = page
-      .locator("main")
-      .locator(`img[alt="${updatedFullName} avatar"]`);
+      .getByRole("main")
+      .getByRole("img", { name: `${updatedFullName} avatar` });
     const avatarSrc = await expectLoadedImage(profileAvatar);
 
     const imageFetchResponse = await page.request.get(avatarSrc);
@@ -128,7 +127,9 @@ test.describe("Web profile, avatar upload, and Guest/Host mode switching", () =>
     await expect(page.getByLabel("Bio")).toHaveValue(updatedBio);
 
     const reloadedAvatarSrc = await expectLoadedImage(
-      page.locator("main").locator(`img[alt="${updatedFullName} avatar"]`),
+      page
+        .getByRole("main")
+        .getByRole("img", { name: `${updatedFullName} avatar` }),
     );
     expect(reloadedAvatarSrc).toBe(avatarSrc);
   });
@@ -173,7 +174,7 @@ test.describe("Web profile, avatar upload, and Guest/Host mode switching", () =>
     expect((await validUploadPromise).status()).toBe(200);
 
     const avatarSrc = await expectLoadedImage(
-      page.locator("main").locator(`img[alt="${fullName} avatar"]`),
+      page.getByRole("main").getByRole("img", { name: `${fullName} avatar` }),
     );
 
     // Spoofed PNG extension with plain text bytes must be rejected by server magic-byte validation.
@@ -207,6 +208,9 @@ test.describe("Web profile, avatar upload, and Guest/Host mode switching", () =>
     await expect(
       page.getByRole("button", { name: "Switch to Guest" }),
     ).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "Host mode" }),
+    ).toBeVisible();
 
     const hostHubLink = page
       .getByRole("navigation", { name: "Primary navigation" })
@@ -218,10 +222,10 @@ test.describe("Web profile, avatar upload, and Guest/Host mode switching", () =>
     await expect(
       page.getByRole("heading", { name: "Host Workspace" }),
     ).toBeVisible();
-    await expect(page.locator("main")).toContainText(fullName);
-    await expect(page.locator("main")).toContainText("Host mode active");
+    await expect(page.getByRole("main")).toContainText(fullName);
+    await expect(page.getByRole("main")).toContainText("Host mode active");
     const hostAvatarSrc = await expectLoadedImage(
-      page.locator("main").locator(`img[alt="${fullName} avatar"]`),
+      page.getByRole("main").getByRole("img", { name: `${fullName} avatar` }),
     );
     expect(hostAvatarSrc).toBe(avatarSrc);
 
@@ -230,7 +234,7 @@ test.describe("Web profile, avatar upload, and Guest/Host mode switching", () =>
     await expect(
       page.getByRole("button", { name: "Switch to Guest" }),
     ).toBeVisible();
-    await expect(page.locator("main")).toContainText("Host mode active");
+    await expect(page.getByRole("main")).toContainText("Host mode active");
 
     const toGuestPromise = page.waitForResponse(
       (response) =>
@@ -255,7 +259,7 @@ test.describe("Web profile, avatar upload, and Guest/Host mode switching", () =>
     await expect(page.getByLabel("Phone")).toHaveValue(phone);
     await expect(page.getByLabel("Bio")).toHaveValue(bio);
     const finalAvatarSrc = await expectLoadedImage(
-      page.locator("main").locator(`img[alt="${fullName} avatar"]`),
+      page.getByRole("main").getByRole("img", { name: `${fullName} avatar` }),
     );
     expect(finalAvatarSrc).toBe(avatarSrc);
   });

@@ -183,7 +183,10 @@ export function AvatarUploader({
             >
               Profile photo
             </h2>
-            <p className="text-sm leading-relaxed text-ink-muted">
+            <p
+              id="profile-avatar-hint"
+              className="text-sm leading-relaxed text-ink-muted"
+            >
               JPEG, PNG, or WebP image up to 5 MB. Syncs across Web, iOS, and
               Android.
             </p>
@@ -197,6 +200,7 @@ export function AvatarUploader({
             accept="image/jpeg,image/png,image/webp"
             disabled={isUploading}
             aria-busy={isUploading}
+            aria-describedby="profile-avatar-hint"
             onChange={handleFileChange}
             className="peer sr-only"
           />

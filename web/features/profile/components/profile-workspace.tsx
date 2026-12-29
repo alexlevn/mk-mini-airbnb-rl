@@ -64,8 +64,8 @@ export function ProfileWorkspace({
         aria-labelledby="profile-mode-summary-heading"
         className="rounded-2xl border border-border bg-surface-elevated p-5 sm:p-6"
       >
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="min-w-0 space-y-1">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+          <div className="min-w-0 flex-1 space-y-1">
             <p className="text-xs font-semibold uppercase tracking-wider text-ink-muted">
               Active Workspace Mode
             </p>
@@ -75,7 +75,7 @@ export function ProfileWorkspace({
             >
               {isHostMode ? "Host mode" : "Guest mode"}
             </h2>
-            <p className="max-w-xl text-sm leading-relaxed text-ink-muted">
+            <p className="text-sm leading-relaxed text-ink-muted">
               Switch between Guest and Host anytime from the top navigation bar.
               Your profile details and photo stay synced in both modes.
             </p>
