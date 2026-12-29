@@ -15,6 +15,13 @@
       "when": 1798559218361,
       "tag": "0001_add_auth_tables",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798578173651,
+      "tag": "0002_add_listings_tables",
+      "breakpoints": true
     }
   ]
 }

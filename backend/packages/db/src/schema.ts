@@ -1,5 +1,20 @@
+import type {
+  CancellationPolicy,
+  ListingAmenity,
+  ListingStatus,
+  PropertyType,
+} from "@mini-airbnb/core";
 import { sql } from "drizzle-orm";
-import { check, index, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import {
+  check,
+  index,
+  integer,
+  numeric,
+  pgTable,
+  text,
+  timestamp,
+  uuid,
+} from "drizzle-orm/pg-core";
 
 export type UserMode = "guest" | "host";
 export type UserRole = "user" | "admin";
@@ -63,9 +78,116 @@ export const passwordResetTokens = pgTable(
   (table) => [index("password_reset_tokens_user_id_idx").on(table.userId)],
 );
 
+export const listings = pgTable(
+  "listings",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    hostId: uuid("host_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    title: text("title").notNull(),
+    description: text("description").notNull().default(""),
+    propertyType: text("property_type").$type<PropertyType>().notNull(),
+    city: text("city").notNull(),
+    neighborhood: text("neighborhood").notNull(),
+    fullAddress: text("full_address").notNull().default(""),
+    checkInInstructions: text("check_in_instructions"),
+    houseRules: text("house_rules"),
+    maxGuests: integer("max_guests").notNull(),
+    bedrooms: integer("bedrooms").notNull(),
+    beds: integer("beds").notNull(),
+    bathrooms: numeric("bathrooms", { precision: 3, scale: 1 }).notNull(),
+    amenities: text("amenities")
+      .array()
+      .$type<ListingAmenity[]>()
+      .notNull()
+      .default(sql`'{}'::text[]`),
+    nightlyPriceCents: integer("nightly_price_cents").notNull(),
+    cleaningFeeCents: integer("cleaning_fee_cents").notNull().default(0),
+    minNights: integer("min_nights").notNull().default(1),
+    cancellationPolicy: text("cancellation_policy")
+      .$type<CancellationPolicy>()
+      .notNull()
+      .default("flexible"),
+    status: text("status").$type<ListingStatus>().notNull().default("draft"),
+    avgRating: numeric("avg_rating", { precision: 3, scale: 2 }),
+    reviewCount: integer("review_count").notNull().default(0),
+    ...timestamps,
+  },
+  (table) => [
+    check(
+      "listings_property_type_check",
+      sql`${table.propertyType} IN ('apartment', 'house', 'villa', 'studio', 'private_room')`,
+    ),
+    check(
+      "listings_cancellation_policy_check",
+      sql`${table.cancellationPolicy} IN ('flexible', 'moderate', 'strict')`,
+    ),
+    check(
+      "listings_status_check",
+      sql`${table.status} IN ('draft', 'published', 'unlisted', 'suspended')`,
+    ),
+    check(
+      "listings_max_guests_check",
+      sql`${table.maxGuests} >= 1 AND ${table.maxGuests} <= 50`,
+    ),
+    check(
+      "listings_bedrooms_check",
+      sql`${table.bedrooms} >= 0 AND ${table.bedrooms} <= 50`,
+    ),
+    check("listings_beds_check", sql`${table.beds} >= 1 AND ${table.beds} <= 100`),
+    check(
+      "listings_bathrooms_check",
+      sql`${table.bathrooms} >= 0.5 AND ${table.bathrooms} <= 50.0 AND (${table.bathrooms} * 2) = trunc(${table.bathrooms} * 2)`,
+    ),
+    check("listings_nightly_price_cents_check", sql`${table.nightlyPriceCents} >= 0`),
+    check("listings_cleaning_fee_cents_check", sql`${table.cleaningFeeCents} >= 0`),
+    check(
+      "listings_min_nights_check",
+      sql`${table.minNights} >= 1 AND ${table.minNights} <= 365`,
+    ),
+    check(
+      "listings_avg_rating_check",
+      sql`${table.avgRating} IS NULL OR (${table.avgRating} >= 1.00 AND ${table.avgRating} <= 5.00)`,
+    ),
+    check("listings_review_count_check", sql`${table.reviewCount} >= 0`),
+    check(
+      "listings_amenities_check",
+      sql`${table.amenities} <@ ARRAY['wifi', 'kitchen', 'ac', 'washer', 'parking', 'pool', 'workspace', 'tv', 'pet_friendly', 'self_checkin']::text[]`,
+    ),
+    check(
+      "listings_published_fields_check",
+      sql`${table.status} <> 'published' OR (${table.nightlyPriceCents} > 0 AND length(btrim(${table.description})) > 0 AND length(btrim(${table.fullAddress})) > 0)`,
+    ),
+    index("listings_host_id_idx").on(table.hostId),
+    index("listings_status_created_at_idx").on(table.status, table.createdAt),
+  ],
+);
+
+export const listingPhotos = pgTable(
+  "listing_photos",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    listingId: uuid("listing_id")
+      .notNull()
+      .references(() => listings.id, { onDelete: "cascade" }),
+    url: text("url").notNull(),
+    sortOrder: integer("sort_order").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    check("listing_photos_sort_order_check", sql`${table.sortOrder} >= 0`),
+    index("listing_photos_listing_sort_idx").on(table.listingId, table.sortOrder),
+  ],
+);
+
 export type UserRow = typeof users.$inferSelect;
 export type NewUserRow = typeof users.$inferInsert;
 export type SessionRow = typeof sessions.$inferSelect;
 export type NewSessionRow = typeof sessions.$inferInsert;
 export type PasswordResetTokenRow = typeof passwordResetTokens.$inferSelect;
 export type NewPasswordResetTokenRow = typeof passwordResetTokens.$inferInsert;
+export type ListingRow = typeof listings.$inferSelect;
+export type NewListingRow = typeof listings.$inferInsert;
+export type ListingPhotoRow = typeof listingPhotos.$inferSelect;
+export type NewListingPhotoRow = typeof listingPhotos.$inferInsert;

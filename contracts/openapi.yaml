@@ -420,6 +420,447 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /api/v1/host/listings:
+    get:
+      operationId: listHostListings
+      summary: List all listings owned by the authenticated host
+      tags:
+        - Host Listings
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      responses:
+        "200":
+          description: Listings belonging to the authenticated host ordered by updated_at DESC.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HostListingsResponse"
+        "401":
+          description: Missing, invalid, or revoked session (`UNAUTHORIZED`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      operationId: createHostListing
+      summary: Create a new host listing (always initialized with status draft)
+      tags:
+        - Host Listings
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateHostListingRequest"
+      responses:
+        "201":
+          description: Draft listing created successfully.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HostListingResponse"
+        "400":
+          description: Request payload failed validation (`VALIDATION_ERROR`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Missing, invalid, or revoked session (`UNAUTHORIZED`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /api/v1/host/listings/{listingId}:
+    get:
+      operationId: getHostListing
+      summary: Fetch a single host listing including private address and check-in instructions
+      tags:
+        - Host Listings
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      parameters:
+        - name: listingId
+          in: path
+          required: true
+          description: Listing UUID.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Host listing details and ordered photos.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HostListingResponse"
+        "400":
+          description: Invalid listingId UUID (`VALIDATION_ERROR`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Missing, invalid, or revoked session (`UNAUTHORIZED`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Authenticated user does not own the listing (`FORBIDDEN`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Listing not found (`NOT_FOUND`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    patch:
+      operationId: updateHostListing
+      summary: Partially update mutable attributes of a host-owned listing
+      tags:
+        - Host Listings
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      parameters:
+        - name: listingId
+          in: path
+          required: true
+          description: Listing UUID.
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateHostListingRequest"
+      responses:
+        "200":
+          description: Listing updated successfully.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HostListingResponse"
+        "400":
+          description: Invalid payload (`VALIDATION_ERROR`) or update would violate published listing requirements (`PUBLISH_REQUIREMENTS_NOT_MET`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Missing, invalid, or revoked session (`UNAUTHORIZED`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Authenticated user does not own the listing (`FORBIDDEN`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Listing not found (`NOT_FOUND`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /api/v1/host/listings/{listingId}/status:
+    patch:
+      operationId: updateHostListingStatus
+      summary: Transition a host-owned listing between draft, published, and unlisted
+      tags:
+        - Host Listings
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      parameters:
+        - name: listingId
+          in: path
+          required: true
+          description: Listing UUID.
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateListingStatusRequest"
+      responses:
+        "200":
+          description: Listing status updated successfully.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HostListingResponse"
+        "400":
+          description: "Invalid status (`VALIDATION_ERROR`) or publish preconditions failed (`PUBLISH_REQUIREMENTS_NOT_MET`, `details: { missing_fields, issues }`)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Missing, invalid, or revoked session (`UNAUTHORIZED`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Authenticated user does not own the listing or listing is suspended (`FORBIDDEN`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Listing not found (`NOT_FOUND`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /api/v1/host/listings/{listingId}/photos:
+    post:
+      operationId: uploadHostListingPhoto
+      summary: Upload a local listing photo (JPEG, PNG, or WebP, max 5 MB, up to 15 photos per listing)
+      tags:
+        - Host Listings
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      parameters:
+        - name: listingId
+          in: path
+          required: true
+          description: Listing UUID.
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: "#/components/schemas/ListingPhotoUploadRequest"
+      responses:
+        "201":
+          description: Photo stored at /uploads/listings/<uuid>.<ext> and appended to listing photos.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListingPhotoCreatedResponse"
+        "400":
+          description: Missing file (`MISSING_FILE`), unsupported or forged image (`INVALID_FILE_TYPE`), file exceeding 5 MB (`FILE_TOO_LARGE`), photo limit of 15 reached (`PHOTO_LIMIT_EXCEEDED`), or invalid listingId (`VALIDATION_ERROR`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Missing, invalid, or revoked session (`UNAUTHORIZED`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Authenticated user does not own the listing (`FORBIDDEN`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Listing not found (`NOT_FOUND`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /api/v1/host/listings/{listingId}/photos/order:
+    put:
+      operationId: reorderHostListingPhotos
+      summary: Reorder all photos of a host-owned listing (index 0 becomes the cover photo)
+      tags:
+        - Host Listings
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      parameters:
+        - name: listingId
+          in: path
+          required: true
+          description: Listing UUID.
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReorderListingPhotosRequest"
+      responses:
+        "200":
+          description: Photos reordered with contiguous sort_order 0..n-1.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HostListingResponse"
+        "400":
+          description: Invalid photo_ids list or mismatch with listing's existing photos (`VALIDATION_ERROR`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Missing, invalid, or revoked session (`UNAUTHORIZED`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Authenticated user does not own the listing (`FORBIDDEN`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Listing not found (`NOT_FOUND`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /api/v1/host/listings/{listingId}/photos/{photoId}/cover:
+    patch:
+      operationId: setHostListingCoverPhoto
+      summary: Promote an existing listing photo to cover position (sort_order = 0)
+      tags:
+        - Host Listings
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      parameters:
+        - name: listingId
+          in: path
+          required: true
+          description: Listing UUID.
+          schema:
+            type: string
+            format: uuid
+        - name: photoId
+          in: path
+          required: true
+          description: Photo UUID.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Cover photo updated and remaining photos shifted to 1..n-1.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HostListingResponse"
+        "400":
+          description: Invalid listingId or photoId UUID (`VALIDATION_ERROR`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Missing, invalid, or revoked session (`UNAUTHORIZED`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Authenticated user does not own the listing (`FORBIDDEN`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Listing or photo not found (`NOT_FOUND`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /api/v1/host/listings/{listingId}/photos/{photoId}:
+    delete:
+      operationId: deleteHostListingPhoto
+      summary: Delete a photo from a host-owned listing and compact remaining sort_order values
+      tags:
+        - Host Listings
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      parameters:
+        - name: listingId
+          in: path
+          required: true
+          description: Listing UUID.
+          schema:
+            type: string
+            format: uuid
+        - name: photoId
+          in: path
+          required: true
+          description: Photo UUID.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Photo deleted and remaining photos re-indexed to 0..n-1.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HostListingResponse"
+        "400":
+          description: Invalid UUID (`VALIDATION_ERROR`) or attempting to remove the last photo of a published listing (`CANNOT_DELETE_LAST_PHOTO`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Missing, invalid, or revoked session (`UNAUTHORIZED`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Authenticated user does not own the listing (`FORBIDDEN`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Listing or photo not found (`NOT_FOUND`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /api/v1/listings:
+    get:
+      operationId: listPublicListings
+      summary: List published stays without exposing private full_address or check_in_instructions
+      tags:
+        - Listings
+      responses:
+        "200":
+          description: Published public listing summaries ordered by created_at DESC.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PublicListingsResponse"
 components:
   securitySchemes:
     bearerAuth:
@@ -703,3 +1144,540 @@ components:
       properties:
         error:
           $ref: "#/components/schemas/ErrorDetail"
+    PropertyType:
+      type: string
+      enum:
+        - apartment
+        - house
+        - villa
+        - studio
+        - private_room
+    ListingAmenity:
+      type: string
+      enum:
+        - wifi
+        - kitchen
+        - ac
+        - washer
+        - parking
+        - pool
+        - workspace
+        - tv
+        - pet_friendly
+        - self_checkin
+    CancellationPolicy:
+      type: string
+      enum:
+        - flexible
+        - moderate
+        - strict
+    ListingStatus:
+      type: string
+      enum:
+        - draft
+        - published
+        - unlisted
+        - suspended
+    HostMutableListingStatus:
+      type: string
+      enum:
+        - draft
+        - published
+        - unlisted
+    ListingPhoto:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - listing_id
+        - url
+        - sort_order
+        - created_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        listing_id:
+          type: string
+          format: uuid
+        url:
+          type: string
+          description: Relative upload path under /uploads/listings/<uuid>.<ext>.
+        sort_order:
+          type: integer
+          minimum: 0
+          description: Zero-based display order; 0 designates the cover photo.
+        created_at:
+          type: string
+          format: date-time
+    HostListing:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - host_id
+        - title
+        - description
+        - property_type
+        - city
+        - neighborhood
+        - full_address
+        - check_in_instructions
+        - house_rules
+        - max_guests
+        - bedrooms
+        - beds
+        - bathrooms
+        - amenities
+        - nightly_price_cents
+        - cleaning_fee_cents
+        - min_nights
+        - cancellation_policy
+        - status
+        - avg_rating
+        - review_count
+        - photos
+        - created_at
+        - updated_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        host_id:
+          type: string
+          format: uuid
+        title:
+          type: string
+          minLength: 5
+          maxLength: 120
+        description:
+          type: string
+          maxLength: 4000
+        property_type:
+          $ref: "#/components/schemas/PropertyType"
+        city:
+          type: string
+          minLength: 1
+          maxLength: 100
+        neighborhood:
+          type: string
+          minLength: 1
+          maxLength: 100
+        full_address:
+          type: string
+          maxLength: 250
+        check_in_instructions:
+          type:
+            - string
+            - "null"
+          maxLength: 1000
+        house_rules:
+          type:
+            - string
+            - "null"
+          maxLength: 1000
+        max_guests:
+          type: integer
+          minimum: 1
+          maximum: 50
+        bedrooms:
+          type: integer
+          minimum: 0
+          maximum: 50
+        beds:
+          type: integer
+          minimum: 1
+          maximum: 100
+        bathrooms:
+          type: number
+          minimum: 0.5
+          maximum: 50
+          multipleOf: 0.5
+        amenities:
+          type: array
+          uniqueItems: true
+          items:
+            $ref: "#/components/schemas/ListingAmenity"
+        nightly_price_cents:
+          type: integer
+          minimum: 0
+          maximum: 100000000
+        cleaning_fee_cents:
+          type: integer
+          minimum: 0
+          maximum: 100000000
+        min_nights:
+          type: integer
+          minimum: 1
+          maximum: 365
+        cancellation_policy:
+          $ref: "#/components/schemas/CancellationPolicy"
+        status:
+          $ref: "#/components/schemas/ListingStatus"
+        avg_rating:
+          type:
+            - number
+            - "null"
+          minimum: 1
+          maximum: 5
+        review_count:
+          type: integer
+          minimum: 0
+        photos:
+          type: array
+          maxItems: 15
+          items:
+            $ref: "#/components/schemas/ListingPhoto"
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    PublicListingSummary:
+      type: object
+      additionalProperties: false
+      description: Public view of a published listing; omits private full_address and check_in_instructions.
+      required:
+        - id
+        - host_id
+        - title
+        - description
+        - property_type
+        - city
+        - neighborhood
+        - house_rules
+        - max_guests
+        - bedrooms
+        - beds
+        - bathrooms
+        - amenities
+        - nightly_price_cents
+        - cleaning_fee_cents
+        - min_nights
+        - cancellation_policy
+        - status
+        - avg_rating
+        - review_count
+        - photos
+        - created_at
+        - updated_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        host_id:
+          type: string
+          format: uuid
+        title:
+          type: string
+          minLength: 5
+          maxLength: 120
+        description:
+          type: string
+          maxLength: 4000
+        property_type:
+          $ref: "#/components/schemas/PropertyType"
+        city:
+          type: string
+          minLength: 1
+          maxLength: 100
+        neighborhood:
+          type: string
+          minLength: 1
+          maxLength: 100
+        house_rules:
+          type:
+            - string
+            - "null"
+          maxLength: 1000
+        max_guests:
+          type: integer
+          minimum: 1
+          maximum: 50
+        bedrooms:
+          type: integer
+          minimum: 0
+          maximum: 50
+        beds:
+          type: integer
+          minimum: 1
+          maximum: 100
+        bathrooms:
+          type: number
+          minimum: 0.5
+          maximum: 50
+          multipleOf: 0.5
+        amenities:
+          type: array
+          uniqueItems: true
+          items:
+            $ref: "#/components/schemas/ListingAmenity"
+        nightly_price_cents:
+          type: integer
+          minimum: 1
+          maximum: 100000000
+        cleaning_fee_cents:
+          type: integer
+          minimum: 0
+          maximum: 100000000
+        min_nights:
+          type: integer
+          minimum: 1
+          maximum: 365
+        cancellation_policy:
+          $ref: "#/components/schemas/CancellationPolicy"
+        status:
+          $ref: "#/components/schemas/ListingStatus"
+        avg_rating:
+          type:
+            - number
+            - "null"
+          minimum: 1
+          maximum: 5
+        review_count:
+          type: integer
+          minimum: 0
+        photos:
+          type: array
+          minItems: 1
+          maxItems: 15
+          items:
+            $ref: "#/components/schemas/ListingPhoto"
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    CreateHostListingRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - title
+        - property_type
+        - city
+        - neighborhood
+        - max_guests
+        - bedrooms
+        - beds
+        - bathrooms
+        - nightly_price_cents
+      properties:
+        title:
+          type: string
+          minLength: 5
+          maxLength: 120
+        description:
+          type: string
+          maxLength: 4000
+          default: ""
+        property_type:
+          $ref: "#/components/schemas/PropertyType"
+        city:
+          type: string
+          minLength: 1
+          maxLength: 100
+        neighborhood:
+          type: string
+          minLength: 1
+          maxLength: 100
+        full_address:
+          type: string
+          maxLength: 250
+          default: ""
+        check_in_instructions:
+          type:
+            - string
+            - "null"
+          maxLength: 1000
+          default: null
+        house_rules:
+          type:
+            - string
+            - "null"
+          maxLength: 1000
+          default: null
+        max_guests:
+          type: integer
+          minimum: 1
+          maximum: 50
+        bedrooms:
+          type: integer
+          minimum: 0
+          maximum: 50
+        beds:
+          type: integer
+          minimum: 1
+          maximum: 100
+        bathrooms:
+          type: number
+          minimum: 0.5
+          maximum: 50
+          multipleOf: 0.5
+        amenities:
+          type: array
+          uniqueItems: true
+          items:
+            $ref: "#/components/schemas/ListingAmenity"
+          default: []
+        nightly_price_cents:
+          type: integer
+          minimum: 0
+          maximum: 100000000
+        cleaning_fee_cents:
+          type: integer
+          minimum: 0
+          maximum: 100000000
+          default: 0
+        min_nights:
+          type: integer
+          minimum: 1
+          maximum: 365
+          default: 1
+        cancellation_policy:
+          $ref: "#/components/schemas/CancellationPolicy"
+          default: flexible
+    UpdateHostListingRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      description: Partial listing update requiring at least one field. Omitted fields are left unchanged.
+      properties:
+        title:
+          type: string
+          minLength: 5
+          maxLength: 120
+        description:
+          type: string
+          maxLength: 4000
+        property_type:
+          $ref: "#/components/schemas/PropertyType"
+        city:
+          type: string
+          minLength: 1
+          maxLength: 100
+        neighborhood:
+          type: string
+          minLength: 1
+          maxLength: 100
+        full_address:
+          type: string
+          maxLength: 250
+        check_in_instructions:
+          type:
+            - string
+            - "null"
+          maxLength: 1000
+        house_rules:
+          type:
+            - string
+            - "null"
+          maxLength: 1000
+        max_guests:
+          type: integer
+          minimum: 1
+          maximum: 50
+        bedrooms:
+          type: integer
+          minimum: 0
+          maximum: 50
+        beds:
+          type: integer
+          minimum: 1
+          maximum: 100
+        bathrooms:
+          type: number
+          minimum: 0.5
+          maximum: 50
+          multipleOf: 0.5
+        amenities:
+          type: array
+          uniqueItems: true
+          items:
+            $ref: "#/components/schemas/ListingAmenity"
+        nightly_price_cents:
+          type: integer
+          minimum: 0
+          maximum: 100000000
+        cleaning_fee_cents:
+          type: integer
+          minimum: 0
+          maximum: 100000000
+        min_nights:
+          type: integer
+          minimum: 1
+          maximum: 365
+        cancellation_policy:
+          $ref: "#/components/schemas/CancellationPolicy"
+    UpdateListingStatusRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - status
+      properties:
+        status:
+          $ref: "#/components/schemas/HostMutableListingStatus"
+    ListingPhotoUploadRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - photo
+      properties:
+        photo:
+          type: string
+          format: binary
+          description: Image file in JPEG, PNG, or WebP format up to 5 MB (5,242,880 bytes), verified via magic bytes.
+    ReorderListingPhotosRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - photo_ids
+      properties:
+        photo_ids:
+          type: array
+          minItems: 1
+          maxItems: 15
+          uniqueItems: true
+          items:
+            type: string
+            format: uuid
+    HostListingResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - listing
+      properties:
+        listing:
+          $ref: "#/components/schemas/HostListing"
+    HostListingsResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - listings
+      properties:
+        listings:
+          type: array
+          items:
+            $ref: "#/components/schemas/HostListing"
+    ListingPhotoCreatedResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - listing
+        - photo
+      properties:
+        listing:
+          $ref: "#/components/schemas/HostListing"
+        photo:
+          $ref: "#/components/schemas/ListingPhoto"
+    PublicListingsResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - listings
+      properties:
+        listings:
+          type: array
+          items:
+            $ref: "#/components/schemas/PublicListingSummary"
