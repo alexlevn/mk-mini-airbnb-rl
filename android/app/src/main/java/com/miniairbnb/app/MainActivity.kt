@@ -17,6 +17,7 @@ class MainActivity : ComponentActivity() {
             MiniAirbnbTheme {
                 AuthRoute(
                     authRepository = container.authRepository,
+                    profileRepository = container.profileRepository,
                     healthRepository = container.healthRepository,
                     apiBaseUrl = container.apiBaseUrl
                 )

@@ -63,12 +63,17 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.miniairbnb.app.R
 import com.miniairbnb.app.data.AuthRepository
 import com.miniairbnb.app.data.HealthRepository
+import com.miniairbnb.app.data.ProfileRepository
 import com.miniairbnb.app.ui.health.HealthRoute
+import com.miniairbnb.app.ui.profile.ProfileRoute
+import com.miniairbnb.app.ui.profile.ProfileViewModel
+import com.miniairbnb.app.ui.shell.MainShellScreen
 import com.miniairbnb.app.ui.theme.MiniAirbnbTheme
 
 @Composable
 fun AuthRoute(
     authRepository: AuthRepository,
+    profileRepository: ProfileRepository,
     healthRepository: HealthRepository,
     apiBaseUrl: String,
     modifier: Modifier = Modifier
@@ -120,14 +125,49 @@ fun AuthRoute(
         }
 
         is AuthSessionStatus.Authenticated -> {
-            SignedInHomeScreen(
-                user = status.user,
-                uiState = uiState,
-                onSignOut = viewModel::submitLogout,
-                onRetry = viewModel::retryLastAction,
+            val user = status.user
+            val profileViewModel: ProfileViewModel = viewModel(
+                key = user.id,
+                factory = ProfileViewModel.factory(
+                    initialUser = user,
+                    apiBaseUrl = apiBaseUrl,
+                    repository = profileRepository,
+                    onUserUpdated = viewModel::updateAuthenticatedUser
+                )
+            )
+            val profileUiState by profileViewModel.uiState.collectAsStateWithLifecycle()
+
+            LaunchedEffect(user) {
+                profileViewModel.syncUser(user)
+            }
+
+            LaunchedEffect(user.id) {
+                profileViewModel.refreshProfile()
+            }
+
+            MainShellScreen(
+                profileUiState = profileUiState,
+                isSigningOut = uiState.isSubmitting,
+                authBannerError = uiState.bannerError,
+                isAuthNetworkError = uiState.isNetworkError,
+                canRetryAuth = uiState.canRetry,
+                onSwitchMode = profileViewModel::switchMode,
+                onRetryProfile = profileViewModel::retryLastAction,
+                onRetryAuth = viewModel::retryLastAction,
                 onOpenHealthStatus = { isHealthStatusVisible = true },
                 modifier = modifier
-            )
+            ) {
+                ProfileRoute(
+                    viewModel = profileViewModel,
+                    isSigningOut = uiState.isSubmitting,
+                    authBannerError = uiState.bannerError,
+                    isAuthNetworkError = uiState.isNetworkError,
+                    canRetryAuth = uiState.canRetry,
+                    onSignOut = viewModel::submitLogout,
+                    onRetryAuth = viewModel::retryLastAction,
+                    onOpenHealthStatus = { isHealthStatusVisible = true }
+                )
+            }
         }
     }
 
