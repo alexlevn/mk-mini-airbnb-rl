@@ -12,7 +12,7 @@ Stages of the automated build pipeline for this project.
 | G2 | gate | Owner review: roadmap + architecture | ✅ | auto-approved 12-29 21:42 |
 | P01 | agent | Plan: Cross-platform scaffold & local infrastructure | ✅ |  |
 | B01 | runner | Build: Cross-platform scaffold & local infrastructure | ✅ | 6 tasks |
-| P02 | agent | Plan: Sign-up, sign-in & password recovery | 🔲 |   |
+| P02 | agent | Plan: Sign-up, sign-in & password recovery | ⏳ | attempt 1 |
 | B02 | runner | Build: Sign-up, sign-in & password recovery | 🔲 |   |
 | P03 | agent | Plan: Profile, avatar & Guest/Host switch | 🔲 |   |
 | B03 | runner | Build: Profile, avatar & Guest/Host switch | 🔲 |   |
