@@ -1,0 +1,2 @@
+// Escape `//` with `/$()/` so Xcode does not treat it as an inline comment.
+API_BASE_URL = http:/$()/127.0.0.1:23313
