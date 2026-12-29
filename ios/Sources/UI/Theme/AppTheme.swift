@@ -48,9 +48,7 @@ enum AppTheme {
     }
 
     enum Fonts {
-        static let screenTitle = Font.title2.weight(.bold)
         static let cardTitle = Font.headline
-        static let body = Font.body
         static let subheadline = Font.subheadline
         static let metricLabel = Font.caption.weight(.medium)
         static let metricValue = Font.subheadline.weight(.semibold)
@@ -62,7 +60,6 @@ enum AppTheme {
     enum Shapes {
         static let card = RoundedRectangle(cornerRadius: 16, style: .continuous)
         static let subtlePanel = RoundedRectangle(cornerRadius: 12, style: .continuous)
-        static let button = RoundedRectangle(cornerRadius: 12, style: .continuous)
         static let badge = Capsule()
     }
 }

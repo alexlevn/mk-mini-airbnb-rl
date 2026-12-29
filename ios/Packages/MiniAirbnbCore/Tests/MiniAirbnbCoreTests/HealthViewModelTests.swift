@@ -20,12 +20,48 @@ private actor FakeHealthRepository: HealthRepository {
     }
 }
 
+private actor ControlledHealthRepository: HealthRepository {
+    private var firstContinuation: CheckedContinuation<HealthStatus, Error>?
+    private var callCount = 0
+    private let retryResponse: HealthStatus
+
+    init(retryResponse: HealthStatus) {
+        self.retryResponse = retryResponse
+    }
+
+    func fetchHealth() async throws -> HealthStatus {
+        callCount += 1
+        if callCount == 1 {
+            return try await withCheckedThrowingContinuation { continuation in
+                firstContinuation = continuation
+            }
+        }
+        return retryResponse
+    }
+
+    func finishFirst(with result: Result<HealthStatus, Error>) {
+        firstContinuation?.resume(with: result)
+        firstContinuation = nil
+    }
+}
+
 private let sampleHealth = HealthStatus(
     status: "ok",
     database: "connected",
     mailer: MailerStatus(configured: true, host: "127.0.0.1", port: 11_414),
     timestamp: "2026-12-29T12:00:00.000Z"
 )
+
+private func makeHTTPResponse(url: URL, statusCode: Int) throws -> HTTPURLResponse {
+    try #require(
+        HTTPURLResponse(
+            url: url,
+            statusCode: statusCode,
+            httpVersion: nil,
+            headerFields: ["Content-Type": "application/json"]
+        )
+    )
+}
 
 @Suite("HealthViewModel")
 struct HealthViewModelTests {
@@ -89,6 +125,25 @@ struct HealthViewModelTests {
         await viewModel.onRetry()
         #expect(viewModel.state == .connected(sampleHealth))
         #expect(await repository.callCount == 2)
+    }
+
+    @Test("onRetry supersedes an in-flight stale load without getting stuck")
+    @MainActor
+    func retrySupersedesStaleRequest() async {
+        let repository = ControlledHealthRepository(retryResponse: sampleHealth)
+        let viewModel = HealthViewModel(repository: repository)
+
+        let staleLoad = Task {
+            await viewModel.load()
+        }
+        await Task.yield()
+
+        await viewModel.onRetry()
+        await repository.finishFirst(with: .failure(AppError.networkUnavailable))
+        await staleLoad.value
+
+        #expect(viewModel.state == .connected(sampleHealth))
+        #expect(viewModel.isRefreshing == false)
     }
 
     @Test("cancellation does not present an error state")
@@ -175,9 +230,10 @@ struct APIClientTests {
         )
     }
 
-    @Test("HealthStatus and APIErrorEnvelope decode OpenAPI payloads including optional details")
-    func decodesOpenAPIPayloads() throws {
-        let healthJSON = """
+    @Test("fetchHealth decodes 200 OpenAPI payload from /health")
+    func fetchHealthDecodesSuccess() async throws {
+        let baseURL = try #require(URL(string: "http://127.0.0.1:23313"))
+        let payload = """
             {
               "status": "ok",
               "database": "connected",
@@ -189,13 +245,21 @@ struct APIClientTests {
               "timestamp": "2026-12-29T12:00:00.000Z"
             }
             """
-        let decodedHealth = try JSONDecoder().decode(
-            HealthStatus.self,
-            from: Data(healthJSON.utf8)
-        )
-        #expect(decodedHealth == sampleHealth)
+        let client = APIClient(baseURL: baseURL) { request in
+            let url = try #require(request.url)
+            #expect(url.absoluteString == "http://127.0.0.1:23313/health")
+            #expect(request.httpMethod == "GET")
+            return (Data(payload.utf8), try makeHTTPResponse(url: url, statusCode: 200))
+        }
 
-        let errorJSON = """
+        let health = try await client.fetchHealth()
+        #expect(health == sampleHealth)
+    }
+
+    @Test("fetchHealth maps 503 error envelope to AppError.serverError")
+    func fetchHealthDecodesErrorEnvelope() async throws {
+        let baseURL = try #require(URL(string: "http://127.0.0.1:23313"))
+        let payload = """
             {
               "error": {
                 "code": "SERVICE_UNAVAILABLE",
@@ -206,11 +270,46 @@ struct APIClientTests {
               }
             }
             """
-        let decodedError = try JSONDecoder().decode(
-            APIErrorEnvelope.self,
-            from: Data(errorJSON.utf8)
-        )
-        #expect(decodedError.error.code == "SERVICE_UNAVAILABLE")
-        #expect(decodedError.error.message == "Database connection is unavailable.")
+        let client = APIClient(baseURL: baseURL) { request in
+            let url = try #require(request.url)
+            return (Data(payload.utf8), try makeHTTPResponse(url: url, statusCode: 503))
+        }
+
+        await #expect(
+            throws: AppError.serverError(
+                code: "SERVICE_UNAVAILABLE",
+                message: "Database connection is unavailable."
+            )
+        ) {
+            _ = try await client.fetchHealth()
+        }
+    }
+
+    @Test("fetchHealth maps transport errors and preserves cancellation")
+    func fetchHealthMapsTransportAndCancellation() async throws {
+        let baseURL = try #require(URL(string: "http://127.0.0.1:23313"))
+
+        let offlineClient = APIClient(baseURL: baseURL) { _ in
+            throw URLError(.cannotConnectToHost)
+        }
+        await #expect(throws: AppError.networkUnavailable) {
+            _ = try await offlineClient.fetchHealth()
+        }
+
+        let cancelledClient = APIClient(baseURL: baseURL) { _ in
+            throw URLError(.cancelled)
+        }
+        await #expect(throws: CancellationError.self) {
+            _ = try await cancelledClient.fetchHealth()
+        }
+
+        let malformedClient = APIClient(baseURL: baseURL) { request in
+            let url = try #require(request.url)
+            let body = Data("{\"status\":\"degraded\"}".utf8)
+            return (body, try makeHTTPResponse(url: url, statusCode: 200))
+        }
+        await #expect(throws: AppError.invalidResponse) {
+            _ = try await malformedClient.fetchHealth()
+        }
     }
 }

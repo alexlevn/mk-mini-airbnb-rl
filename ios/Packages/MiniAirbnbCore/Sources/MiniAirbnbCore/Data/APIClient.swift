@@ -1,12 +1,23 @@
 import Foundation
 
 public final class APIClient: Sendable {
-    public let baseURL: URL
-    private let session: URLSession
+    public typealias DataLoader = @Sendable (URLRequest) async throws -> (Data, URLResponse)
 
-    public init(baseURL: URL, session: URLSession = APIClient.makeDefaultSession()) {
+    public let baseURL: URL
+    private let dataLoader: DataLoader
+
+    public init(baseURL: URL, dataLoader: @escaping DataLoader) {
         self.baseURL = baseURL
-        self.session = session
+        self.dataLoader = dataLoader
+    }
+
+    public convenience init(
+        baseURL: URL,
+        session: URLSession = APIClient.makeDefaultSession()
+    ) {
+        self.init(baseURL: baseURL) { request in
+            try await session.data(for: request)
+        }
     }
 
     public static func makeDefaultSession() -> URLSession {
@@ -106,7 +117,7 @@ public final class APIClient: Sendable {
         let data: Data
         let response: URLResponse
         do {
-            (data, response) = try await session.data(for: request)
+            (data, response) = try await dataLoader(request)
         } catch is CancellationError {
             throw CancellationError()
         } catch let urlError as URLError where urlError.code == .cancelled {

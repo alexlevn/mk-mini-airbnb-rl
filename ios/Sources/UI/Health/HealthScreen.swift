@@ -43,6 +43,7 @@ private struct HealthOverviewHeader: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(16)
         .background(AppTheme.Colors.cardSurface, in: AppTheme.Shapes.card)
+        .overlay(AppTheme.Shapes.card.stroke(AppTheme.Colors.border, lineWidth: 0.5))
     }
 }
 
@@ -89,6 +90,7 @@ private struct HealthConnectionCard: View {
         }
         .padding(16)
         .background(AppTheme.Colors.cardSurface, in: AppTheme.Shapes.card)
+        .overlay(AppTheme.Shapes.card.stroke(AppTheme.Colors.border, lineWidth: 0.5))
     }
 }
 
