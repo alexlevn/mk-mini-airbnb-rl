@@ -1,0 +1,98 @@
+openapi: 3.1.0
+info:
+  title: Mini-airbnb Local API
+  version: 0.1.0
+  description: Single source of truth for Mini-airbnb HTTP API and JSON DTOs across Web, iOS, and Android.
+servers:
+  - url: http://localhost:23313
+    description: Local development API server
+paths:
+  /health:
+    get:
+      operationId: getHealth
+      summary: Check API, PostgreSQL, and local Mailpit readiness
+      tags:
+        - System
+      responses:
+        "200":
+          description: Service is healthy and connected to PostgreSQL.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthResponse"
+        "503":
+          description: Service dependency (such as PostgreSQL) is unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+components:
+  schemas:
+    MailerStatus:
+      type: object
+      additionalProperties: false
+      required:
+        - configured
+        - host
+        - port
+      properties:
+        configured:
+          type: boolean
+        host:
+          type: string
+          example: 127.0.0.1
+        port:
+          type: integer
+          minimum: 1
+          maximum: 65535
+          example: 11414
+    HealthResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - status
+        - database
+        - mailer
+        - timestamp
+      properties:
+        status:
+          type: string
+          enum:
+            - ok
+        database:
+          type: string
+          enum:
+            - connected
+        mailer:
+          $ref: "#/components/schemas/MailerStatus"
+        timestamp:
+          type: string
+          format: date-time
+          example: "2026-12-29T12:00:00.000Z"
+    ErrorDetail:
+      type: object
+      additionalProperties: false
+      required:
+        - code
+        - message
+      properties:
+        code:
+          type: string
+          description: Machine-readable error code.
+          example: SERVICE_UNAVAILABLE
+        message:
+          type: string
+          description: Human-readable English error message.
+          example: Database connection is unavailable.
+        details:
+          type: object
+          additionalProperties: true
+          description: Optional structured error details.
+    ErrorResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - error
+      properties:
+        error:
+          $ref: "#/components/schemas/ErrorDetail"

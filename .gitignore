@@ -15,5 +15,12 @@ build/
 dist/
 .expo/
 ios/Pods/
+ios/*.xcodeproj/
+ios/.build/
+ios/Packages/*/.build/
+*.xcuserstate
 android/.gradle/
+android/local.properties
+android/app/build/
+backend/uploads/
 
