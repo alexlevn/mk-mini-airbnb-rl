@@ -91,21 +91,7 @@ public final class APIClient: Sendable {
     }
 
     public func fetchHealth() async throws -> HealthStatus {
-        guard var components = URLComponents(url: baseURL, resolvingAgainstBaseURL: false),
-            let scheme = components.scheme?.lowercased(),
-            scheme == "http" || scheme == "https",
-            let host = components.host,
-            !host.isEmpty
-        else {
-            throw AppError.invalidResponse
-        }
-
-        let cleanedBasePath = Self.trimTrailingSlashes(components.path)
-        components.path = "\(cleanedBasePath)/health"
-        components.query = nil
-        components.fragment = nil
-
-        guard let endpointURL = components.url else {
+        guard let endpointURL = makeEndpointURL(path: "/health") else {
             throw AppError.invalidResponse
         }
 
@@ -278,8 +264,15 @@ public final class APIClient: Sendable {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         }
 
-        if let bearerToken, !bearerToken.isEmpty {
-            request.setValue("Bearer \(bearerToken)", forHTTPHeaderField: "Authorization")
+        if let bearerToken {
+            let trimmedToken = bearerToken.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmedToken.isEmpty,
+                !trimmedToken.contains("\r"),
+                !trimmedToken.contains("\n")
+            else {
+                throw AuthError.invalidResponse
+            }
+            request.setValue("Bearer \(trimmedToken)", forHTTPHeaderField: "Authorization")
         }
 
         let data: Data

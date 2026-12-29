@@ -19,7 +19,13 @@ public final class RemoteAuthRepository: AuthRepository, Sendable {
     }
 
     public func restoreSession() async throws -> AuthUser? {
-        guard let token = tokenStore.readToken(), !token.isEmpty else {
+        guard let rawToken = tokenStore.readToken() else {
+            return nil
+        }
+
+        let token = rawToken.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !token.isEmpty else {
+            try? tokenStore.clearToken()
             return nil
         }
 
@@ -55,7 +61,12 @@ public final class RemoteAuthRepository: AuthRepository, Sendable {
     }
 
     public func logout() async throws {
-        guard let token = tokenStore.readToken(), !token.isEmpty else {
+        guard let rawToken = tokenStore.readToken() else {
+            return
+        }
+
+        let token = rawToken.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !token.isEmpty else {
             try? tokenStore.clearToken()
             return
         }

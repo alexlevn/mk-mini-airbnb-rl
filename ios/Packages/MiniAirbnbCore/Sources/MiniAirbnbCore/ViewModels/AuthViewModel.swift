@@ -124,6 +124,7 @@ public final class AuthViewModel {
             password: password
         )
         if !validationErrors.isEmpty {
+            lastAction = nil
             fieldErrors = validationErrors
             return
         }
@@ -182,6 +183,7 @@ public final class AuthViewModel {
         clearFeedback()
         let validationErrors = AuthValidation.validateLogin(email: email, password: password)
         if !validationErrors.isEmpty {
+            lastAction = nil
             fieldErrors = validationErrors
             return
         }
@@ -277,6 +279,7 @@ public final class AuthViewModel {
         clearFeedback()
         let validationErrors = AuthValidation.validateForgotPassword(email: email)
         if !validationErrors.isEmpty {
+            lastAction = nil
             fieldErrors = validationErrors
             return
         }
@@ -332,6 +335,7 @@ public final class AuthViewModel {
             confirmPassword: confirmPassword
         )
         if !validationErrors.isEmpty {
+            lastAction = nil
             fieldErrors = validationErrors
             return
         }
@@ -423,8 +427,12 @@ public final class AuthViewModel {
             fieldErrors = [:]
             bannerError = error.userMessage
             isNetworkError = true
-        case .serverError(_, _, let message, let rawFieldErrors):
+        case .serverError(let statusCode, _, let message, let rawFieldErrors):
             isNetworkError = false
+            // Do not retain credentials for non-retryable client errors.
+            if statusCode < 500 {
+                lastAction = nil
+            }
             // Keep only field errors that the active form renders so unknown errors stay visible.
             let visibleFieldErrors = rawFieldErrors.filter { allowedFields.contains($0.key) }
             fieldErrors = visibleFieldErrors

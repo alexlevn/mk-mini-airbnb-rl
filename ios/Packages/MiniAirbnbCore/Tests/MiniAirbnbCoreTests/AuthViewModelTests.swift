@@ -412,6 +412,21 @@ struct RemoteAuthRepositoryTests {
         }
         #expect(storeOffline.readToken() == "still-active")
     }
+
+    @Test("restoreSession clears whitespace-only token without calling API")
+    func restoreSessionClearsWhitespaceToken() async throws {
+        let baseURL = try #require(URL(string: "http://127.0.0.1:23313"))
+        let store = InMemoryTokenStore(initialToken: "   \n ")
+        let client = APIClient(baseURL: baseURL) { _ in
+            Issue.record("Whitespace token must not trigger a network request")
+            throw AuthError.networkUnavailable
+        }
+
+        let user = try await RemoteAuthRepository(apiClient: client, tokenStore: store)
+            .restoreSession()
+        #expect(user == nil)
+        #expect(store.readToken() == nil)
+    }
 }
 
 @Suite("AuthViewModel")
@@ -633,5 +648,31 @@ struct AuthViewModelTests {
         #expect(viewModel.bannerError == nil)
         #expect(viewModel.isNetworkError == false)
         #expect(viewModel.isSubmitting == false)
+    }
+
+    @Test("unmapped server field keys fall back to bannerError and 4xx clears retry state")
+    @MainActor
+    func unmappedFieldErrorFallsBackToBannerAndClearsRetry() async {
+        let repository = FakeAuthRepository()
+        await repository.setLoginResponses([
+            .failure(
+                AuthError.serverError(
+                    statusCode: 400,
+                    code: "VALIDATION_ERROR",
+                    message: "Request payload failed validation.",
+                    fieldErrors: ["unexpected_field": "Hidden error"]
+                )
+            )
+        ])
+        let viewModel = AuthViewModel(repository: repository)
+        viewModel.selectStep(.login)
+
+        await viewModel.submitLogin(email: "guest@example.com", password: "password123")
+        #expect(viewModel.fieldErrors.isEmpty)
+        #expect(viewModel.bannerError == "Request payload failed validation.")
+        #expect(await repository.loginCount == 1)
+
+        await viewModel.retryLastAction()
+        #expect(await repository.loginCount == 1)
     }
 }
