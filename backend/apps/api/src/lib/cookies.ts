@@ -27,12 +27,14 @@ export function parseSessionCookie(cookieHeader: string | null | undefined): str
 
     const rawValue = segment.slice(separatorIndex + 1).trim();
     if (rawValue.length === 0) {
-      return null;
+      continue;
     }
 
     try {
       const decoded = decodeURIComponent(rawValue);
-      return decoded.length > 0 ? decoded : null;
+      if (decoded.length > 0) {
+        return decoded;
+      }
     } catch {
       return rawValue;
     }

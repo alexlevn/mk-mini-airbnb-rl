@@ -188,6 +188,9 @@ describe("cookie & token extraction helpers", () => {
     expect(parseSessionCookie(`other=1; ${SESSION_COOKIE_NAME}=tok_value; foo=bar`)).toBe(
       "tok_value",
     );
+    expect(parseSessionCookie(`${SESSION_COOKIE_NAME}=; ${SESSION_COOKIE_NAME}=tok_value`)).toBe(
+      "tok_value",
+    );
     expect(parseSessionCookie(`${SESSION_COOKIE_NAME}=`)).toBeNull();
     expect(parseSessionCookie(null)).toBeNull();
   });
@@ -239,6 +242,8 @@ describe("/api/v1/auth/* integration tests (PostgreSQL + Mailpit)", () => {
       email: mixedCaseEmail,
       password: "Password123!",
       full_name: "  Alex Rivera  ",
+      role: "admin",
+      active_mode: "host",
     });
     expect(registerRes.status).toBe(201);
     expect(registerRes.headers.get("cache-control")).toBe("no-store");
@@ -545,6 +550,15 @@ describe("/api/v1/auth/* integration tests (PostgreSQL + Mailpit)", () => {
     expect(mailpitMsg.HTML).toContain(resetCode);
     expect(mailpitMsg.HTML).toContain(expectedLink);
 
+    // Confirm no email was delivered for the non-existent email address.
+    const mailpitListRes = await fetch(`${config.mailpitApiUrl}/api/v1/messages?limit=50`);
+    expect(mailpitListRes.ok).toBe(true);
+    const mailpitList = (await mailpitListRes.json()) as MailpitMessagesResponse;
+    const unknownDeliveries = mailpitList.messages.filter((msg) =>
+      msg.To.some((addr) => addr.Address.toLowerCase() === unknownEmail.toLowerCase()),
+    );
+    expect(unknownDeliveries).toHaveLength(0);
+
     // Reset password using the code from Mailpit.
     const resetRes = await postJson(app, "/api/v1/auth/reset-password", {
       token: resetCode,
@@ -680,6 +694,36 @@ describe("/api/v1/auth/* integration tests (PostgreSQL + Mailpit)", () => {
         message: "This password reset code has expired.",
         details: {},
       },
+    });
+  });
+
+  it("rejects sessions expired after SESSION_TTL_SECONDS using injectable clock", async () => {
+    let currentTime = new Date("2026-12-29T12:00:00.000Z");
+    const app = buildTestApp({ now: () => currentTime });
+    const email = uniqueEmail("session-expiry");
+
+    const regRes = await postJson(app, "/api/v1/auth/register", {
+      email,
+      password: "Password123!",
+      full_name: "Session Expiry Tester",
+    });
+    expect(regRes.status).toBe(201);
+    const { token } = (await regRes.json()) as { token: string };
+
+    const activeMe = await app.request("/api/v1/auth/me", {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    expect(activeMe.status).toBe(200);
+
+    // Advance clock to exact 30-day session expiry boundary.
+    currentTime = new Date(currentTime.getTime() + SESSION_TTL_SECONDS * 1_000);
+
+    const expiredMe = await app.request("/api/v1/auth/me", {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    expect(expiredMe.status).toBe(401);
+    expect(await expiredMe.json()).toMatchObject({
+      error: { code: "UNAUTHORIZED" },
     });
   });
 
