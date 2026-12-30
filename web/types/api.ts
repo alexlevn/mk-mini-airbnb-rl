@@ -258,3 +258,70 @@ export interface UnblockDatesResponse {
   listing_id: string;
   unblocked_dates: string[];
 }
+
+export type PublicListingSort =
+  | "newest"
+  | "price_asc"
+  | "price_desc"
+  | "rating_desc";
+
+export interface PublicListingHost {
+  id: string;
+  full_name: string;
+  avatar_url: string | null;
+}
+
+export interface PublicListingDetail extends PublicListingSummary {
+  host: PublicListingHost;
+}
+
+export interface PublicListingCalendarMonth {
+  month: string;
+  unavailable_dates: string[];
+}
+
+export interface PublicListingDetailResponse {
+  listing: PublicListingDetail;
+  calendar: PublicListingCalendarMonth;
+}
+
+export type QuoteReasonCode =
+  | "DATES_UNAVAILABLE"
+  | "BELOW_MIN_NIGHTS"
+  | "EXCEEDS_MAX_GUESTS";
+
+export interface QuoteValidationReason {
+  code: QuoteReasonCode;
+  message: string;
+}
+
+export interface ListingQuote {
+  listing_id: string;
+  check_in: string;
+  check_out: string;
+  guests: number;
+  nights: number;
+  nightly_price_cents: number;
+  subtotal_cents: number;
+  cleaning_fee_cents: number;
+  total_price_cents: number;
+  available: boolean;
+  unavailable_dates: string[];
+  reasons: QuoteValidationReason[];
+}
+
+export interface ListingQuoteResponse {
+  quote: ListingQuote;
+}
+
+export interface PublicListingSearchFilters {
+  q?: string;
+  check_in?: string;
+  check_out?: string;
+  guests?: number;
+  min_price_cents?: number;
+  max_price_cents?: number;
+  property_type?: PropertyType;
+  amenities?: ListingAmenity[];
+  sort?: PublicListingSort;
+}
