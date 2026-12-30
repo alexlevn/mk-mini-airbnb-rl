@@ -991,6 +991,53 @@ class BookingViewModelsTest {
         assertFalse(dismissVm.uiState.value.canRetryCancel)
     }
 
+    @Test
+    fun `trip detail refresh closes in-flight cancel preview on error and blocks beginCancel`() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val confirmedDetail = sampleDetail(id = bookingId, status = BookingStatus.CONFIRMED)
+        val previewDeferred = CompletableDeferred<BookingResult<CancelBookingPreview>>()
+        val refreshDeferred = CompletableDeferred<BookingResult<GuestBookingDetail>>()
+        val repository = FakeBookingRepository(
+            onFetchCancelPreview = { previewDeferred.await() },
+            onFetchGuestBookingDetail = { refreshDeferred.await() }
+        )
+        val viewModel = TripDetailViewModel(
+            bookingId = bookingId,
+            repository = repository,
+            initialBooking = confirmedDetail,
+            dispatcher = dispatcher
+        )
+
+        viewModel.beginCancel()
+        runCurrent()
+        assertTrue(viewModel.uiState.value.isCancelSectionVisible)
+        assertTrue(viewModel.uiState.value.isLoadingCancelPreview)
+        assertEquals(1, repository.cancelPreviewRequestedIds.size)
+
+        // Refreshing closes the in-flight cancel section and blocks beginCancel while refresh is in flight.
+        viewModel.refresh()
+        runCurrent()
+        assertTrue(viewModel.uiState.value.isRefreshing)
+        assertFalse(viewModel.uiState.value.isCancelSectionVisible)
+        assertFalse(viewModel.uiState.value.isLoadingCancelPreview)
+
+        viewModel.beginCancel()
+        runCurrent()
+        assertEquals(1, repository.cancelPreviewRequestedIds.size)
+
+        // Even if refresh fails with a network error, cancel section stays closed (not stuck blank).
+        refreshDeferred.complete(BookingResult.NetworkError())
+        previewDeferred.complete(BookingResult.Success(sampleCancelPreview()))
+        advanceUntilIdle()
+
+        val state = viewModel.uiState.value
+        assertFalse(state.isRefreshing)
+        assertFalse(state.isCancelSectionVisible)
+        assertNull(state.cancelPreview)
+        assertTrue(state.isNetworkError)
+        assertTrue(state.canRetry)
+    }
+
     private fun sampleListingSummary(title: String = "Sunny Marina Loft"): BookingListingSummary =
         BookingListingSummary(
             id = listingId,

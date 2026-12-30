@@ -124,7 +124,13 @@ class TripDetailViewModel(
 
     fun beginCancel() {
         val current = _uiState.value
-        if (!current.canCancelBooking || isCancelPreviewInFlight() || isCancelMutationInFlight()) {
+        if (
+            !current.canCancelBooking ||
+            current.isLoading ||
+            current.isRefreshing ||
+            isCancelPreviewInFlight() ||
+            isCancelMutationInFlight()
+        ) {
             return
         }
         loadCancelPreview()
@@ -243,9 +249,12 @@ class TripDetailViewModel(
         loadJob?.cancel()
         val requestId = ++latestRequestId
         if (isRefresh) {
-            // Cancel any in-flight preview so an older UTC penalty snapshot cannot land after refresh.
+            // Reset cancel preview state up front so a failed refresh cannot leave a blank open cancel section.
             cancelPreviewJob?.cancel()
             latestCancelPreviewRequestId += 1
+            if (clearCancelFeedback) {
+                lastCancelRetryAction = null
+            }
         }
 
         _uiState.update { state ->
@@ -257,7 +266,15 @@ class TripDetailViewModel(
                 bannerError = null,
                 isNetworkError = false,
                 canRetry = false,
-                isLoadingCancelPreview = if (isRefresh) false else state.isLoadingCancelPreview
+                isCancelSectionVisible = if (isRefresh) false else state.isCancelSectionVisible,
+                isLoadingCancelPreview = if (isRefresh) false else state.isLoadingCancelPreview,
+                cancelPreview = if (isRefresh) null else state.cancelPreview,
+                cancelReasonInput = if (isRefresh) "" else state.cancelReasonInput,
+                cancelValidationError = if (isRefresh) null else state.cancelValidationError,
+                cancelBannerError = if (isRefresh && clearCancelFeedback) null else state.cancelBannerError,
+                isCancelNetworkError = if (isRefresh && clearCancelFeedback) false else state.isCancelNetworkError,
+                canRetryCancel = if (isRefresh && clearCancelFeedback) false else state.canRetryCancel,
+                infoMessage = if (isRefresh && clearCancelFeedback) null else state.infoMessage
             )
         }
 
