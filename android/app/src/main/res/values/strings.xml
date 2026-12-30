@@ -541,7 +541,7 @@
     <string name="trips_detail_forbidden_fallback">You do not have permission to view this booking.</string>
 
     <string name="host_bookings_heading">Booking requests</string>
-    <string name="host_bookings_subtitle">Review incoming guest requests, confirm stays, or decline unavailable dates.</string>
+    <string name="host_bookings_subtitle">Review guest requests, confirm or decline pending bookings, and manage confirmed stays.</string>
     <string name="host_bookings_action_refresh">Refresh</string>
     <string name="host_bookings_action_refreshing">Refreshing…</string>
     <string name="host_bookings_banner_success_title">Booking updated</string>
@@ -564,9 +564,14 @@
     <string name="host_bookings_label_guest">Guest</string>
     <string name="host_bookings_guest_avatar_desc">%1$s profile photo</string>
     <string name="host_bookings_confirmed_at">Confirmed %1$s</string>
+    <string name="host_bookings_cancelled_at">Cancelled %1$s</string>
     <string name="host_bookings_label_total_price">Locked-in total</string>
+    <string name="host_bookings_price_breakdown">%1$s × %2$s + %3$s cleaning fee</string>
+    <string name="host_bookings_penalty_free_summary">Free cancellation · %1$s</string>
+    <string name="host_bookings_penalty_late_summary">Late cancellation · %1$s reference fee</string>
     <string name="host_bookings_label_guest_note">Guest message</string>
     <string name="host_bookings_label_decline_reason">Decline reason</string>
+    <string name="host_bookings_label_cancel_reason">Cancellation reason</string>
     <string name="host_bookings_action_confirm">Confirm</string>
     <string name="host_bookings_action_confirming">Confirming…</string>
     <string name="host_bookings_action_decline">Decline</string>
@@ -584,4 +589,21 @@
     <string name="host_bookings_action_confirm_decline">Confirm decline</string>
     <string name="host_bookings_action_declining">Declining…</string>
     <string name="host_bookings_action_cancel_decline">Cancel</string>
+    <string name="host_bookings_action_cancel">Cancel booking</string>
+    <string name="host_bookings_cancel_title">Cancel confirmed booking</string>
+    <string name="host_bookings_cancel_warning">Cancelling releases these dates on your calendar immediately and notifies the guest by email with your reason.</string>
+    <string name="host_bookings_cancel_reason_label">Cancellation reason (required)</string>
+    <string name="host_bookings_cancel_reason_placeholder">Explain why you need to cancel this confirmed stay</string>
+    <plurals name="host_bookings_cancel_reason_helper">
+        <item quantity="one">Required. Up to %1$d character.</item>
+        <item quantity="other">Required. Up to %1$d characters.</item>
+    </plurals>
+    <string name="host_bookings_cancel_reason_invalid_chars">Cancellation reason contains invalid characters.</string>
+    <plurals name="host_bookings_cancel_reason_too_long">
+        <item quantity="one">Cancellation reason must be %1$d character or fewer.</item>
+        <item quantity="other">Cancellation reason must be %1$d characters or fewer.</item>
+    </plurals>
+    <string name="host_bookings_action_confirm_cancel">Confirm cancellation</string>
+    <string name="host_bookings_action_cancelling">Cancelling…</string>
+    <string name="host_bookings_action_keep_booking">Keep booking</string>
 </resources>

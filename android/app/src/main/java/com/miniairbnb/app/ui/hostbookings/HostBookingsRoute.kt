@@ -28,6 +28,10 @@ fun HostBookingsRoute(viewModel: HostBookingsViewModel, modifier: Modifier = Mod
         onDeclineReasonChange = viewModel::onDeclineReasonChanged,
         onCancelDecline = viewModel::cancelDecline,
         onSubmitDecline = viewModel::submitDecline,
+        onBeginCancel = viewModel::beginCancel,
+        onCancelReasonChange = viewModel::onCancelReasonChanged,
+        onDismissCancel = viewModel::cancelCancellation,
+        onSubmitCancel = viewModel::submitCancel,
         modifier = modifier
     )
 }

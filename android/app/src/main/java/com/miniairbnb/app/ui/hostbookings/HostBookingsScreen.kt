@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -26,6 +27,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.DateRange
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Refresh
@@ -67,8 +69,10 @@ import coil3.compose.AsyncImagePainter
 import com.miniairbnb.app.R
 import com.miniairbnb.app.domain.BookingListingSummary
 import com.miniairbnb.app.domain.BookingStatus
+import com.miniairbnb.app.domain.CancelPenaltyType
 import com.miniairbnb.app.domain.CancellationPolicy
 import com.miniairbnb.app.domain.HostBookingDetail
+import com.miniairbnb.app.domain.MAX_CANCEL_REASON_LENGTH
 import com.miniairbnb.app.domain.MAX_DECLINE_REASON_LENGTH
 import com.miniairbnb.app.domain.PropertyType
 import com.miniairbnb.app.domain.PublicListingHost
@@ -94,6 +98,10 @@ fun HostBookingsScreen(
     onDeclineReasonChange: (String) -> Unit,
     onCancelDecline: () -> Unit,
     onSubmitDecline: () -> Unit,
+    onBeginCancel: (String) -> Unit,
+    onCancelReasonChange: (String) -> Unit,
+    onDismissCancel: () -> Unit,
+    onSubmitCancel: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val focusManager = LocalFocusManager.current
@@ -103,7 +111,9 @@ fun HostBookingsScreen(
     val filteredBookings = remember(uiState.bookings, uiState.selectedFilter) { uiState.filteredBookings }
 
     Box(
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier
+            .fillMaxSize()
+            .imePadding(),
         contentAlignment = Alignment.TopCenter
     ) {
         LazyColumn(
@@ -197,7 +207,10 @@ fun HostBookingsScreen(
                     val guestAvatarUrl = remember(booking.guest.avatarUrl, resolveMediaUrl) {
                         resolveMediaUrl(booking.guest.avatarUrl)
                     }
-                    val isDecliningThisBooking = uiState.decliningBookingId == booking.id
+                    val isDecliningThisBooking =
+                        booking.status == BookingStatus.PENDING && uiState.decliningBookingId == booking.id
+                    val isCancellingThisBooking =
+                        booking.status == BookingStatus.CONFIRMED && uiState.cancellingBookingId == booking.id
                     val isProcessingThisBooking = uiState.processingBookingId == booking.id
 
                     HostBookingCard(
@@ -206,15 +219,21 @@ fun HostBookingsScreen(
                         guestAvatarUrl = guestAvatarUrl,
                         hasOverlappingPendingDates = booking.id in overlappingIds,
                         isDecliningThisBooking = isDecliningThisBooking,
+                        isCancellingThisBooking = isCancellingThisBooking,
                         isProcessingThisBooking = isProcessingThisBooking,
                         isAnyActionDisabled = isBusy,
                         declineReasonInput = if (isDecliningThisBooking) uiState.declineReasonInput else "",
                         declineValidationError = if (isDecliningThisBooking) uiState.declineValidationError else null,
+                        cancelReasonInput = if (isCancellingThisBooking) uiState.cancelReasonInput else "",
+                        cancelValidationError = if (isCancellingThisBooking) uiState.cancelValidationError else null,
                         onConfirm = {
                             focusManager.clearFocus()
                             onConfirmBooking(booking.id)
                         },
-                        onBeginDecline = { onBeginDecline(booking.id) },
+                        onBeginDecline = {
+                            focusManager.clearFocus()
+                            onBeginDecline(booking.id)
+                        },
                         onDeclineReasonChange = onDeclineReasonChange,
                         onCancelDecline = {
                             focusManager.clearFocus()
@@ -223,6 +242,19 @@ fun HostBookingsScreen(
                         onSubmitDecline = {
                             focusManager.clearFocus()
                             onSubmitDecline()
+                        },
+                        onBeginCancel = {
+                            focusManager.clearFocus()
+                            onBeginCancel(booking.id)
+                        },
+                        onCancelReasonChange = onCancelReasonChange,
+                        onDismissCancel = {
+                            focusManager.clearFocus()
+                            onDismissCancel()
+                        },
+                        onSubmitCancel = {
+                            focusManager.clearFocus()
+                            onSubmitCancel()
                         }
                     )
                 }
@@ -342,15 +374,22 @@ private fun HostBookingCard(
     guestAvatarUrl: String?,
     hasOverlappingPendingDates: Boolean,
     isDecliningThisBooking: Boolean,
+    isCancellingThisBooking: Boolean,
     isProcessingThisBooking: Boolean,
     isAnyActionDisabled: Boolean,
     declineReasonInput: String,
     declineValidationError: String?,
+    cancelReasonInput: String,
+    cancelValidationError: String?,
     onConfirm: () -> Unit,
     onBeginDecline: () -> Unit,
     onDeclineReasonChange: (String) -> Unit,
     onCancelDecline: () -> Unit,
-    onSubmitDecline: () -> Unit
+    onSubmitDecline: () -> Unit,
+    onBeginCancel: () -> Unit,
+    onCancelReasonChange: (String) -> Unit,
+    onDismissCancel: () -> Unit,
+    onSubmitCancel: () -> Unit
 ) {
     val formattedCheckIn = remember(booking.checkIn) { formatIsoDate(booking.checkIn) ?: booking.checkIn }
     val formattedCheckOut = remember(booking.checkOut) { formatIsoDate(booking.checkOut) ?: booking.checkOut }
@@ -380,16 +419,40 @@ private fun HostBookingCard(
             null
         }
     }
-    val formattedConfirmedAt = remember(booking.status, booking.confirmedAt) {
-        if (booking.status == BookingStatus.CONFIRMED) {
-            booking.confirmedAt?.let { formatUtcTimestamp(it) ?: it }
-        } else {
-            null
+    val formattedConfirmedAt = remember(booking.confirmedAt) {
+        booking.confirmedAt?.trim()?.takeIf { it.isNotEmpty() }?.let { raw ->
+            formatUtcTimestamp(raw) ?: raw
         }
     }
+    val formattedCancelledAt = remember(booking.cancelledAt) {
+        booking.cancelledAt?.trim()?.takeIf { it.isNotEmpty() }?.let { raw ->
+            formatUtcTimestamp(raw) ?: raw
+        }
+    }
+    val nightlyPriceText = remember(booking.nightlyPriceSnapshotCents) {
+        formatUsdCents(booking.nightlyPriceSnapshotCents)
+    }
+    val cleaningFeeText = remember(booking.cleaningFeeSnapshotCents) {
+        formatUsdCents(booking.cleaningFeeSnapshotCents)
+    }
+    val priceBreakdownText = stringResource(
+        R.string.host_bookings_price_breakdown,
+        nightlyPriceText,
+        nightsText,
+        cleaningFeeText
+    )
     val totalPriceText = remember(booking.totalPriceCents) { formatUsdCents(booking.totalPriceCents) }
     val policyLabel = stringResource(tripCancellationPolicyLabelRes(booking.cancellationPolicySnapshot))
     val policySummaryText = stringResource(R.string.trips_cancellation_summary, policyLabel)
+    val normalizedGuestNote = remember(booking.guestNote) {
+        booking.guestNote?.trim()?.takeIf { it.isNotEmpty() }
+    }
+    val normalizedDeclineReason = remember(booking.hostDeclineReason) {
+        booking.hostDeclineReason?.trim()?.takeIf { it.isNotEmpty() }
+    }
+    val normalizedCancelReason = remember(booking.cancelReason) {
+        booking.cancelReason?.trim()?.takeIf { it.isNotEmpty() }
+    }
 
     HostBookingCardContainer {
         TripCoverPhoto(
@@ -458,6 +521,7 @@ private fun HostBookingCard(
 
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(
+                modifier = Modifier.semantics(mergeDescendants = true) {},
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
@@ -482,6 +546,7 @@ private fun HostBookingCard(
 
             if (formattedExpiry != null) {
                 Row(
+                    modifier = Modifier.semantics(mergeDescendants = true) {},
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
@@ -501,6 +566,7 @@ private fun HostBookingCard(
 
             if (formattedConfirmedAt != null) {
                 Row(
+                    modifier = Modifier.semantics(mergeDescendants = true) {},
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
@@ -517,20 +583,40 @@ private fun HostBookingCard(
                     )
                 }
             }
+
+            if (formattedCancelledAt != null) {
+                Row(
+                    modifier = Modifier.semantics(mergeDescendants = true) {},
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Close,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = stringResource(R.string.host_bookings_cancelled_at, formattedCancelledAt),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+            }
         }
 
         HorizontalDivider(color = MaterialTheme.colorScheme.outline)
 
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .semantics(mergeDescendants = true) {},
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Text(
                     text = stringResource(R.string.host_bookings_label_total_price),
@@ -538,33 +624,47 @@ private fun HostBookingCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Text(
-                    text = policySummaryText,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
+                    text = totalPriceText,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.primary
                 )
             }
-            Spacer(modifier = Modifier.width(12.dp))
             Text(
-                text = totalPriceText,
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.primary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                text = priceBreakdownText,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                text = policySummaryText,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
 
-        booking.guestNote?.takeIf { it.isNotBlank() }?.let { note ->
+        booking.cancelPenaltyType?.let { penaltyType ->
+            HostBookingCancelPenaltyBadge(
+                penaltyType = penaltyType,
+                penaltyCents = booking.cancelPenaltyCents ?: 0L
+            )
+        }
+
+        normalizedGuestNote?.let { note ->
             HostBookingNoteBox(
                 label = stringResource(R.string.host_bookings_label_guest_note),
                 body = note
             )
         }
 
-        booking.hostDeclineReason?.takeIf { it.isNotBlank() }?.let { reason ->
+        normalizedDeclineReason?.let { reason ->
             HostBookingNoteBox(
                 label = stringResource(R.string.host_bookings_label_decline_reason),
+                body = reason
+            )
+        }
+
+        normalizedCancelReason?.let { reason ->
+            HostBookingNoteBox(
+                label = stringResource(R.string.host_bookings_label_cancel_reason),
                 body = reason
             )
         }
@@ -640,6 +740,240 @@ private fun HostBookingCard(
                         )
                     }
                 }
+            }
+        } else if (booking.status == BookingStatus.CONFIRMED) {
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+
+            if (isCancellingThisBooking) {
+                CancelConfirmedBookingComposer(
+                    cancelReasonInput = cancelReasonInput,
+                    cancelValidationError = cancelValidationError,
+                    isSubmitting = isProcessingThisBooking,
+                    isDisabled = isAnyActionDisabled,
+                    onCancelReasonChange = onCancelReasonChange,
+                    onDismissCancel = onDismissCancel,
+                    onSubmitCancel = onSubmitCancel
+                )
+            } else {
+                val borderColor = if (isAnyActionDisabled) {
+                    MaterialTheme.colorScheme.outline
+                } else {
+                    MaterialTheme.colorScheme.error
+                }
+                OutlinedButton(
+                    onClick = onBeginCancel,
+                    enabled = !isAnyActionDisabled,
+                    border = BorderStroke(1.dp, borderColor),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = MaterialTheme.colorScheme.error
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.host_bookings_action_cancel),
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HostBookingCancelPenaltyBadge(penaltyType: CancelPenaltyType, penaltyCents: Long) {
+    val formattedPenalty = remember(penaltyCents) { formatUsdCents(penaltyCents) }
+    val isFree = penaltyType == CancelPenaltyType.FREE_CANCEL
+    val summaryText = if (isFree) {
+        stringResource(R.string.host_bookings_penalty_free_summary, formattedPenalty)
+    } else {
+        stringResource(R.string.host_bookings_penalty_late_summary, formattedPenalty)
+    }
+    val containerColor = if (isFree) {
+        MaterialTheme.colorScheme.secondaryContainer
+    } else {
+        MaterialTheme.colorScheme.errorContainer
+    }
+    val contentColor = if (isFree) {
+        MaterialTheme.colorScheme.onSecondaryContainer
+    } else {
+        MaterialTheme.colorScheme.onErrorContainer
+    }
+    val icon = if (isFree) Icons.Filled.Check else Icons.Outlined.Warning
+
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.small,
+        color = containerColor,
+        contentColor = contentColor
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 8.dp)
+                .semantics(mergeDescendants = true) {},
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                modifier = Modifier.size(16.dp)
+            )
+            Text(
+                text = summaryText,
+                style = MaterialTheme.typography.labelLarge
+            )
+        }
+    }
+}
+
+@Composable
+private fun CancelConfirmedBookingComposer(
+    cancelReasonInput: String,
+    cancelValidationError: String?,
+    isSubmitting: Boolean,
+    isDisabled: Boolean,
+    onCancelReasonChange: (String) -> Unit,
+    onDismissCancel: () -> Unit,
+    onSubmitCancel: () -> Unit
+) {
+    val trimmedLength = cancelReasonInput.trim().length
+    val hasInvalidChars = cancelReasonInput.contains('\u0000')
+    val isOverLimit = trimmedLength > MAX_CANCEL_REASON_LENGTH
+    val inlineError = when {
+        cancelValidationError != null -> cancelValidationError
+        hasInvalidChars -> stringResource(R.string.host_bookings_cancel_reason_invalid_chars)
+        isOverLimit -> pluralStringResource(
+            id = R.plurals.host_bookings_cancel_reason_too_long,
+            count = MAX_CANCEL_REASON_LENGTH,
+            MAX_CANCEL_REASON_LENGTH
+        )
+        else -> null
+    }
+    val counterDescription = pluralStringResource(
+        id = R.plurals.booking_request_note_counter_desc,
+        count = trimmedLength,
+        trimmedLength,
+        MAX_CANCEL_REASON_LENGTH
+    )
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Column(
+            modifier = Modifier.semantics(mergeDescendants = true) {},
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(
+                text = stringResource(R.string.host_bookings_cancel_title),
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = stringResource(R.string.host_bookings_cancel_warning),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
+        OutlinedTextField(
+            value = cancelReasonInput,
+            onValueChange = onCancelReasonChange,
+            enabled = !isDisabled,
+            modifier = Modifier.fillMaxWidth(),
+            label = {
+                Text(text = stringResource(R.string.host_bookings_cancel_reason_label))
+            },
+            placeholder = {
+                Text(text = stringResource(R.string.host_bookings_cancel_reason_placeholder))
+            },
+            isError = inlineError != null,
+            minLines = 2,
+            maxLines = 4,
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+            supportingText = {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.Top
+                ) {
+                    Text(
+                        text = inlineError ?: pluralStringResource(
+                            id = R.plurals.host_bookings_cancel_reason_helper,
+                            count = MAX_CANCEL_REASON_LENGTH,
+                            MAX_CANCEL_REASON_LENGTH
+                        ),
+                        modifier = Modifier.weight(1f)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = stringResource(
+                            R.string.booking_request_note_counter,
+                            trimmedLength,
+                            MAX_CANCEL_REASON_LENGTH
+                        ),
+                        modifier = Modifier.semantics { contentDescription = counterDescription },
+                        maxLines = 1
+                    )
+                }
+            }
+        )
+
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Button(
+                onClick = onSubmitCancel,
+                enabled = !isDisabled && !isOverLimit && !hasInvalidChars,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.error,
+                    contentColor = MaterialTheme.colorScheme.onError
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+            ) {
+                if (isSubmitting) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.onError
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                }
+                Text(
+                    text = stringResource(
+                        if (isSubmitting) {
+                            R.string.host_bookings_action_cancelling
+                        } else {
+                            R.string.host_bookings_action_confirm_cancel
+                        }
+                    ),
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            OutlinedButton(
+                onClick = onDismissCancel,
+                enabled = !isDisabled,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.host_bookings_action_keep_booking),
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
     }
@@ -1207,6 +1541,66 @@ private fun sampleHostBookingsForPreview(): List<HostBookingDetail> {
                 fullName = "Taylor Chen",
                 avatarUrl = null
             )
+        ),
+        HostBookingDetail(
+            id = "bkg-completed-1",
+            listingId = "lst-loft",
+            guestId = "usr-guest-4",
+            checkIn = "2027-04-02",
+            checkOut = "2027-04-05",
+            nights = 3,
+            guestsCount = 2,
+            nightlyPriceSnapshotCents = 14_500L,
+            cleaningFeeSnapshotCents = 3_500L,
+            totalPriceCents = 47_000L,
+            cancellationPolicySnapshot = CancellationPolicy.MODERATE,
+            status = BookingStatus.COMPLETED,
+            guestNote = null,
+            hostDeclineReason = null,
+            cancelReason = null,
+            cancelPenaltyType = null,
+            cancelPenaltyCents = null,
+            expiresAt = "2027-03-20T10:00:00.000Z",
+            confirmedAt = "2027-03-19T12:15:00.000Z",
+            cancelledAt = null,
+            createdAt = "2027-03-19T10:00:00.000Z",
+            updatedAt = "2027-04-06T00:05:00.000Z",
+            listing = loft,
+            guest = PublicListingHost(
+                id = "usr-guest-4",
+                fullName = "Jordan Patel",
+                avatarUrl = null
+            )
+        ),
+        HostBookingDetail(
+            id = "bkg-cancelled-1",
+            listingId = "lst-loft",
+            guestId = "usr-guest-5",
+            checkIn = "2027-05-20",
+            checkOut = "2027-05-23",
+            nights = 3,
+            guestsCount = 2,
+            nightlyPriceSnapshotCents = 14_500L,
+            cleaningFeeSnapshotCents = 3_500L,
+            totalPriceCents = 47_000L,
+            cancellationPolicySnapshot = CancellationPolicy.MODERATE,
+            status = BookingStatus.CANCELLED_BY_GUEST,
+            guestNote = null,
+            hostDeclineReason = null,
+            cancelReason = "Flight schedule changed unexpectedly.",
+            cancelPenaltyType = CancelPenaltyType.LATE_CANCEL,
+            cancelPenaltyCents = 23_500L,
+            expiresAt = "2027-05-10T10:00:00.000Z",
+            confirmedAt = "2027-05-09T11:30:00.000Z",
+            cancelledAt = "2027-05-18T09:45:00.000Z",
+            createdAt = "2027-05-09T10:00:00.000Z",
+            updatedAt = "2027-05-18T09:45:00.000Z",
+            listing = loft,
+            guest = PublicListingHost(
+                id = "usr-guest-5",
+                fullName = "Casey Brooks",
+                avatarUrl = null
+            )
         )
     )
 }
@@ -1228,7 +1622,11 @@ private fun HostBookingsScreenLightPreview() {
             onBeginDecline = {},
             onDeclineReasonChange = {},
             onCancelDecline = {},
-            onSubmitDecline = {}
+            onSubmitDecline = {},
+            onBeginCancel = {},
+            onCancelReasonChange = {},
+            onDismissCancel = {},
+            onSubmitCancel = {}
         )
     }
 }
@@ -1240,9 +1638,10 @@ private fun HostBookingsScreenDarkPreview() {
         HostBookingsScreen(
             uiState = HostBookingsUiState(
                 bookings = sampleHostBookingsForPreview(),
+                selectedFilter = HostBookingsFilter.UPCOMING,
                 hasLoaded = true,
-                decliningBookingId = "bkg-pending-2",
-                declineReasonInput = "Maintenance work is scheduled for those dates."
+                cancellingBookingId = "bkg-confirmed-1",
+                cancelReasonInput = "Emergency plumbing repair requires closing the cabin."
             ),
             resolveMediaUrl = { null },
             onSelectFilter = {},
@@ -1252,7 +1651,11 @@ private fun HostBookingsScreenDarkPreview() {
             onBeginDecline = {},
             onDeclineReasonChange = {},
             onCancelDecline = {},
-            onSubmitDecline = {}
+            onSubmitDecline = {},
+            onBeginCancel = {},
+            onCancelReasonChange = {},
+            onDismissCancel = {},
+            onSubmitCancel = {}
         )
     }
 }
