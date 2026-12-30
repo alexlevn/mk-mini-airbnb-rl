@@ -127,6 +127,7 @@ private actor FakeBookingRepository: BookingRepository {
     nonisolated let apiBaseURL: URL
 
     var createHandler: (@Sendable (CreateBookingPayload) async throws -> GuestBookingDetail)?
+    var detailHandler: (@Sendable (String) async throws -> GuestBookingDetail)?
     var createResponses: [Result<GuestBookingDetail, Error>] = []
     var tripsResponses: [Result<[GuestBookingSummary], Error>] = []
     var detailResponses: [Result<GuestBookingDetail, Error>] = []
@@ -173,6 +174,9 @@ private actor FakeBookingRepository: BookingRepository {
 
     func fetchGuestBookingDetail(id: String) async throws -> GuestBookingDetail {
         detailCalls.append(id)
+        if let detailHandler {
+            return try await detailHandler(id)
+        }
         guard !detailResponses.isEmpty else {
             throw BookingError.invalidResponse
         }
@@ -219,6 +223,12 @@ private actor FakeBookingRepository: BookingRepository {
         _ handler: (@Sendable (CreateBookingPayload) async throws -> GuestBookingDetail)?
     ) {
         createHandler = handler
+    }
+
+    func setDetailHandler(
+        _ handler: (@Sendable (String) async throws -> GuestBookingDetail)?
+    ) {
+        detailHandler = handler
     }
 }
 
@@ -1669,5 +1679,49 @@ struct TripsViewModelsTests {
         #expect(stalenessVM.isCancelFlowPresented == false)
         #expect(stalenessVM.cancelBannerError == nil)
         #expect(stalenessVM.canRetryCancel == false)
+    }
+
+    @Test(
+        "TripDetailViewModel ignores stale in-flight refresh that finishes after cancel succeeds"
+    )
+    func tripDetailCancelSupersedesOlderInFlightRefresh() async throws {
+        let repo = FakeBookingRepository(baseURL: try makeBookingBaseURL())
+        let confirmed = makeSampleGuestBookingDetail(status: .confirmed)
+        let preview = CancelBookingPreview(
+            bookingID: confirmed.id,
+            status: .confirmed,
+            cancellationPolicy: .flexible,
+            cancelPenaltyType: .freeCancel,
+            cancelPenaltyCents: 0,
+            totalPriceCents: 38_500,
+            nightlyPriceSnapshotCents: 12_000,
+            freeCancelDeadline: "2027-06-09T00:00:00.000Z",
+            evaluatedAt: "2027-06-07T10:00:00.000Z"
+        )
+        let cancelled = makeSampleGuestBookingDetail(status: .cancelledByGuest)
+
+        await repo.enqueueCancelPreview(.success(preview))
+        await repo.enqueueCancel(.success(cancelled))
+        await repo.setDetailHandler { _ in
+            try await Task.sleep(for: .milliseconds(40))
+            return confirmed
+        }
+
+        let viewModel = TripDetailViewModel(
+            bookingID: confirmed.id,
+            repository: repo,
+            initialBooking: confirmed
+        )
+        await viewModel.beginCancel()
+
+        async let slowRefresh: Void = viewModel.refresh()
+        await Task.yield()
+        await viewModel.submitCancel()
+        await slowRefresh
+
+        #expect(viewModel.booking?.status == .cancelledByGuest)
+        #expect(viewModel.isLoading == false)
+        #expect(viewModel.isCancelFlowPresented == false)
+        #expect(viewModel.canCancelBooking == false)
     }
 }

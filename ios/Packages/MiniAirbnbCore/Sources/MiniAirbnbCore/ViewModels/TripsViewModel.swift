@@ -453,6 +453,9 @@ public final class TripDetailViewModel {
 
         do {
             let updated = try await repository.cancelGuestBooking(id: bookingID, reason: reason)
+            // Invalidate any earlier in-flight detail refresh so stale server data cannot overwrite cancellation.
+            latestRequestID += 1
+            isLoading = false
             booking = updated
             hasLoaded = true
             isNotFound = false
