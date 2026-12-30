@@ -3,6 +3,8 @@ package com.miniairbnb.app
 import android.content.Context
 import com.miniairbnb.app.data.AuthApi
 import com.miniairbnb.app.data.AuthRepository
+import com.miniairbnb.app.data.BookingApi
+import com.miniairbnb.app.data.BookingRepository
 import com.miniairbnb.app.data.CalendarApi
 import com.miniairbnb.app.data.CalendarRepository
 import com.miniairbnb.app.data.ExploreApi
@@ -16,6 +18,7 @@ import com.miniairbnb.app.data.ListingRepository
 import com.miniairbnb.app.data.ProfileApi
 import com.miniairbnb.app.data.ProfileRepository
 import com.miniairbnb.app.data.RemoteAuthRepository
+import com.miniairbnb.app.data.RemoteBookingRepository
 import com.miniairbnb.app.data.RemoteCalendarRepository
 import com.miniairbnb.app.data.RemoteExploreRepository
 import com.miniairbnb.app.data.RemoteHealthRepository
@@ -82,6 +85,10 @@ class AppContainer(
         retrofit.create(ExploreApi::class.java)
     }
 
+    private val bookingApi: BookingApi by lazy {
+        retrofit.create(BookingApi::class.java)
+    }
+
     val tokenStore: TokenStore by lazy {
         appContext?.let { KeystoreTokenStore(context = it) } ?: InMemoryTokenStore()
     }
@@ -126,6 +133,15 @@ class AppContainer(
     val exploreRepository: ExploreRepository by lazy {
         RemoteExploreRepository(
             api = exploreApi,
+            json = json,
+            apiBaseUrl = apiBaseUrl
+        )
+    }
+
+    val bookingRepository: BookingRepository by lazy {
+        RemoteBookingRepository(
+            api = bookingApi,
+            tokenStore = tokenStore,
             json = json,
             apiBaseUrl = apiBaseUrl
         )
