@@ -7,10 +7,13 @@ import com.miniairbnb.app.data.HealthApi
 import com.miniairbnb.app.data.HealthRepository
 import com.miniairbnb.app.data.InMemoryTokenStore
 import com.miniairbnb.app.data.KeystoreTokenStore
+import com.miniairbnb.app.data.ListingApi
+import com.miniairbnb.app.data.ListingRepository
 import com.miniairbnb.app.data.ProfileApi
 import com.miniairbnb.app.data.ProfileRepository
 import com.miniairbnb.app.data.RemoteAuthRepository
 import com.miniairbnb.app.data.RemoteHealthRepository
+import com.miniairbnb.app.data.RemoteListingRepository
 import com.miniairbnb.app.data.RemoteProfileRepository
 import com.miniairbnb.app.data.TokenStore
 import java.util.concurrent.TimeUnit
@@ -61,6 +64,10 @@ class AppContainer(
         retrofit.create(ProfileApi::class.java)
     }
 
+    private val listingApi: ListingApi by lazy {
+        retrofit.create(ListingApi::class.java)
+    }
+
     val tokenStore: TokenStore by lazy {
         appContext?.let { KeystoreTokenStore(context = it) } ?: InMemoryTokenStore()
     }
@@ -82,6 +89,15 @@ class AppContainer(
             api = profileApi,
             tokenStore = tokenStore,
             json = json
+        )
+    }
+
+    val listingRepository: ListingRepository by lazy {
+        RemoteListingRepository(
+            api = listingApi,
+            tokenStore = tokenStore,
+            json = json,
+            apiBaseUrl = apiBaseUrl
         )
     }
 
