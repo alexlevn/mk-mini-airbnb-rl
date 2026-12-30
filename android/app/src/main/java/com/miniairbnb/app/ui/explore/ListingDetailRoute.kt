@@ -66,9 +66,9 @@ fun ListingDetailRoute(
     val fallbackApiErrorMessage = stringResource(R.string.health_error_api_fallback_message)
     var hasRequestedInitialLoad by rememberSaveable(detailKey) { mutableStateOf(false) }
     var isOpeningConversation by remember(detailKey) { mutableStateOf(false) }
-    var messageHostError by remember(detailKey) { mutableStateOf<String?>(null) }
-    var isMessageHostNetworkError by remember(detailKey) { mutableStateOf(false) }
-    var canRetryMessageHost by remember(detailKey) { mutableStateOf(false) }
+    var messageHostError by rememberSaveable(detailKey) { mutableStateOf<String?>(null) }
+    var isMessageHostNetworkError by rememberSaveable(detailKey) { mutableStateOf(false) }
+    var canRetryMessageHost by rememberSaveable(detailKey) { mutableStateOf(false) }
     var openConversationJob by remember { mutableStateOf<Job?>(null) }
 
     // Cancel any in-flight open-conversation request if this detail session changes or leaves composition.
@@ -94,7 +94,7 @@ fun ListingDetailRoute(
     }
 
     val handleMessageHost: () -> Unit = {
-        if (!isOpeningConversation) {
+        if (!isOpeningConversation && !bookingUiState.isSubmitting) {
             isOpeningConversation = true
             val requestKey = detailKey
             openConversationJob = coroutineScope.launch {

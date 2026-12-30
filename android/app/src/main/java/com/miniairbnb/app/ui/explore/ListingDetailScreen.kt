@@ -182,6 +182,7 @@ fun ListingDetailScreen(
                         avatarUrl = resolveHostAvatarUrl(),
                         showMessageHost = currentUserId != listing.host.id,
                         isOpeningConversation = isOpeningConversation,
+                        isMessageHostDisabled = bookingUiState.isSubmitting,
                         messageHostError = messageHostError,
                         isMessageHostNetworkError = isMessageHostNetworkError,
                         canRetryMessageHost = canRetryMessageHost,
@@ -775,6 +776,7 @@ private fun ListingHostCard(
     avatarUrl: String?,
     showMessageHost: Boolean,
     isOpeningConversation: Boolean,
+    isMessageHostDisabled: Boolean,
     messageHostError: String?,
     isMessageHostNetworkError: Boolean,
     canRetryMessageHost: Boolean,
@@ -814,7 +816,7 @@ private fun ListingHostCard(
         if (showMessageHost) {
             OutlinedButton(
                 onClick = onMessageHost,
-                enabled = !isOpeningConversation,
+                enabled = !isOpeningConversation && !isMessageHostDisabled,
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 48.dp)

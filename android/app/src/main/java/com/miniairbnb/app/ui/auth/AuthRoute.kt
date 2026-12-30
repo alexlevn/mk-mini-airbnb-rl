@@ -205,6 +205,9 @@ fun AuthRoute(
             var pendingOpenConversation by remember(user.id) {
                 mutableStateOf<ConversationSummary?>(null)
             }
+            var pendingExploreAfterGuestSwitch by rememberSaveable(user.id) {
+                mutableStateOf(false)
+            }
             val openConversation: (ConversationSummary) -> Unit = { conversation ->
                 inboxViewModel.upsertConversation(conversation)
                 pendingOpenConversation = conversation
@@ -219,6 +222,15 @@ fun AuthRoute(
             LaunchedEffect(profileUiState.user.activeMode) {
                 if (profileUiState.user.activeMode == UserMode.HOST) {
                     pendingOpenBooking = null
+                } else if (pendingExploreAfterGuestSwitch) {
+                    pendingExploreAfterGuestSwitch = false
+                    requestedShellTab = MainShellTab.EXPLORE
+                }
+            }
+
+            LaunchedEffect(profileUiState.isSwitchingMode, profileUiState.user.activeMode) {
+                if (!profileUiState.isSwitchingMode && profileUiState.user.activeMode != UserMode.GUEST) {
+                    pendingExploreAfterGuestSwitch = false
                 }
             }
 
@@ -262,7 +274,14 @@ fun AuthRoute(
                         bookingRepository = bookingRepository,
                         pendingOpenBooking = pendingOpenBooking,
                         onConsumePendingOpenBooking = { pendingOpenBooking = null },
-                        onExploreStays = { requestedShellTab = MainShellTab.EXPLORE }
+                        onExploreStays = {
+                            if (profileUiState.user.activeMode == UserMode.GUEST) {
+                                requestedShellTab = MainShellTab.EXPLORE
+                            } else if (!profileUiState.isMutating && !uiState.isSubmitting) {
+                                pendingExploreAfterGuestSwitch = true
+                                profileViewModel.switchMode(UserMode.GUEST)
+                            }
+                        }
                     )
                 },
                 hostListingsContent = {
@@ -286,7 +305,14 @@ fun AuthRoute(
                         conversationRepository = conversationRepository,
                         pendingOpenConversation = pendingOpenConversation,
                         onConsumePendingOpenConversation = { pendingOpenConversation = null },
-                        onExploreStays = { requestedShellTab = MainShellTab.EXPLORE }
+                        onExploreStays = {
+                            if (profileUiState.user.activeMode == UserMode.GUEST) {
+                                requestedShellTab = MainShellTab.EXPLORE
+                            } else if (!profileUiState.isMutating && !uiState.isSubmitting) {
+                                pendingExploreAfterGuestSwitch = true
+                                profileViewModel.switchMode(UserMode.GUEST)
+                            }
+                        }
                     )
                 },
                 modifier = modifier,
