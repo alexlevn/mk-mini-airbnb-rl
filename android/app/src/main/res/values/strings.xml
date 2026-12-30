@@ -353,11 +353,6 @@
     <string name="explore_rating_new">New</string>
     <string name="explore_no_photo_placeholder">No cover photo</string>
     <string name="explore_content_desc_cover">%1$s cover photo</string>
-    <string name="explore_detail_action_back">Back to Explore</string>
-    <string name="explore_detail_fallback_title">Stay details</string>
-    <string name="explore_detail_selected_dates">Selected dates: %1$s – %2$s</string>
-    <string name="explore_detail_selected_guests">Selected guests: %1$s</string>
-    <string name="explore_detail_summary_hint">Selected stay details are ready for the full detail screen.</string>
     <plurals name="explore_results_count">
         <item quantity="one">%1$d stay</item>
         <item quantity="other">%1$d stays</item>
@@ -373,5 +368,65 @@
     <plurals name="explore_min_nights_badge">
         <item quantity="one">Min %1$d night</item>
         <item quantity="other">Min %1$d nights</item>
+    </plurals>
+
+    <string name="listing_detail_action_back">Back to Explore</string>
+    <string name="listing_detail_title">Stay details</string>
+    <string name="listing_detail_loading">Loading stay details…</string>
+    <string name="listing_detail_not_found_title">Stay unavailable</string>
+    <string name="listing_detail_not_found_fallback">This listing is no longer available.</string>
+    <string name="listing_detail_photo_counter">%1$d / %2$d</string>
+    <string name="listing_detail_photo_content_desc">Photo %1$d of %2$d for %3$s</string>
+    <string name="listing_detail_no_photos">No photos available</string>
+    <string name="listing_detail_photo_unavailable">Photo preview unavailable</string>
+    <string name="listing_detail_rating_new">New stay</string>
+    <string name="listing_detail_cleaning_fee_summary">Cleaning fee: %1$s</string>
+    <string name="listing_detail_cleaning_fee_none">No cleaning fee</string>
+    <string name="listing_detail_privacy_notice">Exact street address and check-in instructions are shared after a booking is confirmed.</string>
+    <string name="listing_detail_hosted_by">Hosted by</string>
+    <string name="listing_detail_host_avatar_desc">%1$s host photo</string>
+    <string name="listing_detail_section_about">About this space</string>
+    <string name="listing_detail_section_amenities">Amenities</string>
+    <string name="listing_detail_amenities_empty">No listed amenities.</string>
+    <string name="listing_detail_section_house_rules">House rules</string>
+    <string name="listing_detail_section_cancellation">Cancellation policy</string>
+    <string name="listing_detail_policy_flexible_desc">Full refund up to 24 hours before check-in.</string>
+    <string name="listing_detail_policy_moderate_desc">Full refund up to 5 days before check-in.</string>
+    <string name="listing_detail_policy_strict_desc">50% refund up to 7 days before check-in; non-refundable after.</string>
+    <string name="listing_detail_section_calendar">Availability</string>
+    <string name="listing_detail_calendar_subtitle">Check open and unavailable nights by month (UTC).</string>
+    <string name="listing_detail_calendar_status_available">Available</string>
+    <string name="listing_detail_calendar_status_unavailable">Unavailable</string>
+    <string name="listing_detail_calendar_badge_available">•</string>
+    <string name="listing_detail_calendar_badge_unavailable">Busy</string>
+    <string name="listing_detail_calendar_day_desc">%1$s, %2$s</string>
+    <string name="listing_detail_calendar_empty">Monthly availability is currently unavailable.</string>
+    <string name="listing_detail_section_quote">Price &amp; availability</string>
+    <string name="listing_detail_quote_dates_helper">Use YYYY-MM-DD (UTC). Check-out must be after check-in.</string>
+    <string name="listing_detail_quote_max_guests_hint">Up to %1$s for this stay</string>
+    <string name="listing_detail_quote_validation_title">Check your stay dates</string>
+    <string name="listing_detail_action_check_price">Check price</string>
+    <string name="listing_detail_action_checking_price">Checking price…</string>
+    <string name="listing_detail_quote_dates_summary">%1$s – %2$s</string>
+    <string name="listing_detail_quote_nights_line">%1$s × %2$s</string>
+    <string name="listing_detail_quote_cleaning_fee">Cleaning fee</string>
+    <string name="listing_detail_quote_total">Total</string>
+    <string name="listing_detail_quote_available_title">Available for your dates</string>
+    <string name="listing_detail_quote_available_body">Selected dates and guest count meet all stay requirements.</string>
+    <string name="listing_detail_quote_unavailable_title">Unavailable for your selection</string>
+    <string name="listing_detail_quote_reason_item">• %1$s</string>
+    <string name="listing_detail_quote_unavailable_dates">Unavailable nights: %1$s</string>
+    <string name="listing_detail_booking_note">Booking requests will open in the next milestone.</string>
+    <plurals name="listing_detail_up_to_guests">
+        <item quantity="one">Up to %1$d guest</item>
+        <item quantity="other">Up to %1$d guests</item>
+    </plurals>
+    <plurals name="listing_detail_bathrooms_count">
+        <item quantity="one">%1$s bathroom</item>
+        <item quantity="other">%1$s bathrooms</item>
+    </plurals>
+    <plurals name="listing_detail_nights_count">
+        <item quantity="one">%1$d night</item>
+        <item quantity="other">%1$d nights</item>
     </plurals>
 </resources>
