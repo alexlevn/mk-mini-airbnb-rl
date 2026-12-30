@@ -43,12 +43,20 @@ const GUEST_NAV_ITEMS: readonly PrimaryNavItem[] = [
 
 const HOST_NAV_ITEMS: readonly PrimaryNavItem[] = [
   { href: "/host", label: "Host Hub" },
+  { href: "/host/bookings", label: "Bookings" },
   { href: "/profile", label: "Profile" },
 ];
 
 function isNavItemActive(pathname: string, href: string): boolean {
   if (href === "/") {
     return pathname === "/";
+  }
+  if (href === "/host") {
+    return (
+      pathname === "/host" ||
+      pathname === "/host/listings" ||
+      pathname.startsWith("/host/listings/")
+    );
   }
   return pathname === href || pathname.startsWith(`${href}/`);
 }

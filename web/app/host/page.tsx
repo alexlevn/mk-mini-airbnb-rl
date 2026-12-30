@@ -3,6 +3,7 @@ import Link from "next/link";
 import { SiteHeader } from "@/components/site-header";
 import { UserAvatar } from "@/components/user-avatar";
 import { HostListingsDashboard } from "@/features/host-listings";
+import { fetchHostBookings } from "@/lib/api/bookings";
 import { resolveApiBaseUrl } from "@/lib/api/health";
 import { fetchHostListings } from "@/lib/api/listings";
 import {
@@ -25,33 +26,72 @@ export default async function HostPage() {
     process.env.API_BASE_URL,
     process.env.NEXT_PUBLIC_API_BASE_URL,
   );
-  const session = await getServerAuthSession(apiBaseUrl);
+  let session = await getServerAuthSession(apiBaseUrl);
 
   let initialListings: HostListing[] = [];
   let initialListingsError: string | null = null;
+  let pendingBookingsCount: number | null = null;
+  let pendingBookingsError: string | null = null;
 
   if (session.status === "authenticated") {
     // Read cookies outside try/catch so Next.js dynamic bail-out signals propagate.
     const cookieHeader = await getServerSessionCookieHeader();
 
-    if (cookieHeader) {
-      try {
-        const listingsResult = await fetchHostListings({
-          baseUrl: apiBaseUrl,
-          headers: {
-            Cookie: cookieHeader,
-          },
-          signal: AbortSignal.timeout(5_000),
-        });
+    if (!cookieHeader) {
+      session = { status: "unauthenticated" };
+    } else {
+      const requestHeaders = { Cookie: cookieHeader };
 
-        if (listingsResult.ok) {
-          initialListings = listingsResult.data.listings;
+      const [listingsOutcome, bookingsOutcome] = await Promise.allSettled([
+        fetchHostListings({
+          baseUrl: apiBaseUrl,
+          headers: requestHeaders,
+          signal: AbortSignal.timeout(5_000),
+        }),
+        fetchHostBookings(
+          { status: "pending" },
+          {
+            baseUrl: apiBaseUrl,
+            headers: requestHeaders,
+            signal: AbortSignal.timeout(5_000),
+          },
+        ),
+      ]);
+
+      const hasUnauthorized =
+        (listingsOutcome.status === "fulfilled" &&
+          !listingsOutcome.value.ok &&
+          listingsOutcome.value.kind === "api" &&
+          listingsOutcome.value.status === 401) ||
+        (bookingsOutcome.status === "fulfilled" &&
+          !bookingsOutcome.value.ok &&
+          bookingsOutcome.value.kind === "api" &&
+          bookingsOutcome.value.status === 401);
+
+      if (hasUnauthorized) {
+        session = { status: "unauthenticated" };
+      } else {
+        if (listingsOutcome.status === "fulfilled") {
+          if (listingsOutcome.value.ok) {
+            initialListings = listingsOutcome.value.data.listings;
+          } else {
+            initialListingsError = listingsOutcome.value.message;
+          }
         } else {
-          initialListingsError = listingsResult.message;
+          initialListingsError =
+            "Unable to load your listings from the local Mini-airbnb API. Check that the server is running and try again.";
         }
-      } catch {
-        initialListingsError =
-          "Unable to load your listings from the local Mini-airbnb API. Check that the server is running and try again.";
+
+        if (bookingsOutcome.status === "fulfilled") {
+          if (bookingsOutcome.value.ok) {
+            pendingBookingsCount = bookingsOutcome.value.data.bookings.length;
+          } else {
+            pendingBookingsError = bookingsOutcome.value.message;
+          }
+        } else {
+          pendingBookingsError =
+            "Unable to check pending booking requests right now.";
+        }
       }
     }
   }
@@ -183,21 +223,50 @@ export default async function HostPage() {
 
             <section
               aria-labelledby="host-booking-requests-heading"
-              className="rounded-2xl border border-dashed border-border bg-surface-elevated p-5"
+              className="rounded-2xl border border-border bg-surface-elevated p-5 sm:p-6"
             >
-              <p className="text-xs font-semibold uppercase tracking-wider text-ink-muted">
-                Coming soon
-              </p>
-              <h2
-                id="host-booking-requests-heading"
-                className="mt-1 text-base font-semibold text-ink"
-              >
-                Booking Requests
-              </h2>
-              <p className="mt-2 text-sm leading-relaxed text-ink-muted">
-                No guest requests pending yet. Incoming reservation requests and
-                approval actions will appear here.
-              </p>
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="min-w-0 flex-1 space-y-1">
+                  <p className="text-xs font-semibold uppercase tracking-wider text-ink-muted">
+                    Reservations
+                  </p>
+                  <h2
+                    id="host-booking-requests-heading"
+                    className="text-base font-semibold text-ink sm:text-lg"
+                  >
+                    Booking Requests
+                  </h2>
+                </div>
+
+                {pendingBookingsCount !== null && pendingBookingsCount > 0 ? (
+                  <span className="inline-flex shrink-0 items-center rounded-full border border-warning-border bg-warning-surface px-3 py-1 text-xs font-semibold text-warning">
+                    {pendingBookingsCount} pending
+                  </span>
+                ) : null}
+              </div>
+
+              {pendingBookingsError ? (
+                <p className="mt-2 text-sm leading-relaxed text-danger">
+                  {pendingBookingsError}
+                </p>
+              ) : (
+                <p className="mt-2 text-sm leading-relaxed text-ink-muted">
+                  {pendingBookingsCount === null || pendingBookingsCount === 0
+                    ? "No pending requests right now."
+                    : pendingBookingsCount === 1
+                      ? "1 pending request awaiting your response."
+                      : `${pendingBookingsCount} pending requests awaiting your response.`}
+                </p>
+              )}
+
+              <div className="mt-4 flex flex-wrap items-center gap-3">
+                <Link
+                  href="/host/bookings"
+                  className="inline-flex min-h-11 items-center justify-center rounded-xl bg-accent px-4 py-2 text-sm font-semibold text-accent-ink transition-colors hover:bg-accent-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                >
+                  Review booking requests
+                </Link>
+              </div>
             </section>
           </>
         )}
