@@ -524,7 +524,13 @@ test.describe("Booking status groups, guest & host cancellation, calendar releas
     expect(listingBodyText).not.toContain(secretAddress);
     expect(listingBodyText).not.toContain(secretInstructions);
 
-    await waitForMailpitMessageMatching(request, hostEmail, listingTitle);
+    const hostMail = await waitForMailpitMessageMatching(
+      request,
+      hostEmail,
+      listingTitle,
+    );
+    expect(hostMail.Subject).toContain("Booking cancelled by guest");
+    expect(hostMail.Text).toContain("Free cancellation ($0)");
 
     // Dates [10, 12) are released immediately so Guest B can book and Host can confirm them.
     const bookingBId = await createPendingBooking(guestBCtx, {
@@ -626,29 +632,44 @@ test.describe("Booking status groups, guest & host cancellation, calendar releas
       cardA.getByRole("heading", { name: "Cancel confirmed booking" }),
     ).toBeVisible();
 
-    // Submitting with blank/whitespace reason must be blocked inline before any POST call.
+    const composerOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth,
+    );
+    expect(composerOverflow).toBeLessThanOrEqual(0);
+
+    // Submitting empty or whitespace-only reason must be blocked inline before any POST call.
+    let cancelPostAttempts = 0;
+    let failedOnce = false;
+    await page.route(
+      `**/api/v1/host/bookings/${bookingAId}/cancel`,
+      async (route) => {
+        if (route.request().method() === "POST") {
+          cancelPostAttempts += 1;
+          if (!failedOnce) {
+            failedOnce = true;
+            await route.abort("failed");
+            return;
+          }
+        }
+        await route.continue();
+      },
+    );
+
     const reasonField = cardA.getByLabel("Cancellation reason (required)");
-    await reasonField.fill("   ");
     await cardA.getByRole("button", { name: "Confirm cancellation" }).click();
     await expect(cardA.getByRole("alert")).toContainText(
       "Please provide a reason for cancelling this confirmed booking.",
     );
 
-    // Fill a valid reason, abort the cancel POST once to verify Retry recovery, then succeed.
-    await reasonField.fill(hostCancelReason);
-
-    let failedOnce = false;
-    await page.route(
-      `**/api/v1/host/bookings/${bookingAId}/cancel`,
-      async (route) => {
-        if (!failedOnce && route.request().method() === "POST") {
-          failedOnce = true;
-          await route.abort("failed");
-          return;
-        }
-        await route.continue();
-      },
+    await reasonField.fill("   ");
+    await cardA.getByRole("button", { name: "Confirm cancellation" }).click();
+    await expect(cardA.getByRole("alert")).toContainText(
+      "Please provide a reason for cancelling this confirmed booking.",
     );
+    expect(cancelPostAttempts).toBe(0);
+
+    // Fill a valid reason; the first POST aborts to verify Retry recovery, then Retry succeeds.
+    await reasonField.fill(hostCancelReason);
 
     await cardA.getByRole("button", { name: "Confirm cancellation" }).click();
 
