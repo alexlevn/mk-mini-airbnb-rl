@@ -44,7 +44,7 @@ class RemoteBookingRepository(
         path?.let { resolveDomainMediaUrl(relativePath = it, apiBaseUrl = apiBaseUrl) }
 
     override suspend fun createBookingRequest(request: CreateBookingRequest): BookingResult<GuestBookingDetail> {
-        val token = readValidTokenOrClear() ?: return BookingResult.Unauthorized
+        val token = readValidBookingTokenOrClear(tokenStore) ?: return BookingResult.Unauthorized
         val body = CreateBookingRequestDto(
             listingId = request.listingId.trim(),
             checkIn = request.checkIn.trim(),
@@ -54,240 +54,103 @@ class RemoteBookingRepository(
         )
 
         return when (
-            val call = executeRequest {
+            val call = executeBookingRequest {
                 api.createBookingRequest(
-                    authorization = bearerHeader(token),
+                    authorization = bookingBearerHeader(token),
                     body = body
                 )
             }
         ) {
-            RawCallResult.NetworkFailure -> BookingResult.NetworkError()
-            RawCallResult.InvalidPayload -> invalidResponseError()
-            is RawCallResult.Http -> handleCreateBookingResponse(call.response)
+            BookingRawCallResult.NetworkFailure -> BookingResult.NetworkError()
+            BookingRawCallResult.InvalidPayload -> invalidBookingResponseError()
+            is BookingRawCallResult.Http -> handleCreateBookingResponse(call.response)
         }
     }
 
     override suspend fun fetchGuestTrips(): BookingResult<List<GuestBookingSummary>> {
-        val token = readValidTokenOrClear() ?: return BookingResult.Unauthorized
+        val token = readValidBookingTokenOrClear(tokenStore) ?: return BookingResult.Unauthorized
 
         return when (
-            val call = executeRequest {
-                api.listGuestTrips(authorization = bearerHeader(token))
+            val call = executeBookingRequest {
+                api.listGuestTrips(authorization = bookingBearerHeader(token))
             }
         ) {
-            RawCallResult.NetworkFailure -> BookingResult.NetworkError()
-            RawCallResult.InvalidPayload -> invalidResponseError()
-            is RawCallResult.Http -> handleGuestTripsResponse(call.response)
+            BookingRawCallResult.NetworkFailure -> BookingResult.NetworkError()
+            BookingRawCallResult.InvalidPayload -> invalidBookingResponseError()
+            is BookingRawCallResult.Http -> handleGuestTripsResponse(call.response)
         }
     }
 
     override suspend fun fetchGuestBookingDetail(bookingId: String): BookingResult<GuestBookingDetail> {
-        val token = readValidTokenOrClear() ?: return BookingResult.Unauthorized
-        val trimmedId = sanitizePathId(bookingId) ?: return invalidBookingIdError()
+        val token = readValidBookingTokenOrClear(tokenStore) ?: return BookingResult.Unauthorized
+        val trimmedId = sanitizeBookingPathId(bookingId) ?: return invalidBookingIdError()
 
         return when (
-            val call = executeRequest {
+            val call = executeBookingRequest {
                 api.getGuestBookingDetail(
-                    authorization = bearerHeader(token),
+                    authorization = bookingBearerHeader(token),
                     bookingId = trimmedId
                 )
             }
         ) {
-            RawCallResult.NetworkFailure -> BookingResult.NetworkError()
-            RawCallResult.InvalidPayload -> invalidResponseError()
-            is RawCallResult.Http -> handleBookingDetailResponse(call.response)
+            BookingRawCallResult.NetworkFailure -> BookingResult.NetworkError()
+            BookingRawCallResult.InvalidPayload -> invalidBookingResponseError()
+            is BookingRawCallResult.Http -> handleBookingDetailResponse(call.response)
         }
     }
 
     private fun handleCreateBookingResponse(
         response: Response<BookingRequestResponseDto>
     ): BookingResult<GuestBookingDetail> {
-        if (response.code() == HTTP_CREATED) {
-            val mapped = response.body()?.booking?.toDomainOrNull() ?: return invalidResponseError()
+        if (response.code() == BOOKING_HTTP_CREATED) {
+            val mapped = response.body()?.booking?.toDomainOrNull() ?: return invalidBookingResponseError()
             return BookingResult.Success(mapped)
         }
-        return mapHttpError(response = response, allowNotFound = true)
+        return mapBookingHttpError(
+            response = response,
+            json = json,
+            allowNotFound = true,
+            defaultConflictMessage = DEFAULT_CONFLICT_MESSAGE
+        )
     }
 
     private fun handleGuestTripsResponse(
         response: Response<GuestTripsResponseDto>
     ): BookingResult<List<GuestBookingSummary>> {
-        if (response.code() == HTTP_OK) {
-            val dtoList = response.body()?.trips ?: return invalidResponseError()
-            val mapped = dtoList.map { dto -> dto.toDomainOrNull() ?: return invalidResponseError() }
+        if (response.code() == BOOKING_HTTP_OK) {
+            val dtoList = response.body()?.trips ?: return invalidBookingResponseError()
+            val mapped = dtoList.map { dto -> dto.toDomainOrNull() ?: return invalidBookingResponseError() }
             return BookingResult.Success(mapped)
         }
         // Collection trips route does not define 404 NotFound; surface unexpected 404s as ApiError.
-        return mapHttpError(response = response, allowNotFound = false)
+        return mapBookingHttpError(
+            response = response,
+            json = json,
+            allowNotFound = false,
+            defaultConflictMessage = DEFAULT_CONFLICT_MESSAGE
+        )
     }
 
     private fun handleBookingDetailResponse(
         response: Response<BookingRequestResponseDto>
     ): BookingResult<GuestBookingDetail> {
-        if (response.code() == HTTP_OK) {
-            val mapped = response.body()?.booking?.toDomainOrNull() ?: return invalidResponseError()
+        if (response.code() == BOOKING_HTTP_OK) {
+            val mapped = response.body()?.booking?.toDomainOrNull() ?: return invalidBookingResponseError()
             return BookingResult.Success(mapped)
         }
-        return mapHttpError(response = response, allowNotFound = true)
-    }
-
-    private fun mapHttpError(response: Response<*>, allowNotFound: Boolean): BookingResult<Nothing> {
-        val statusCode = response.code()
-        val rawBody = readRawErrorBody(response)
-        val decoded = decodeErrorEnvelope(rawBody)
-        val fallbackError = if (decoded == null) decodeFallbackErrorEnvelope(rawBody) else null
-        val rawCode = decoded?.error?.code ?: fallbackError?.error?.code
-        val rawMessage = decoded?.error?.message ?: fallbackError?.error?.message
-        val code = rawCode?.trim()?.takeIf { it.isNotEmpty() } ?: "HTTP_$statusCode"
-        val message = rawMessage?.trim().orEmpty()
-        val details = decoded?.error?.details
-
-        return when (statusCode) {
-            HTTP_UNAUTHORIZED -> BookingResult.Unauthorized
-            HTTP_FORBIDDEN -> BookingResult.Forbidden(message = message, code = code)
-            HTTP_NOT_FOUND -> {
-                if (allowNotFound) {
-                    BookingResult.NotFound(message = message)
-                } else {
-                    BookingResult.ApiError(
-                        code = code,
-                        message = message,
-                        fieldErrors = extractFieldErrors(details = details, fallbackMessage = message)
-                    )
-                }
-            }
-            HTTP_CONFLICT -> BookingResult.Conflict(
-                message = message.ifBlank { DEFAULT_CONFLICT_MESSAGE },
-                unavailableDates = extractUnavailableDates(details = details)
-            )
-            else -> BookingResult.ApiError(
-                code = code,
-                message = message,
-                fieldErrors = extractFieldErrors(details = details, fallbackMessage = message)
-            )
-        }
-    }
-
-    private fun decodeErrorEnvelope(rawBody: String?): BookingErrorEnvelopeDto? {
-        if (rawBody.isNullOrBlank()) {
-            return null
-        }
-        return try {
-            json.decodeFromString<BookingErrorEnvelopeDto>(rawBody)
-        } catch (_: SerializationException) {
-            null
-        } catch (_: IllegalArgumentException) {
-            null
-        }
-    }
-
-    // Preserve top-level code and message even if a future server error changes details shape.
-    private fun decodeFallbackErrorEnvelope(rawBody: String?): ErrorResponseDto? {
-        if (rawBody.isNullOrBlank()) {
-            return null
-        }
-        return try {
-            json.decodeFromString<ErrorResponseDto>(rawBody)
-        } catch (_: SerializationException) {
-            null
-        } catch (_: IllegalArgumentException) {
-            null
-        }
-    }
-
-    private fun extractFieldErrors(details: BookingErrorDetailsDto?, fallbackMessage: String): Map<String, String> {
-        if (details == null) {
-            return emptyMap()
-        }
-
-        val errors = linkedMapOf<String, String>()
-        details.issues?.forEach { issue ->
-            val path = issue.path?.trim()
-            val issueMessage = issue.message?.trim()
-            if (!path.isNullOrEmpty() && !issueMessage.isNullOrEmpty() && !errors.containsKey(path)) {
-                errors[path] = issueMessage
-            }
-        }
-
-        val field = details.field?.trim()
-        if (!field.isNullOrEmpty() && fallbackMessage.isNotEmpty() && !errors.containsKey(field)) {
-            errors[field] = fallbackMessage
-        }
-
-        return errors
-    }
-
-    private fun extractUnavailableDates(details: BookingErrorDetailsDto?): List<String> {
-        val rawDates = details?.unavailableDates ?: return emptyList()
-        val unique = linkedSetOf<String>()
-        for (rawDate in rawDates) {
-            val trimmed = rawDate.trim()
-            if (trimmed.isNotEmpty()) {
-                unique.add(trimmed)
-            }
-        }
-        return unique.toList()
-    }
-
-    private suspend fun readValidTokenOrClear(): String? {
-        val rawToken = tokenStore.readToken() ?: return null
-        val trimmed = rawToken.trim()
-        if (trimmed.isEmpty() || !isSafeHeaderToken(trimmed)) {
-            tokenStore.clearToken()
-            return null
-        }
-        return trimmed
-    }
-
-    private suspend fun <T> executeRequest(call: suspend () -> Response<T>): RawCallResult<T> = try {
-        RawCallResult.Http(call())
-    } catch (e: CancellationException) {
-        throw e
-    } catch (_: IOException) {
-        RawCallResult.NetworkFailure
-    } catch (_: SerializationException) {
-        RawCallResult.InvalidPayload
-    } catch (_: IllegalArgumentException) {
-        RawCallResult.InvalidPayload
-    }
-
-    private fun readRawErrorBody(response: Response<*>): String? = try {
-        response.errorBody()?.use { it.string() }
-    } catch (_: IOException) {
-        null
-    }
-
-    private fun BookingListingSummaryDto.toDomainOrNull(): BookingListingSummary? {
-        val parsedPropertyType = PropertyType.fromWireValue(propertyType) ?: return null
-        if (id.isBlank() || title.isBlank() || city.isBlank() || neighborhood.isBlank()) {
-            return null
-        }
-        return BookingListingSummary(
-            id = id,
-            title = title,
-            propertyType = parsedPropertyType,
-            city = city,
-            neighborhood = neighborhood,
-            coverPhotoUrl = coverPhotoUrl?.trim()?.takeIf { it.isNotEmpty() }
-        )
-    }
-
-    private fun PublicListingHostDto.toDomainOrNull(): PublicListingHost? {
-        if (id.isBlank() || fullName.isBlank()) {
-            return null
-        }
-        return PublicListingHost(
-            id = id,
-            fullName = fullName,
-            avatarUrl = avatarUrl?.trim()?.takeIf { it.isNotEmpty() }
+        return mapBookingHttpError(
+            response = response,
+            json = json,
+            allowNotFound = true,
+            defaultConflictMessage = DEFAULT_CONFLICT_MESSAGE
         )
     }
 
     private fun GuestBookingSummaryDto.toDomainOrNull(): GuestBookingSummary? {
         val parsedPolicy = CancellationPolicy.fromWireValue(cancellationPolicySnapshot) ?: return null
         val parsedStatus = BookingStatus.fromApiValue(status) ?: return null
-        val parsedListing = listing.toDomainOrNull() ?: return null
-        val parsedHost = host.toDomainOrNull() ?: return null
+        val parsedListing = listing.toBookingListingDomainOrNull() ?: return null
+        val parsedHost = host.toBookingUserDomainOrNull() ?: return null
 
         if (
             !hasValidCoreBookingFields(
@@ -331,8 +194,8 @@ class RemoteBookingRepository(
     private fun GuestBookingDetailDto.toDomainOrNull(): GuestBookingDetail? {
         val parsedPolicy = CancellationPolicy.fromWireValue(cancellationPolicySnapshot) ?: return null
         val parsedStatus = BookingStatus.fromApiValue(status) ?: return null
-        val parsedListing = listing.toDomainOrNull() ?: return null
-        val parsedHost = host.toDomainOrNull() ?: return null
+        val parsedListing = listing.toBookingListingDomainOrNull() ?: return null
+        val parsedHost = host.toBookingUserDomainOrNull() ?: return null
         val parsedPenaltyType = cancelPenaltyType?.let { CancelPenaltyType.fromApiValue(it) ?: return null }
 
         if (
@@ -354,6 +217,25 @@ class RemoteBookingRepository(
             )
         ) {
             return null
+        }
+
+        val canUnlockAddress = parsedStatus == BookingStatus.CONFIRMED || parsedStatus == BookingStatus.COMPLETED
+        // Reject leaked private address or check-in instructions before confirmation / AC-P0-4.3.
+        if (!canUnlockAddress && (fullAddress != null || checkInInstructions != null)) {
+            return null
+        }
+        if (fullAddress != null && fullAddress.isBlank()) {
+            return null
+        }
+        val normalizedFullAddress = if (canUnlockAddress) {
+            fullAddress?.trim()?.takeIf { it.isNotEmpty() }
+        } else {
+            null
+        }
+        val normalizedCheckInInstructions = if (canUnlockAddress) {
+            checkInInstructions?.trim()?.takeIf { it.isNotEmpty() }
+        } else {
+            null
         }
 
         return GuestBookingDetail(
@@ -380,100 +262,265 @@ class RemoteBookingRepository(
             cancelPenaltyCents = cancelPenaltyCents,
             confirmedAt = confirmedAt?.trim()?.takeIf { it.isNotEmpty() },
             cancelledAt = cancelledAt?.trim()?.takeIf { it.isNotEmpty() },
-            updatedAt = updatedAt
+            updatedAt = updatedAt,
+            fullAddress = normalizedFullAddress,
+            checkInInstructions = normalizedCheckInInstructions
         )
     }
 
-    private fun hasValidCoreBookingFields(
-        id: String,
-        listingId: String,
-        guestId: String,
-        checkIn: String,
-        checkOut: String,
-        nights: Int,
-        guestsCount: Int,
-        nightlyPriceSnapshotCents: Long,
-        cleaningFeeSnapshotCents: Long,
-        totalPriceCents: Long,
-        expiresAt: String,
-        createdAt: String
-    ): Boolean {
-        if (
-            id.isBlank() ||
-            listingId.isBlank() ||
-            guestId.isBlank() ||
-            expiresAt.isBlank() ||
-            createdAt.isBlank() ||
-            !isValidIsoCalendarDate(checkIn) ||
-            !isValidIsoCalendarDate(checkOut)
-        ) {
-            return false
-        }
-
-        val expectedNights = calculateStayNights(checkIn = checkIn, checkOut = checkOut) ?: return false
-        if (nights != expectedNights || nights > MAX_STAY_NIGHTS) {
-            return false
-        }
-        if (guestsCount !in MIN_SEARCH_GUESTS..MAX_SEARCH_GUESTS) {
-            return false
-        }
-
-        val expectedQuote = calculateStayQuoteCents(
-            nightlyPriceCents = nightlyPriceSnapshotCents,
-            cleaningFeeCents = cleaningFeeSnapshotCents,
-            nights = nights
-        ) ?: return false
-
-        return expectedQuote.second == totalPriceCents
-    }
-
-    // Reject path traversal or delimiter characters before interpolating into URL path segments.
-    private fun sanitizePathId(rawId: String): String? {
-        val trimmed = rawId.trim()
-        if (
-            trimmed.isEmpty() ||
-            trimmed == "." ||
-            trimmed == ".." ||
-            trimmed.any { ch ->
-                ch == '/' || ch == '\\' || ch == '?' || ch == '#' || ch == '\r' || ch == '\n' || ch == '\u0000'
-            }
-        ) {
-            return null
-        }
-        return trimmed
-    }
-
-    private fun bearerHeader(token: String): String = "Bearer $token"
-
-    private fun isSafeHeaderToken(token: String): Boolean = token.none { it == '\r' || it == '\n' || it == '\u0000' }
-
-    private fun invalidBookingIdError(): BookingResult.ApiError = BookingResult.ApiError(
-        code = VALIDATION_ERROR_CODE,
-        message = "Booking ID is invalid."
-    )
-
-    private fun invalidResponseError(): BookingResult.ApiError = BookingResult.ApiError(
-        code = INVALID_RESPONSE_CODE,
-        message = ""
-    )
-
-    private sealed interface RawCallResult<out T> {
-        data class Http<T>(val response: Response<T>) : RawCallResult<T>
-
-        data object NetworkFailure : RawCallResult<Nothing>
-
-        data object InvalidPayload : RawCallResult<Nothing>
-    }
-
     private companion object {
-        const val HTTP_OK = 200
-        const val HTTP_CREATED = 201
-        const val HTTP_UNAUTHORIZED = 401
-        const val HTTP_FORBIDDEN = 403
-        const val HTTP_NOT_FOUND = 404
-        const val HTTP_CONFLICT = 409
-        const val VALIDATION_ERROR_CODE = "VALIDATION_ERROR"
-        const val INVALID_RESPONSE_CODE = "INVALID_RESPONSE"
         const val DEFAULT_CONFLICT_MESSAGE = "Selected dates are no longer available."
     }
 }
+
+internal const val BOOKING_HTTP_OK = 200
+internal const val BOOKING_HTTP_CREATED = 201
+private const val BOOKING_HTTP_UNAUTHORIZED = 401
+private const val BOOKING_HTTP_FORBIDDEN = 403
+private const val BOOKING_HTTP_NOT_FOUND = 404
+private const val BOOKING_HTTP_CONFLICT = 409
+private const val BOOKING_VALIDATION_ERROR_CODE = "VALIDATION_ERROR"
+private const val BOOKING_INVALID_RESPONSE_CODE = "INVALID_RESPONSE"
+
+internal sealed interface BookingRawCallResult<out T> {
+    data class Http<T>(val response: Response<T>) : BookingRawCallResult<T>
+
+    data object NetworkFailure : BookingRawCallResult<Nothing>
+
+    data object InvalidPayload : BookingRawCallResult<Nothing>
+}
+
+internal suspend fun <T> executeBookingRequest(call: suspend () -> Response<T>): BookingRawCallResult<T> = try {
+    BookingRawCallResult.Http(call())
+} catch (e: CancellationException) {
+    throw e
+} catch (_: IOException) {
+    BookingRawCallResult.NetworkFailure
+} catch (_: SerializationException) {
+    BookingRawCallResult.InvalidPayload
+} catch (_: IllegalArgumentException) {
+    BookingRawCallResult.InvalidPayload
+}
+
+internal suspend fun readValidBookingTokenOrClear(tokenStore: TokenStore): String? {
+    val rawToken = tokenStore.readToken() ?: return null
+    val trimmed = rawToken.trim()
+    if (trimmed.isEmpty() || !isSafeBookingHeaderToken(trimmed)) {
+        tokenStore.clearToken()
+        return null
+    }
+    return trimmed
+}
+
+internal fun bookingBearerHeader(token: String): String = "Bearer $token"
+
+private fun isSafeBookingHeaderToken(token: String): Boolean = token.none { it == '\r' || it == '\n' || it == '\u0000' }
+
+internal fun mapBookingHttpError(
+    response: Response<*>,
+    json: Json,
+    allowNotFound: Boolean,
+    defaultConflictMessage: String
+): BookingResult<Nothing> {
+    val statusCode = response.code()
+    val rawBody = readRawBookingErrorBody(response)
+    val decoded = decodeBookingErrorEnvelope(rawBody = rawBody, json = json)
+    val fallbackError = if (decoded == null) {
+        decodeFallbackBookingErrorEnvelope(rawBody = rawBody, json = json)
+    } else {
+        null
+    }
+    val rawCode = decoded?.error?.code ?: fallbackError?.error?.code
+    val rawMessage = decoded?.error?.message ?: fallbackError?.error?.message
+    val code = rawCode?.trim()?.takeIf { it.isNotEmpty() } ?: "HTTP_$statusCode"
+    val message = rawMessage?.trim().orEmpty()
+    val details = decoded?.error?.details
+
+    return when (statusCode) {
+        BOOKING_HTTP_UNAUTHORIZED -> BookingResult.Unauthorized
+        BOOKING_HTTP_FORBIDDEN -> BookingResult.Forbidden(message = message, code = code)
+        BOOKING_HTTP_NOT_FOUND -> {
+            if (allowNotFound) {
+                BookingResult.NotFound(message = message)
+            } else {
+                BookingResult.ApiError(
+                    code = code,
+                    message = message,
+                    fieldErrors = extractBookingFieldErrors(details = details, fallbackMessage = message)
+                )
+            }
+        }
+        BOOKING_HTTP_CONFLICT -> BookingResult.Conflict(
+            message = message.ifBlank { defaultConflictMessage },
+            unavailableDates = extractBookingUnavailableDates(details = details),
+            code = code
+        )
+        else -> BookingResult.ApiError(
+            code = code,
+            message = message,
+            fieldErrors = extractBookingFieldErrors(details = details, fallbackMessage = message)
+        )
+    }
+}
+
+private fun decodeBookingErrorEnvelope(rawBody: String?, json: Json): BookingErrorEnvelopeDto? {
+    if (rawBody.isNullOrBlank()) {
+        return null
+    }
+    return try {
+        json.decodeFromString<BookingErrorEnvelopeDto>(rawBody)
+    } catch (_: SerializationException) {
+        null
+    } catch (_: IllegalArgumentException) {
+        null
+    }
+}
+
+// Preserve top-level code and message even if a future server error changes details shape.
+private fun decodeFallbackBookingErrorEnvelope(rawBody: String?, json: Json): ErrorResponseDto? {
+    if (rawBody.isNullOrBlank()) {
+        return null
+    }
+    return try {
+        json.decodeFromString<ErrorResponseDto>(rawBody)
+    } catch (_: SerializationException) {
+        null
+    } catch (_: IllegalArgumentException) {
+        null
+    }
+}
+
+private fun extractBookingFieldErrors(details: BookingErrorDetailsDto?, fallbackMessage: String): Map<String, String> {
+    if (details == null) {
+        return emptyMap()
+    }
+
+    val errors = linkedMapOf<String, String>()
+    details.issues?.forEach { issue ->
+        val path = issue.path?.trim()
+        val issueMessage = issue.message?.trim()
+        if (!path.isNullOrEmpty() && !issueMessage.isNullOrEmpty() && !errors.containsKey(path)) {
+            errors[path] = issueMessage
+        }
+    }
+
+    val field = details.field?.trim()
+    if (!field.isNullOrEmpty() && fallbackMessage.isNotEmpty() && !errors.containsKey(field)) {
+        errors[field] = fallbackMessage
+    }
+
+    return errors
+}
+
+private fun extractBookingUnavailableDates(details: BookingErrorDetailsDto?): List<String> {
+    val rawDates = details?.unavailableDates ?: return emptyList()
+    val unique = linkedSetOf<String>()
+    for (rawDate in rawDates) {
+        val trimmed = rawDate.trim()
+        if (trimmed.isNotEmpty()) {
+            unique.add(trimmed)
+        }
+    }
+    return unique.toList()
+}
+
+private fun readRawBookingErrorBody(response: Response<*>): String? = try {
+    response.errorBody()?.use { it.string() }
+} catch (_: IOException) {
+    null
+}
+
+internal fun BookingListingSummaryDto.toBookingListingDomainOrNull(): BookingListingSummary? {
+    val parsedPropertyType = PropertyType.fromWireValue(propertyType) ?: return null
+    if (id.isBlank() || title.isBlank() || city.isBlank() || neighborhood.isBlank()) {
+        return null
+    }
+    return BookingListingSummary(
+        id = id,
+        title = title,
+        propertyType = parsedPropertyType,
+        city = city,
+        neighborhood = neighborhood,
+        coverPhotoUrl = coverPhotoUrl?.trim()?.takeIf { it.isNotEmpty() }
+    )
+}
+
+internal fun PublicListingHostDto.toBookingUserDomainOrNull(): PublicListingHost? {
+    if (id.isBlank() || fullName.isBlank()) {
+        return null
+    }
+    return PublicListingHost(
+        id = id,
+        fullName = fullName,
+        avatarUrl = avatarUrl?.trim()?.takeIf { it.isNotEmpty() }
+    )
+}
+
+internal fun hasValidCoreBookingFields(
+    id: String,
+    listingId: String,
+    guestId: String,
+    checkIn: String,
+    checkOut: String,
+    nights: Int,
+    guestsCount: Int,
+    nightlyPriceSnapshotCents: Long,
+    cleaningFeeSnapshotCents: Long,
+    totalPriceCents: Long,
+    expiresAt: String,
+    createdAt: String
+): Boolean {
+    if (
+        id.isBlank() ||
+        listingId.isBlank() ||
+        guestId.isBlank() ||
+        expiresAt.isBlank() ||
+        createdAt.isBlank() ||
+        !isValidIsoCalendarDate(checkIn) ||
+        !isValidIsoCalendarDate(checkOut)
+    ) {
+        return false
+    }
+
+    val expectedNights = calculateStayNights(checkIn = checkIn, checkOut = checkOut) ?: return false
+    if (nights != expectedNights || nights > MAX_STAY_NIGHTS) {
+        return false
+    }
+    if (guestsCount !in MIN_SEARCH_GUESTS..MAX_SEARCH_GUESTS) {
+        return false
+    }
+
+    val expectedQuote = calculateStayQuoteCents(
+        nightlyPriceCents = nightlyPriceSnapshotCents,
+        cleaningFeeCents = cleaningFeeSnapshotCents,
+        nights = nights
+    ) ?: return false
+
+    return expectedQuote.second == totalPriceCents
+}
+
+// Reject path traversal or delimiter characters before interpolating into URL path segments.
+internal fun sanitizeBookingPathId(rawId: String): String? {
+    val trimmed = rawId.trim()
+    if (
+        trimmed.isEmpty() ||
+        trimmed == "." ||
+        trimmed == ".." ||
+        trimmed.any { ch ->
+            ch == '/' || ch == '\\' || ch == '?' || ch == '#' || ch == '\r' || ch == '\n' || ch == '\u0000'
+        }
+    ) {
+        return null
+    }
+    return trimmed
+}
+
+internal fun invalidBookingIdError(): BookingResult.ApiError = BookingResult.ApiError(
+    code = BOOKING_VALIDATION_ERROR_CODE,
+    message = "Booking ID is invalid."
+)
+
+internal fun invalidBookingResponseError(): BookingResult.ApiError = BookingResult.ApiError(
+    code = BOOKING_INVALID_RESPONSE_CODE,
+    message = ""
+)

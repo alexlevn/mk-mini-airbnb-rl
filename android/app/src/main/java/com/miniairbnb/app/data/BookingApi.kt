@@ -8,6 +8,7 @@ import retrofit2.http.GET
 import retrofit2.http.Header
 import retrofit2.http.POST
 import retrofit2.http.Path
+import retrofit2.http.Query
 
 interface BookingApi {
     @POST("api/v1/bookings")
@@ -24,6 +25,33 @@ interface BookingApi {
         @Header("Authorization") authorization: String,
         @Path("bookingId") bookingId: String
     ): Response<BookingRequestResponseDto>
+}
+
+interface HostBookingApi {
+    @GET("api/v1/host/bookings")
+    suspend fun listHostBookings(
+        @Header("Authorization") authorization: String,
+        @Query("status") status: String? = null
+    ): Response<HostBookingsResponseDto>
+
+    @GET("api/v1/host/bookings/{bookingId}")
+    suspend fun getHostBookingDetail(
+        @Header("Authorization") authorization: String,
+        @Path("bookingId") bookingId: String
+    ): Response<HostBookingResponseDto>
+
+    @POST("api/v1/host/bookings/{bookingId}/confirm")
+    suspend fun confirmHostBooking(
+        @Header("Authorization") authorization: String,
+        @Path("bookingId") bookingId: String
+    ): Response<ConfirmHostBookingResponseDto>
+
+    @POST("api/v1/host/bookings/{bookingId}/decline")
+    suspend fun declineHostBooking(
+        @Header("Authorization") authorization: String,
+        @Path("bookingId") bookingId: String,
+        @Body body: DeclineHostBookingRequestDto
+    ): Response<HostBookingResponseDto>
 }
 
 // Omit default on guestNote so kotlinx.serialization sends explicit null when no note is attached.
@@ -94,7 +122,7 @@ data class GuestBookingSummaryDto(
     val host: PublicListingHostDto
 )
 
-// Guest booking detail omits full_address and check_in_instructions while pending.
+// Guest booking detail unlocks full_address and check_in_instructions only when confirmed or completed.
 @Serializable
 data class GuestBookingDetailDto(
     @SerialName("id")
@@ -144,7 +172,90 @@ data class GuestBookingDetailDto(
     @SerialName("cancelled_at")
     val cancelledAt: String? = null,
     @SerialName("updated_at")
-    val updatedAt: String
+    val updatedAt: String,
+    @SerialName("full_address")
+    val fullAddress: String? = null,
+    @SerialName("check_in_instructions")
+    val checkInInstructions: String? = null
+)
+
+@Serializable
+data class HostBookingDetailDto(
+    @SerialName("id")
+    val id: String,
+    @SerialName("listing_id")
+    val listingId: String,
+    @SerialName("guest_id")
+    val guestId: String,
+    @SerialName("check_in")
+    val checkIn: String,
+    @SerialName("check_out")
+    val checkOut: String,
+    @SerialName("nights")
+    val nights: Int,
+    @SerialName("guests_count")
+    val guestsCount: Int,
+    @SerialName("nightly_price_snapshot_cents")
+    val nightlyPriceSnapshotCents: Long,
+    @SerialName("cleaning_fee_snapshot_cents")
+    val cleaningFeeSnapshotCents: Long,
+    @SerialName("total_price_cents")
+    val totalPriceCents: Long,
+    @SerialName("cancellation_policy_snapshot")
+    val cancellationPolicySnapshot: String,
+    @SerialName("status")
+    val status: String,
+    @SerialName("guest_note")
+    val guestNote: String? = null,
+    @SerialName("host_decline_reason")
+    val hostDeclineReason: String? = null,
+    @SerialName("cancel_reason")
+    val cancelReason: String? = null,
+    @SerialName("cancel_penalty_type")
+    val cancelPenaltyType: String? = null,
+    @SerialName("cancel_penalty_cents")
+    val cancelPenaltyCents: Long? = null,
+    @SerialName("expires_at")
+    val expiresAt: String,
+    @SerialName("confirmed_at")
+    val confirmedAt: String? = null,
+    @SerialName("cancelled_at")
+    val cancelledAt: String? = null,
+    @SerialName("created_at")
+    val createdAt: String,
+    @SerialName("updated_at")
+    val updatedAt: String,
+    @SerialName("listing")
+    val listing: BookingListingSummaryDto,
+    @SerialName("guest")
+    val guest: PublicListingHostDto
+)
+
+@Serializable
+data class HostBookingsResponseDto(
+    @SerialName("bookings")
+    val bookings: List<HostBookingDetailDto>
+)
+
+@Serializable
+data class HostBookingResponseDto(
+    @SerialName("booking")
+    val booking: HostBookingDetailDto
+)
+
+@Serializable
+data class ConfirmHostBookingResponseDto(
+    @SerialName("booking")
+    val booking: HostBookingDetailDto,
+    @SerialName("auto_declined_count")
+    val autoDeclinedCount: Int
+)
+
+// Omit default on hostDeclineReason so kotlinx.serialization sends explicit null when no reason is provided.
+@Serializable
+data class DeclineHostBookingRequestDto(
+    @SerialName("host_decline_reason")
+    val hostDeclineReason: String?
 )
 
 @Serializable

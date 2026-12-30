@@ -30,7 +30,7 @@ data class PublicListingHost(
     val avatarUrl: String? = null
 )
 
-// Public detail projection intentionally omits full_address and check_in_instructions.
+// Public detail projection unlocks fullAddress and checkInInstructions only for the host or confirmed guests.
 data class PublicListingDetail(
     val id: String,
     val hostId: String,
@@ -55,8 +55,12 @@ data class PublicListingDetail(
     val photos: List<ListingPhoto>,
     val createdAt: String,
     val updatedAt: String,
-    val host: PublicListingHost
+    val host: PublicListingHost,
+    val fullAddress: String? = null,
+    val checkInInstructions: String? = null
 ) {
+    val hasUnlockedAddress: Boolean
+        get() = !fullAddress.isNullOrBlank()
     val sortedPhotos: List<ListingPhoto>
         get() = photos.sortedWith(
             compareBy<ListingPhoto> { it.sortOrder }

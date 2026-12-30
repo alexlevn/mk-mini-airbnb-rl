@@ -54,7 +54,8 @@ interface ExploreRepository {
 class RemoteExploreRepository(
     private val api: ExploreApi,
     private val json: Json,
-    private val apiBaseUrl: String
+    private val apiBaseUrl: String,
+    private val tokenStore: TokenStore? = null
 ) : ExploreRepository {
     override suspend fun searchListings(query: ListingSearchQuery): ExploreResult<List<PublicListingSummary>> {
         val trimmedQuery = query.query?.trim()?.takeIf { it.isNotEmpty() }
@@ -92,12 +93,14 @@ class RemoteExploreRepository(
     ): ExploreResult<PublicListingDetailPayload> {
         val trimmedId = sanitizePathId(listingId) ?: return invalidListingIdError()
         val trimmedMonth = month?.trim()?.takeIf { it.isNotEmpty() }
+        val authorization = readOptionalBearerHeader()
 
         return when (
             val call = executeRequest {
                 api.getPublicListingDetail(
                     listingId = trimmedId,
-                    month = trimmedMonth
+                    month = trimmedMonth,
+                    authorization = authorization
                 )
             }
         ) {
@@ -355,6 +358,16 @@ class RemoteExploreRepository(
             return null
         }
 
+        if (fullAddress != null && fullAddress.isBlank()) {
+            return null
+        }
+        val normalizedFullAddress = fullAddress?.trim()?.takeIf { it.isNotEmpty() }
+        val normalizedCheckInInstructions = checkInInstructions?.trim()?.takeIf { it.isNotEmpty() }
+        // Check-in instructions are never unlocked without the full address.
+        if (normalizedFullAddress == null && normalizedCheckInInstructions != null) {
+            return null
+        }
+
         return PublicListingDetail(
             id = id,
             hostId = hostId,
@@ -379,7 +392,9 @@ class RemoteExploreRepository(
             photos = parsedPhotos,
             createdAt = createdAt,
             updatedAt = updatedAt,
-            host = parsedHost
+            host = parsedHost,
+            fullAddress = normalizedFullAddress,
+            checkInInstructions = normalizedCheckInInstructions
         )
     }
 
@@ -493,6 +508,19 @@ class RemoteExploreRepository(
         minNights >= 1 &&
         reviewCount >= 0 &&
         (avgRating == null || (avgRating.isFinite() && avgRating in MIN_AVG_RATING..MAX_AVG_RATING))
+
+    private suspend fun readOptionalBearerHeader(): String? {
+        val store = tokenStore ?: return null
+        val rawToken = store.readToken() ?: return null
+        val trimmed = rawToken.trim()
+        if (trimmed.isEmpty() || !isSafeHeaderToken(trimmed)) {
+            store.clearToken()
+            return null
+        }
+        return "Bearer $trimmed"
+    }
+
+    private fun isSafeHeaderToken(token: String): Boolean = token.none { it == '\r' || it == '\n' || it == '\u0000' }
 
     // Reject path traversal or delimiter characters before interpolating into URL path segments.
     private fun sanitizePathId(rawId: String): String? {

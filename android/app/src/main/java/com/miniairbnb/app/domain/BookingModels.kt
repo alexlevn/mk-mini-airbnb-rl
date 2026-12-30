@@ -8,6 +8,7 @@ import java.time.format.DateTimeParseException
 import java.util.Locale
 
 const val MAX_GUEST_NOTE_LENGTH = 500
+const val MAX_DECLINE_REASON_LENGTH = 500
 const val DEFAULT_BOOKING_NETWORK_ERROR_MESSAGE = "Unable to connect. Check your connection and try again."
 
 private val UTC_TIMESTAMP_DISPLAY_FORMATTER: DateTimeFormatter =
@@ -68,7 +69,7 @@ data class GuestBookingSummary(
         get() = nights.toLong() * nightlyPriceSnapshotCents
 }
 
-// Guest booking detail omits full_address and check_in_instructions while pending.
+// Guest booking detail unlocks fullAddress and checkInInstructions only when confirmed or completed.
 data class GuestBookingDetail(
     val id: String,
     val listingId: String,
@@ -93,10 +94,15 @@ data class GuestBookingDetail(
     val cancelPenaltyCents: Long?,
     val confirmedAt: String?,
     val cancelledAt: String?,
-    val updatedAt: String
+    val updatedAt: String,
+    val fullAddress: String? = null,
+    val checkInInstructions: String? = null
 ) {
     val subtotalCents: Long
         get() = nights.toLong() * nightlyPriceSnapshotCents
+
+    val hasUnlockedAddress: Boolean
+        get() = (status == BookingStatus.CONFIRMED || status == BookingStatus.COMPLETED) && !fullAddress.isNullOrBlank()
 
     fun toSummary(): GuestBookingSummary = GuestBookingSummary(
         id = id,
@@ -126,6 +132,45 @@ data class CreateBookingRequest(
     val guestNote: String? = null
 )
 
+data class HostBookingDetail(
+    val id: String,
+    val listingId: String,
+    val guestId: String,
+    val checkIn: String,
+    val checkOut: String,
+    val nights: Int,
+    val guestsCount: Int,
+    val nightlyPriceSnapshotCents: Long,
+    val cleaningFeeSnapshotCents: Long,
+    val totalPriceCents: Long,
+    val cancellationPolicySnapshot: CancellationPolicy,
+    val status: BookingStatus,
+    val guestNote: String?,
+    val hostDeclineReason: String?,
+    val cancelReason: String?,
+    val cancelPenaltyType: CancelPenaltyType?,
+    val cancelPenaltyCents: Long?,
+    val expiresAt: String,
+    val confirmedAt: String?,
+    val cancelledAt: String?,
+    val createdAt: String,
+    val updatedAt: String,
+    val listing: BookingListingSummary,
+    val guest: PublicListingHost
+) {
+    val subtotalCents: Long
+        get() = nights.toLong() * nightlyPriceSnapshotCents
+}
+
+data class ConfirmHostBookingOutcome(
+    val booking: HostBookingDetail,
+    val autoDeclinedCount: Int
+)
+
+data class DeclineHostBookingRequest(
+    val hostDeclineReason: String? = null
+)
+
 sealed interface BookingResult<out T> {
     data class Success<out T>(val data: T) : BookingResult<T>
 
@@ -142,7 +187,8 @@ sealed interface BookingResult<out T> {
 
     data class Conflict(
         val message: String,
-        val unavailableDates: List<String> = emptyList()
+        val unavailableDates: List<String> = emptyList(),
+        val code: String = "BOOKING_DATES_UNAVAILABLE"
     ) : BookingResult<Nothing>
 
     data class ApiError(
@@ -170,6 +216,62 @@ fun validateGuestNote(rawNote: String?): String? {
     } else {
         null
     }
+}
+
+fun normalizeDeclineReason(rawReason: String?): String? = rawReason?.trim()?.takeIf { it.isNotEmpty() }
+
+fun validateDeclineReason(rawReason: String?): String? {
+    if (rawReason == null) {
+        return null
+    }
+    if (rawReason.contains('\u0000')) {
+        return "Decline reason contains invalid characters."
+    }
+    return if (rawReason.trim().length > MAX_DECLINE_REASON_LENGTH) {
+        "Decline reason must be $MAX_DECLINE_REASON_LENGTH characters or fewer."
+    } else {
+        null
+    }
+}
+
+// Identify pending bookings on the same listing whose half-open [checkIn, checkOut) ranges overlap.
+fun findOverlappingPendingBookingIds(bookings: List<HostBookingDetail>): Set<String> {
+    val pendingByListing = bookings
+        .filter { it.status == BookingStatus.PENDING }
+        .groupBy { it.listingId }
+
+    val overlappingIds = linkedSetOf<String>()
+    for (group in pendingByListing.values) {
+        if (group.size < 2) {
+            continue
+        }
+        for (firstIndex in group.indices) {
+            val first = group[firstIndex]
+            if (
+                !isValidIsoCalendarDate(first.checkIn) ||
+                !isValidIsoCalendarDate(first.checkOut) ||
+                first.checkIn >= first.checkOut
+            ) {
+                continue
+            }
+            for (secondIndex in (firstIndex + 1) until group.size) {
+                val second = group[secondIndex]
+                if (
+                    first.id == second.id ||
+                    !isValidIsoCalendarDate(second.checkIn) ||
+                    !isValidIsoCalendarDate(second.checkOut) ||
+                    second.checkIn >= second.checkOut
+                ) {
+                    continue
+                }
+                if (first.checkIn < second.checkOut && second.checkIn < first.checkOut) {
+                    overlappingIds.add(first.id)
+                    overlappingIds.add(second.id)
+                }
+            }
+        }
+    }
+    return overlappingIds
 }
 
 fun formatUtcTimestamp(isoTimestamp: String): String? {

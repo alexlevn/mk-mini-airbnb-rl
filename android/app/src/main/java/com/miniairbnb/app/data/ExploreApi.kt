@@ -4,6 +4,7 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import retrofit2.Response
 import retrofit2.http.GET
+import retrofit2.http.Header
 import retrofit2.http.Path
 import retrofit2.http.Query
 
@@ -24,7 +25,8 @@ interface ExploreApi {
     @GET("api/v1/listings/{listingId}")
     suspend fun getPublicListingDetail(
         @Path("listingId") listingId: String,
-        @Query("month") month: String? = null
+        @Query("month") month: String? = null,
+        @Header("Authorization") authorization: String? = null
     ): Response<PublicListingDetailResponseDto>
 
     @GET("api/v1/listings/{listingId}/quote")
@@ -47,7 +49,7 @@ data class PublicListingHostDto(
     val avatarUrl: String? = null
 )
 
-// Public detail DTO omits full_address and check_in_instructions.
+// Public detail DTO unlocks full_address and check_in_instructions only for the host or confirmed guests.
 @Serializable
 data class PublicListingDetailDto(
     @SerialName("id")
@@ -97,7 +99,11 @@ data class PublicListingDetailDto(
     @SerialName("updated_at")
     val updatedAt: String,
     @SerialName("host")
-    val host: PublicListingHostDto
+    val host: PublicListingHostDto,
+    @SerialName("full_address")
+    val fullAddress: String? = null,
+    @SerialName("check_in_instructions")
+    val checkInInstructions: String? = null
 )
 
 // Public calendar DTO omits host block reasons.

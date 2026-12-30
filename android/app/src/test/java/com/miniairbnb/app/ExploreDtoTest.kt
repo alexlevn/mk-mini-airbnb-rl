@@ -1,6 +1,7 @@
 package com.miniairbnb.app
 
 import com.miniairbnb.app.data.ExploreApi
+import com.miniairbnb.app.data.InMemoryTokenStore
 import com.miniairbnb.app.data.ListingPhotoDto
 import com.miniairbnb.app.data.ListingQuoteDto
 import com.miniairbnb.app.data.ListingQuoteResponseDto
@@ -214,9 +215,8 @@ class ExploreDtoTest {
         val encodedCalObj = json.parseToJsonElement(json.encodeToString(decodedDetail.calendar)).jsonObject
         assertFalse(encodedCalObj.containsKey("reason"))
 
-        val detailFieldNames = PublicListingDetail::class.java.declaredFields.map { it.name }.toSet()
-        assertFalse("fullAddress" in detailFieldNames)
-        assertFalse("checkInInstructions" in detailFieldNames)
+        assertNull(decodedDetail.listing.fullAddress)
+        assertNull(decodedDetail.listing.checkInInstructions)
         val hostFieldNames = PublicListingHost::class.java.declaredFields.map { it.name }.toSet()
         assertFalse("email" in hostFieldNames)
         assertFalse("phone" in hostFieldNames)
@@ -598,6 +598,101 @@ class ExploreDtoTest {
         )
     }
 
+    @Test
+    fun `fetchListingDetail attaches optional Bearer token and decodes unlocked address`() = runTest {
+        val unlockedDetailJson = """
+            {
+              "listing": {
+                "id": "$sampleListingId",
+                "host_id": "$sampleHostId",
+                "title": "Sunny Marina Loft",
+                "description": "Bright loft overlooking the bay.",
+                "property_type": "apartment",
+                "city": "San Francisco",
+                "neighborhood": "Marina",
+                "house_rules": "No smoking indoors.",
+                "max_guests": 4,
+                "bedrooms": 2,
+                "beds": 2,
+                "bathrooms": 1.5,
+                "amenities": ["wifi", "kitchen", "self_checkin"],
+                "nightly_price_cents": 12000,
+                "cleaning_fee_cents": 4500,
+                "min_nights": 2,
+                "cancellation_policy": "moderate",
+                "status": "published",
+                "avg_rating": 4.9,
+                "review_count": 14,
+                "photos": [],
+                "created_at": "2027-06-01T09:00:00.000Z",
+                "updated_at": "2027-06-01T10:10:00.000Z",
+                "host": {
+                  "id": "$sampleHostId",
+                  "full_name": "Jordan Rivera",
+                  "avatar_url": "/uploads/avatars/jordan.jpg"
+                },
+                "full_address": "  2450 Chestnut St, Apt 4B, San Francisco, CA  ",
+                "check_in_instructions": "  Keypad code 4821 on the front gate.  "
+              },
+              "calendar": {
+                "month": "2027-06",
+                "unavailable_dates": ["2027-06-10"]
+              }
+            }
+        """.trimIndent()
+        val decodedUnlocked = json.decodeFromString<PublicListingDetailResponseDto>(unlockedDetailJson)
+
+        val tokenStore = InMemoryTokenStore()
+        tokenStore.writeToken("  host-or-guest-token  ")
+        val fakeApi = FakeExploreApi(
+            searchResponse = Response.success(PublicListingsResponseDto(listOf(sampleSummaryDto))),
+            detailResponse = Response.success(decodedUnlocked),
+            quoteResponse = Response.success(ListingQuoteResponseDto(sampleQuoteDto))
+        )
+        val repository = RemoteExploreRepository(
+            api = fakeApi,
+            json = json,
+            apiBaseUrl = apiBaseUrl,
+            tokenStore = tokenStore
+        )
+
+        val unlockedResult = repository.fetchListingDetail(sampleListingId, month = "2027-06")
+        assertEquals("Bearer host-or-guest-token", fakeApi.lastDetailAuth)
+        assertTrue(unlockedResult is ExploreResult.Success)
+        val listing = (unlockedResult as ExploreResult.Success).data.listing
+        assertEquals("2450 Chestnut St, Apt 4B, San Francisco, CA", listing.fullAddress)
+        assertEquals("Keypad code 4821 on the front gate.", listing.checkInInstructions)
+        assertTrue(listing.hasUnlockedAddress)
+
+        // When unauthenticated, omit Authorization header and keep private fields absent.
+        tokenStore.clearToken()
+        fakeApi.detailResponse = Response.success(sampleDetailResponseDto)
+        val lockedResult = repository.fetchListingDetail(sampleListingId)
+        assertNull(fakeApi.lastDetailAuth)
+        val lockedListing = (lockedResult as ExploreResult.Success).data.listing
+        assertNull(lockedListing.fullAddress)
+        assertNull(lockedListing.checkInInstructions)
+        assertFalse(lockedListing.hasUnlockedAddress)
+
+        // Unsafe token containing CRLF is cleared and omitted instead of failing header encoding.
+        tokenStore.writeToken("bad\ntoken")
+        repository.fetchListingDetail(sampleListingId)
+        assertNull(fakeApi.lastDetailAuth)
+        assertNull(tokenStore.readToken())
+
+        // Reject inconsistent payload where check-in instructions are sent without full_address.
+        fakeApi.detailResponse = Response.success(
+            sampleDetailResponseDto.copy(
+                listing = sampleDetailResponseDto.listing.copy(
+                    fullAddress = null,
+                    checkInInstructions = "Code 1234"
+                )
+            )
+        )
+        val leakedInstructions = repository.fetchListingDetail(sampleListingId)
+        assertEquals("INVALID_RESPONSE", (leakedInstructions as ExploreResult.ApiError).code)
+    }
+
     private class FakeExploreApi(
         var searchResponse: Response<PublicListingsResponseDto>,
         var detailResponse: Response<PublicListingDetailResponseDto>,
@@ -613,6 +708,7 @@ class ExploreDtoTest {
         var lastAmenities: String? = null
         var lastSort: String? = null
         var lastDetailMonth: String? = null
+        var lastDetailAuth: String? = null
         var throwOnSearch: Throwable? = null
 
         override suspend fun searchPublicListings(
@@ -641,9 +737,11 @@ class ExploreDtoTest {
 
         override suspend fun getPublicListingDetail(
             listingId: String,
-            month: String?
+            month: String?,
+            authorization: String?
         ): Response<PublicListingDetailResponseDto> {
             lastDetailMonth = month
+            lastDetailAuth = authorization
             return detailResponse
         }
 

@@ -16,7 +16,6 @@ import com.miniairbnb.app.domain.BookingStatus
 import com.miniairbnb.app.domain.CancelPenaltyType
 import com.miniairbnb.app.domain.CancellationPolicy
 import com.miniairbnb.app.domain.CreateBookingRequest
-import com.miniairbnb.app.domain.GuestBookingDetail
 import com.miniairbnb.app.domain.GuestBookingSummary
 import com.miniairbnb.app.domain.MAX_GUEST_NOTE_LENGTH
 import com.miniairbnb.app.domain.PropertyType
@@ -215,9 +214,8 @@ class BookingDtoTest {
         val summaryFields = GuestBookingSummary::class.java.declaredFields.map { it.name }.toSet()
         assertFalse("fullAddress" in summaryFields)
         assertFalse("checkInInstructions" in summaryFields)
-        val detailFields = GuestBookingDetail::class.java.declaredFields.map { it.name }.toSet()
-        assertFalse("fullAddress" in detailFields)
-        assertFalse("checkInInstructions" in detailFields)
+        assertNull(decodedDetail.booking.fullAddress)
+        assertNull(decodedDetail.booking.checkInInstructions)
         val hostFields = PublicListingHost::class.java.declaredFields.map { it.name }.toSet()
         assertFalse("email" in hostFields)
         assertFalse("phone" in hostFields)
