@@ -475,3 +475,83 @@ export interface ConfirmHostBookingResponse {
 export interface DeclineHostBookingInput {
   host_decline_reason?: string | null;
 }
+
+export type ConversationRole = "guest" | "host";
+
+export interface ConversationParticipant {
+  id: string;
+  full_name: string;
+  avatar_url: string | null;
+}
+
+export interface ConversationBookingSummary {
+  id: string;
+  check_in: string;
+  check_out: string;
+  status: BookingStatus;
+}
+
+export interface ConversationLastMessage {
+  id: string;
+  sender_id: string;
+  body: string;
+  created_at: string;
+}
+
+export interface ConversationSummary {
+  id: string;
+  listing_id: string;
+  booking_id: string | null;
+  guest_id: string;
+  host_id: string;
+  viewer_role: ConversationRole;
+  listing: BookingListingSummary;
+  booking: ConversationBookingSummary | null;
+  counterpart: ConversationParticipant;
+  last_message: ConversationLastMessage | null;
+  unread_count: number;
+  last_message_at: string | null;
+  created_at: string;
+}
+
+export interface ConversationMessage {
+  id: string;
+  conversation_id: string;
+  sender_id: string;
+  body: string;
+  read_at: string | null;
+  created_at: string;
+}
+
+export interface CreateOrOpenConversationInput {
+  listing_id?: string | null;
+  booking_id?: string | null;
+}
+
+export interface SendConversationMessageInput {
+  body: string;
+}
+
+export interface ConversationResponse {
+  conversation: ConversationSummary;
+}
+
+export interface ConversationsListResponse {
+  conversations: ConversationSummary[];
+}
+
+export interface ConversationDetailResponse {
+  conversation: ConversationSummary;
+  messages: ConversationMessage[];
+}
+
+export interface SendConversationMessageResponse {
+  message: ConversationMessage;
+  conversation: ConversationSummary;
+}
+
+export interface MarkConversationReadResponse {
+  conversation_id: string;
+  marked_count: number;
+  read_at: string;
+}
