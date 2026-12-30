@@ -77,6 +77,7 @@ class TripDetailViewModel(
     fun retry() {
         val current = _uiState.value
         if (
+            !current.canRetry ||
             current.isLoading ||
             current.isRefreshing ||
             current.isNotFound ||

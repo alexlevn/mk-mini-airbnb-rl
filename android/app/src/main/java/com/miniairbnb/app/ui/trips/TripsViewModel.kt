@@ -59,16 +59,23 @@ class TripsViewModel(
 
     fun retry() {
         val current = _uiState.value
-        if (current.isLoading || current.isRefreshing) {
+        if (!current.canRetry || current.isLoading || current.isRefreshing) {
             return
         }
         fetchTrips(isRefresh = current.hasLoaded)
     }
 
     fun prependOrUpdate(detail: GuestBookingDetail) {
+        // Cancel any in-flight list fetch started earlier so a stale response cannot erase this booking.
+        loadJob?.cancel()
+        latestRequestId += 1
         val summary = detail.toSummary()
         _uiState.update { state ->
-            state.copy(trips = mergeTripSummary(state.trips, summary))
+            state.copy(
+                trips = mergeTripSummary(state.trips, summary),
+                isLoading = false,
+                isRefreshing = false
+            )
         }
     }
 

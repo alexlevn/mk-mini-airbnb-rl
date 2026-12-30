@@ -375,6 +375,51 @@ class BookingViewModelsTest {
     }
 
     @Test
+    fun `trips prepend cancels stale in-flight fetch and unauthorized disables retry`() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val staleDeferred = CompletableDeferred<BookingResult<List<GuestBookingSummary>>>()
+        val staleTrip = sampleSummary(id = secondBookingId, title = "Old Trip")
+        val newlyCreated = sampleDetail(id = bookingId, title = "Just Booked Loft")
+        var callIndex = 0
+        val repository = FakeBookingRepository(
+            onFetchGuestTrips = {
+                when (callIndex++) {
+                    0 -> staleDeferred.await()
+                    else -> BookingResult.Unauthorized
+                }
+            }
+        )
+        val viewModel = TripsViewModel(repository = repository, dispatcher = dispatcher)
+
+        viewModel.loadInitialIfNeeded()
+        runCurrent()
+        assertTrue(viewModel.uiState.value.isLoading)
+
+        // Prepending a just-created booking cancels the stale in-flight fetch without locking hasLoaded.
+        viewModel.prependOrUpdate(newlyCreated)
+        assertFalse(viewModel.uiState.value.isLoading)
+        assertFalse(viewModel.uiState.value.hasLoaded)
+        assertEquals(listOf(newlyCreated.toSummary()), viewModel.uiState.value.trips)
+
+        staleDeferred.complete(BookingResult.Success(listOf(staleTrip)))
+        advanceUntilIdle()
+        assertEquals(listOf(newlyCreated.toSummary()), viewModel.uiState.value.trips)
+
+        // Subsequent unauthorized fetch sets bannerError and disables retry.
+        viewModel.loadInitialIfNeeded()
+        advanceUntilIdle()
+        assertEquals(TripsViewModel.UNAUTHORIZED_MESSAGE, viewModel.uiState.value.bannerError)
+        assertFalse(viewModel.uiState.value.canRetry)
+
+        val callsBeforeRetry = repository.tripsCallCount
+        viewModel.retry()
+        advanceUntilIdle()
+        assertEquals(callsBeforeRetry, repository.tripsCallCount)
+        assertNotNull(TripsViewModel.factory(repository))
+        assertNotNull(BookingRequestViewModel.factory(repository))
+    }
+
+    @Test
     fun `trip detail uses matching initial booking, ignores mismatched initial booking, and supports refresh`() =
         runTest {
             val dispatcher = StandardTestDispatcher(testScheduler)
