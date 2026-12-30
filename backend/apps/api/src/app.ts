@@ -3,6 +3,7 @@ import { cors } from "hono/cors";
 import {
   DEFAULT_CONFIG,
   createMailerTransport,
+  sendBookingRequestEmail as sendBookingRequestEmailViaTransport,
   sendPasswordResetEmail,
   type MailerConfig,
 } from "@mini-airbnb/core";
@@ -10,6 +11,7 @@ import type { ConfirmedDatesProvider, DbInstance } from "@mini-airbnb/db";
 import { optionalUser, type AppEnv } from "./middleware/auth-guard.js";
 import { handleAppError, handleNotFound } from "./middleware/error-handler.js";
 import { authRoutes, type SendResetEmailFn } from "./routes/auth.js";
+import { bookingRoutes, type SendBookingRequestEmailFn } from "./routes/bookings.js";
 import { hostCalendarRoutes } from "./routes/calendar.js";
 import { healthRoutes } from "./routes/health.js";
 import { hostListingRoutes, publicListingRoutes } from "./routes/listings.js";
@@ -25,6 +27,7 @@ export interface AppDeps {
   readonly uploadsDir?: string;
   readonly cookieSecure?: boolean;
   readonly sendResetEmail?: SendResetEmailFn;
+  readonly sendBookingRequestEmail?: SendBookingRequestEmailFn;
   readonly confirmedDatesProvider?: ConfirmedDatesProvider;
   readonly now?: () => Date;
 }
@@ -35,7 +38,8 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   const webBaseUrl = deps.webBaseUrl ?? DEFAULT_CONFIG.webBaseUrl;
   const uploadsDir = deps.uploadsDir ?? DEFAULT_CONFIG.uploadsDir;
   const cookieSecure = deps.cookieSecure ?? false;
-  const mailerTransport = deps.sendResetEmail ? null : createMailerTransport(deps.mailerConfig);
+  const needsDefaultMailer = !deps.sendResetEmail || !deps.sendBookingRequestEmail;
+  const mailerTransport = needsDefaultMailer ? createMailerTransport(deps.mailerConfig) : null;
   const sendResetEmail: SendResetEmailFn =
     deps.sendResetEmail ??
     ((params) => {
@@ -43,6 +47,14 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
         throw new Error("Mailer transport is not configured.");
       }
       return sendPasswordResetEmail(mailerTransport, params);
+    });
+  const sendBookingRequestEmail: SendBookingRequestEmailFn =
+    deps.sendBookingRequestEmail ??
+    ((params) => {
+      if (!mailerTransport) {
+        throw new Error("Mailer transport is not configured.");
+      }
+      return sendBookingRequestEmailViaTransport(mailerTransport, params);
     });
 
   app.use(
@@ -124,6 +136,17 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
     "/api/v1/listings",
     publicListingRoutes({
       db: deps.db,
+      confirmedDatesProvider: deps.confirmedDatesProvider,
+      now: deps.now,
+    }),
+  );
+
+  app.route(
+    "/api/v1/bookings",
+    bookingRoutes({
+      db: deps.db,
+      webBaseUrl,
+      sendBookingRequestEmail,
       confirmedDatesProvider: deps.confirmedDatesProvider,
       now: deps.now,
     }),
