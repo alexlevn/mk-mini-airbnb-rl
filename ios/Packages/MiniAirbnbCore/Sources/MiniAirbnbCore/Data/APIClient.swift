@@ -998,6 +998,208 @@ public final class APIClient: Sendable {
         )
     }
 
+    // MARK: - Conversations & Messaging
+
+    public func createOrOpenConversation(
+        bearerToken: String,
+        payload: CreateOrOpenConversationPayload
+    ) async throws -> ConversationResponse {
+        try await sendConversationRequest(
+            path: "/api/v1/conversations",
+            method: "POST",
+            body: payload,
+            bearerToken: bearerToken,
+            expectedStatusCodes: [200, 201]
+        )
+    }
+
+    public func fetchConversations(
+        bearerToken: String
+    ) async throws -> ConversationsListResponse {
+        try await sendConversationRequest(
+            path: "/api/v1/conversations",
+            method: "GET",
+            bearerToken: bearerToken,
+            expectedStatusCodes: [200]
+        )
+    }
+
+    public func fetchConversationDetail(
+        bearerToken: String,
+        id: String
+    ) async throws -> ConversationDetailResponse {
+        guard let safeConversationID = Self.sanitizePathIdentifier(id) else {
+            throw ConversationError.invalidResponse
+        }
+
+        return try await sendConversationRequest(
+            path: "/api/v1/conversations/\(safeConversationID)",
+            method: "GET",
+            bearerToken: bearerToken,
+            expectedStatusCodes: [200]
+        )
+    }
+
+    public func sendConversationMessage(
+        bearerToken: String,
+        conversationID: String,
+        payload: SendConversationMessagePayload
+    ) async throws -> SendConversationMessageResponse {
+        guard let safeConversationID = Self.sanitizePathIdentifier(conversationID) else {
+            throw ConversationError.invalidResponse
+        }
+
+        return try await sendConversationRequest(
+            path: "/api/v1/conversations/\(safeConversationID)/messages",
+            method: "POST",
+            body: payload,
+            bearerToken: bearerToken,
+            expectedStatusCodes: [201]
+        )
+    }
+
+    public func markConversationRead(
+        bearerToken: String,
+        conversationID: String
+    ) async throws -> MarkConversationReadResponse {
+        guard let safeConversationID = Self.sanitizePathIdentifier(conversationID) else {
+            throw ConversationError.invalidResponse
+        }
+
+        return try await sendConversationRequest(
+            path: "/api/v1/conversations/\(safeConversationID)/read",
+            method: "POST",
+            bearerToken: bearerToken,
+            expectedStatusCodes: [200]
+        )
+    }
+
+    private func sendConversationRequest<Body: Encodable, Response: Decodable>(
+        path: String,
+        method: String,
+        body: Body,
+        bearerToken: String,
+        expectedStatusCodes: Set<Int>
+    ) async throws -> Response {
+        let encodedBody: Data
+        do {
+            encodedBody = try JSONEncoder().encode(body)
+        } catch {
+            throw ConversationError.invalidResponse
+        }
+
+        return try await sendConversationRequest(
+            path: path,
+            method: method,
+            bodyData: encodedBody,
+            bearerToken: bearerToken,
+            expectedStatusCodes: expectedStatusCodes
+        )
+    }
+
+    private func sendConversationRequest<Response: Decodable>(
+        path: String,
+        method: String,
+        bodyData: Data? = nil,
+        bearerToken: String,
+        expectedStatusCodes: Set<Int>
+    ) async throws -> Response {
+        guard let endpointURL = makeEndpointURL(path: path) else {
+            throw ConversationError.invalidResponse
+        }
+
+        var request = URLRequest(url: endpointURL)
+        request.httpMethod = method
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        // Native clients authenticate strictly via Bearer tokens, never URLSession cookies.
+        request.httpShouldHandleCookies = false
+
+        if let bodyData {
+            request.httpBody = bodyData
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
+
+        let trimmedToken = bearerToken.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedToken.isEmpty else {
+            throw ConversationError.unauthorized
+        }
+        guard !trimmedToken.contains("\r"), !trimmedToken.contains("\n") else {
+            throw ConversationError.invalidResponse
+        }
+        request.setValue("Bearer \(trimmedToken)", forHTTPHeaderField: "Authorization")
+
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await dataLoader(request)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch let urlError as URLError where urlError.code == .cancelled {
+            throw CancellationError()
+        } catch {
+            throw ConversationError.network(ConversationError.defaultNetworkMessage)
+        }
+
+        guard let httpResponse = response as? HTTPURLResponse else {
+            throw ConversationError.invalidResponse
+        }
+
+        let decoder = JSONDecoder()
+
+        if expectedStatusCodes.contains(httpResponse.statusCode) {
+            guard let decoded = try? decoder.decode(Response.self, from: data) else {
+                throw ConversationError.invalidResponse
+            }
+            return decoded
+        }
+
+        let envelope = try? decoder.decode(AuthErrorEnvelope.self, from: data)
+        let validEnvelope = envelope.flatMap { decoded -> AuthErrorEnvelope? in
+            decoded.error.code.isEmpty || decoded.error.message.isEmpty ? nil : decoded
+        }
+
+        switch httpResponse.statusCode {
+        case 401:
+            throw ConversationError.unauthorized
+        case 403:
+            throw ConversationError.forbidden(
+                validEnvelope?.error.message
+                    ?? "You do not have permission to access this conversation."
+            )
+        case 404:
+            throw ConversationError.notFound(
+                validEnvelope?.error.message ?? "This conversation could not be found."
+            )
+        case 400:
+            guard let validEnvelope else {
+                throw ConversationError.invalidResponse
+            }
+            let fieldErrors = Self.extractFieldErrors(
+                details: validEnvelope.error.details,
+                fallbackMessage: validEnvelope.error.message
+            )
+            if validEnvelope.error.code == "VALIDATION_ERROR" || !fieldErrors.isEmpty {
+                throw ConversationError.validation(
+                    fieldErrors: fieldErrors,
+                    message: validEnvelope.error.message
+                )
+            }
+            throw ConversationError.api(
+                code: validEnvelope.error.code,
+                message: validEnvelope.error.message
+            )
+        default:
+            if let validEnvelope {
+                throw ConversationError.api(
+                    code: validEnvelope.error.code,
+                    message: validEnvelope.error.message
+                )
+            }
+            throw ConversationError.invalidResponse
+        }
+    }
+
     private func sendBookingRequest<Body: Encodable, Response: Decodable>(
         path: String,
         queryItems: [URLQueryItem] = [],
