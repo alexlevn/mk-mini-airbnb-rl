@@ -98,13 +98,11 @@ private actor PollingGate {
 
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
-                Task {
-                    await self.registerSleeper(
-                        id: id,
-                        duration: duration,
-                        continuation: continuation
-                    )
-                }
+                registerSleeper(
+                    id: id,
+                    duration: duration,
+                    continuation: continuation
+                )
             }
         } onCancel: {
             Task {
@@ -118,9 +116,7 @@ private actor PollingGate {
             return
         }
         await withCheckedContinuation { continuation in
-            Task {
-                await self.registerSleepWaiter(target: target, continuation: continuation)
-            }
+            registerSleepWaiter(target: target, continuation: continuation)
         }
     }
 
