@@ -22,10 +22,8 @@ struct HostBookingsRoute<Header: View>: View {
     var body: some View {
         HostBookingsScreen(
             state: screenState,
-            declineReasonInput: Binding(
-                get: { viewModel.declineReasonInput },
-                set: { viewModel.declineReasonInput = $0 }
-            ),
+            declineReasonInput: declineReasonBinding,
+            cancelReasonInput: cancelReasonBinding,
             onSelectFilter: { filter in
                 viewModel.selectedFilter = filter
             },
@@ -33,16 +31,37 @@ struct HostBookingsRoute<Header: View>: View {
                 enqueue(.confirm(bookingID: bookingID))
             },
             onBeginDecline: { bookingID in
+                guard pendingAction == nil else {
+                    return
+                }
                 viewModel.beginDecline(bookingID: bookingID)
             },
             onCancelDecline: {
+                guard pendingAction == nil else {
+                    return
+                }
                 viewModel.cancelDecline()
             },
             onSubmitDecline: {
                 enqueue(.submitDecline)
             },
+            onBeginCancel: { bookingID in
+                guard pendingAction == nil else {
+                    return
+                }
+                viewModel.beginCancel(bookingID: bookingID)
+            },
+            onCancelCancellation: {
+                guard pendingAction == nil else {
+                    return
+                }
+                viewModel.cancelCancellation()
+            },
+            onSubmitCancel: {
+                enqueue(.submitCancel)
+            },
             onRefresh: {
-                guard viewModel.processingBookingID == nil else {
+                guard pendingAction == nil, viewModel.processingBookingID == nil else {
                     return
                 }
                 await viewModel.refresh()
@@ -68,26 +87,76 @@ struct HostBookingsRoute<Header: View>: View {
         }
     }
 
+    private var declineReasonBinding: Binding<String> {
+        Binding(
+            get: { viewModel.declineReasonInput },
+            set: { newValue in
+                guard newValue != viewModel.declineReasonInput else {
+                    return
+                }
+                viewModel.declineReasonInput = newValue
+                // Clear stale validation or retry banner errors once the host edits the reason.
+                if viewModel.declineValidationError != nil || viewModel.bannerError != nil {
+                    viewModel.clearFeedback()
+                }
+            }
+        )
+    }
+
+    private var cancelReasonBinding: Binding<String> {
+        Binding(
+            get: { viewModel.cancelReasonInput },
+            set: { newValue in
+                guard newValue != viewModel.cancelReasonInput else {
+                    return
+                }
+                viewModel.cancelReasonInput = newValue
+                // Clear stale validation or retry banner errors once the host edits the reason.
+                if viewModel.cancelValidationError != nil || viewModel.bannerError != nil {
+                    viewModel.clearFeedback()
+                }
+            }
+        )
+    }
+
     private var screenState: HostBookingsScreenState {
         let overlappingIDs = viewModel.overlappingPendingIDs
         let filterOptions = HostBookingsFilter.allCases.map { filter in
             HostBookingsFilterOption(filter: filter, count: count(for: filter))
         }
-        let maxReasonLength = HostBookingsViewModel.maxDeclineReasonLength
-        let trimmedReason = viewModel.declineReasonInput.trimmingCharacters(
+
+        let maxDeclineLength = HostBookingsViewModel.maxDeclineReasonLength
+        let trimmedDeclineReason = viewModel.declineReasonInput.trimmingCharacters(
             in: .whitespacesAndNewlines
         )
-        let reasonCharacterCount = trimmedReason.count
-        let isReasonOverLimit = reasonCharacterCount > maxReasonLength
-        let hasUnsupportedCharacter = trimmedReason.contains("\0")
+        let declineCharacterCount = trimmedDeclineReason.count
+        let isDeclineOverLimit = declineCharacterCount > maxDeclineLength
+        let hasDeclineUnsupportedCharacter = trimmedDeclineReason.contains("\0")
         let declineValidationError: String?
-        if hasUnsupportedCharacter {
+        if hasDeclineUnsupportedCharacter {
             declineValidationError = "Decline reason contains unsupported characters."
-        } else if isReasonOverLimit {
+        } else if isDeclineOverLimit {
             declineValidationError =
-                "Decline reason must be \(maxReasonLength) characters or fewer."
+                "Decline reason must be \(maxDeclineLength) characters or fewer."
         } else {
             declineValidationError = viewModel.declineValidationError
+        }
+
+        let maxCancelLength = HostBookingsViewModel.maxCancelReasonLength
+        let trimmedCancelReason = viewModel.cancelReasonInput.trimmingCharacters(
+            in: .whitespacesAndNewlines
+        )
+        let cancelCharacterCount = trimmedCancelReason.count
+        let isCancelOverLimit = cancelCharacterCount > maxCancelLength
+        let hasCancelUnsupportedCharacter = trimmedCancelReason.contains("\0")
+        let cancelValidationError: String?
+        if hasCancelUnsupportedCharacter {
+            cancelValidationError = "Cancellation reason contains unsupported characters."
+        } else if isCancelOverLimit {
+            cancelValidationError =
+                "Cancellation reason must be \(maxCancelLength) characters or fewer."
+        } else {
+            cancelValidationError = viewModel.cancelValidationError
         }
 
         return HostBookingsScreenState(
@@ -101,13 +170,21 @@ struct HostBookingsRoute<Header: View>: View {
             hasLoaded: viewModel.hasLoaded,
             processingBookingID: viewModel.processingBookingID,
             decliningBookingID: viewModel.decliningBookingID,
-            declineReasonCharacterCount: reasonCharacterCount,
-            maxDeclineReasonLength: maxReasonLength,
-            isDeclineReasonOverLimit: isReasonOverLimit,
-            canSubmitDecline: !isReasonOverLimit
-                && !hasUnsupportedCharacter
+            declineReasonCharacterCount: declineCharacterCount,
+            maxDeclineReasonLength: maxDeclineLength,
+            isDeclineReasonOverLimit: isDeclineOverLimit,
+            canSubmitDecline: !isDeclineOverLimit
+                && !hasDeclineUnsupportedCharacter
                 && viewModel.processingBookingID == nil,
             declineValidationError: declineValidationError,
+            cancellingBookingID: viewModel.cancellingBookingID,
+            cancelReasonCharacterCount: cancelCharacterCount,
+            maxCancelReasonLength: maxCancelLength,
+            isCancelReasonOverLimit: isCancelOverLimit,
+            canSubmitCancel: !isCancelOverLimit
+                && !hasCancelUnsupportedCharacter
+                && viewModel.processingBookingID == nil,
+            cancelValidationError: cancelValidationError,
             bannerError: viewModel.bannerError,
             infoMessage: viewModel.infoMessage,
             isNetworkError: viewModel.isNetworkError,
@@ -138,6 +215,10 @@ struct HostBookingsRoute<Header: View>: View {
         let formattedCheckOut = formatIsoDate(booking.checkOut) ?? booking.checkOut
         let nightUnit = booking.nights == 1 ? "night" : "nights"
         let guestUnit = booking.guestsCount == 1 ? "guest" : "guests"
+        let nightlyLabel = formatUsdCents(booking.nightlyPriceSnapshotCents)
+        let cleaningFeeLabel = formatUsdCents(booking.cleaningFeeSnapshotCents)
+        let priceBreakdownLabel =
+            "\(nightlyLabel) × \(booking.nights) \(nightUnit) + \(cleaningFeeLabel) cleaning fee"
 
         let expiresLabel: String?
         if booking.status == .pending {
@@ -149,12 +230,36 @@ struct HostBookingsRoute<Header: View>: View {
         }
 
         let confirmedAtLabel: String?
-        if let confirmedAt = booking.confirmedAt, !confirmedAt.isEmpty {
+        if let confirmedAt = booking.confirmedAt?.trimmingCharacters(in: .whitespacesAndNewlines),
+            !confirmedAt.isEmpty
+        {
             let formattedConfirmedAt =
                 BookingDateFormatter.formatUtcTimestamp(confirmedAt) ?? confirmedAt
             confirmedAtLabel = "Confirmed \(formattedConfirmedAt)"
         } else {
             confirmedAtLabel = nil
+        }
+
+        let cancelledAtLabel: String?
+        if let cancelledAt = booking.cancelledAt?.trimmingCharacters(in: .whitespacesAndNewlines),
+            !cancelledAt.isEmpty
+        {
+            let formattedCancelledAt =
+                BookingDateFormatter.formatUtcTimestamp(cancelledAt) ?? cancelledAt
+            cancelledAtLabel = "Cancelled \(formattedCancelledAt)"
+        } else {
+            cancelledAtLabel = nil
+        }
+
+        let cancelPenalty: HostBookingCancelPenaltyDisplay?
+        if let penaltyType = booking.cancelPenaltyType {
+            let formattedPenalty = formatUsdCents(booking.cancelPenaltyCents ?? 0)
+            cancelPenalty = HostBookingCancelPenaltyDisplay(
+                penaltyType: penaltyType,
+                summaryLabel: "\(penaltyType.displayLabel) · \(formattedPenalty)"
+            )
+        } else {
+            cancelPenalty = nil
         }
 
         let trimmedGuestNote = booking.guestNote?.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -166,7 +271,15 @@ struct HostBookingsRoute<Header: View>: View {
         let hostDeclineReason =
             (trimmedDeclineReason?.isEmpty == false) ? trimmedDeclineReason : nil
 
-        let isDeclineComposerOpen = viewModel.decliningBookingID == booking.id
+        let trimmedCancelReason = booking.cancelReason?.trimmingCharacters(
+            in: .whitespacesAndNewlines
+        )
+        let cancelReason = (trimmedCancelReason?.isEmpty == false) ? trimmedCancelReason : nil
+
+        let isDeclineComposerOpen =
+            booking.status == .pending && viewModel.decliningBookingID == booking.id
+        let isCancelComposerOpen =
+            booking.status == .confirmed && viewModel.cancellingBookingID == booking.id
         let isProcessingThisBooking = viewModel.processingBookingID == booking.id
 
         return HostBookingCardItem(
@@ -182,15 +295,23 @@ struct HostBookingsRoute<Header: View>: View {
             dateRangeSummary: "\(formattedCheckIn) – \(formattedCheckOut)",
             staySummary: "\(booking.nights) \(nightUnit) · \(booking.guestsCount) \(guestUnit)",
             totalPriceLabel: formatUsdCents(booking.totalPriceCents),
+            priceBreakdownLabel: priceBreakdownLabel,
             cancellationPolicyLabel:
                 "\(booking.cancellationPolicySnapshot.displayLabel) cancellation",
             expiresLabel: expiresLabel,
             confirmedAtLabel: confirmedAtLabel,
+            cancelledAtLabel: cancelledAtLabel,
+            cancelPenalty: cancelPenalty,
             guestNote: guestNote,
             hostDeclineReason: hostDeclineReason,
+            cancelReason: cancelReason,
             isDeclineComposerOpen: isDeclineComposerOpen,
-            isProcessingConfirm: isProcessingThisBooking && !isDeclineComposerOpen,
-            isProcessingDecline: isProcessingThisBooking && isDeclineComposerOpen
+            isCancelComposerOpen: isCancelComposerOpen,
+            isProcessingConfirm: isProcessingThisBooking
+                && booking.status == .pending
+                && !isDeclineComposerOpen,
+            isProcessingDecline: isProcessingThisBooking && isDeclineComposerOpen,
+            isProcessingCancel: isProcessingThisBooking && isCancelComposerOpen
         )
     }
 
@@ -212,6 +333,8 @@ struct HostBookingsRoute<Header: View>: View {
             await viewModel.confirmBooking(id: bookingID)
         case .submitDecline:
             await viewModel.submitDecline()
+        case .submitCancel:
+            await viewModel.submitCancel()
         case .retry:
             await viewModel.retryLastAction()
         }
@@ -222,6 +345,7 @@ private struct PendingHostBookingsAction: Equatable {
     enum Kind: Equatable {
         case confirm(bookingID: String)
         case submitDecline
+        case submitCancel
         case retry
     }
 
