@@ -14,8 +14,10 @@ const DESKTOP_VIEWPORT = { width: 1280, height: 900 } as const;
 const MOBILE_VIEWPORT = { width: 375, height: 812 } as const;
 const MIN_TOUCH_TARGET_PX = 40;
 const MAILPIT_POLL_TIMEOUT_MS = 5_000;
+const MAILPIT_LIST_LIMIT = 500;
 const POLL_SYNC_TIMEOUT_MS = 8_000;
 const BOOKING_MONTH_OFFSET = 4;
+const TAG_UUID_LENGTH = 8;
 const TEST_PASSWORD = "Password123!";
 
 const VALID_PNG = Buffer.from(
@@ -54,6 +56,10 @@ interface NotificationListPayload {
     read_at: string | null;
   }>;
   unread_count: number;
+}
+
+function uniqueTag(): string {
+  return randomUUID().slice(0, TAG_UUID_LENGTH);
 }
 
 function uniqueEmail(prefix: string): string {
@@ -114,7 +120,7 @@ async function seedPublishedListing(
     checkInInstructions: string;
   },
 ): Promise<string> {
-  const createRes = await hostCtx.post("/api/v1/host/listings", {
+  const createResponse = await hostCtx.post("/api/v1/host/listings", {
     data: {
       title: params.title,
       description:
@@ -136,11 +142,11 @@ async function seedPublishedListing(
       cancellation_policy: "moderate",
     },
   });
-  expect(createRes.status()).toBe(201);
-  const created = (await createRes.json()) as { listing: { id: string } };
+  expect(createResponse.status()).toBe(201);
+  const created = (await createResponse.json()) as { listing: { id: string } };
   const listingId = created.listing.id;
 
-  const uploadRes = await hostCtx.post(
+  const uploadResponse = await hostCtx.post(
     `/api/v1/host/listings/${listingId}/photos`,
     {
       multipart: {
@@ -153,15 +159,15 @@ async function seedPublishedListing(
       },
     },
   );
-  expect(uploadRes.status()).toBe(201);
+  expect(uploadResponse.status()).toBe(201);
 
-  const publishRes = await hostCtx.patch(
+  const publishResponse = await hostCtx.patch(
     `/api/v1/host/listings/${listingId}/status`,
     {
       data: { status: "published" },
     },
   );
-  expect(publishRes.status()).toBe(200);
+  expect(publishResponse.status()).toBe(200);
 
   return listingId;
 }
@@ -256,13 +262,13 @@ async function waitForMailpitMessageMatching(
     .poll(
       async () => {
         // Use a high limit so concurrent E2E specs do not push this email off Mailpit's first page.
-        const listRes = await request.get(
-          `${MAILPIT_API_BASE_URL}/api/v1/messages?limit=500`,
+        const listResponse = await request.get(
+          `${MAILPIT_API_BASE_URL}/api/v1/messages?limit=${MAILPIT_LIST_LIMIT}`,
         );
-        if (!listRes.ok()) {
+        if (!listResponse.ok()) {
           return false;
         }
-        const payload = (await listRes.json()) as MailpitMessagesResponse;
+        const payload = (await listResponse.json()) as MailpitMessagesResponse;
         const matched = (payload.messages ?? []).filter((message) =>
           (message.To ?? []).some(
             (recipient) => recipient.Address.toLowerCase() === targetEmail,
@@ -270,13 +276,13 @@ async function waitForMailpitMessageMatching(
         );
 
         for (const summary of matched) {
-          const detailRes = await request.get(
+          const detailResponse = await request.get(
             `${MAILPIT_API_BASE_URL}/api/v1/message/${summary.ID}`,
           );
-          if (!detailRes.ok()) {
+          if (!detailResponse.ok()) {
             continue;
           }
-          const detail = (await detailRes.json()) as MailpitMessageDetail;
+          const detail = (await detailResponse.json()) as MailpitMessageDetail;
           const combined = `${detail.Subject}\n${detail.Text}\n${detail.HTML}`;
           if (combined.includes(expectedSubstring)) {
             matchedDetail = detail;
@@ -323,7 +329,7 @@ test.describe("Notification center, 5s unread polling, deep navigation, 403 isol
     request,
     playwright,
   }) => {
-    const tag = randomUUID().slice(0, 8);
+    const tag = uniqueTag();
     const stayMonth = getUtcMonthOffset(BOOKING_MONTH_OFFSET);
     const hostName = `Hannah Host ${tag}`;
     const guestName = `Liam Guest ${tag}`;
@@ -362,11 +368,21 @@ test.describe("Notification center, 5s unread polling, deep navigation, 403 isol
     const hostPage = await hostBrowserCtx.newPage();
 
     await page.setViewportSize(DESKTOP_VIEWPORT);
-    // Sign both users in first so Host stays on "/" while the 5s polling timer runs.
+    // Wait for Host's initial unread-count fetch (0) before creating the booking so badge=1 proves the 5s poll tick.
+    const initialUnreadPromise = hostPage.waitForResponse(
+      (response) =>
+        response.url().endsWith("/api/v1/notifications/unread-count") &&
+        response.request().method() === "GET" &&
+        response.status() === 200,
+    );
     await Promise.all([
       signInViaUi(hostPage, hostEmail, TEST_PASSWORD),
       signInViaUi(page, guestEmail, TEST_PASSWORD),
     ]);
+    const initialUnreadBody = (await (await initialUnreadPromise).json()) as {
+      unread_count: number;
+    };
+    expect(initialUnreadBody.unread_count).toBe(0);
 
     const hostPrimaryNav = hostPage.getByRole("navigation", {
       name: "Primary navigation",
@@ -501,7 +517,7 @@ test.describe("Notification center, 5s unread polling, deep navigation, 403 isol
     request,
     playwright,
   }) => {
-    const tag = randomUUID().slice(0, 8);
+    const tag = uniqueTag();
     const stayMonth = getUtcMonthOffset(BOOKING_MONTH_OFFSET);
     const hostName = `Clara Host ${tag}`;
     const guestName = `Mateo Guest ${tag}`;
@@ -655,7 +671,7 @@ test.describe("Notification center, 5s unread polling, deep navigation, 403 isol
     page,
     playwright,
   }) => {
-    const tag = randomUUID().slice(0, 8);
+    const tag = uniqueTag();
     const stayMonth = getUtcMonthOffset(BOOKING_MONTH_OFFSET);
     const hostName = `Sienna Host ${tag}`;
     const guestName = `Jude Guest ${tag}`;
@@ -697,9 +713,10 @@ test.describe("Notification center, 5s unread polling, deep navigation, 403 isol
       checkOut: `${stayMonth}-20`,
     });
 
-    const hostListRes = await hostCtx.get("/api/v1/notifications");
-    expect(hostListRes.status()).toBe(200);
-    const hostListBody = (await hostListRes.json()) as NotificationListPayload;
+    const hostListResponse = await hostCtx.get("/api/v1/notifications");
+    expect(hostListResponse.status()).toBe(200);
+    const hostListBody =
+      (await hostListResponse.json()) as NotificationListPayload;
     const hostNotification = hostListBody.notifications[0];
     expect(hostNotification).toBeDefined();
     if (!hostNotification) {
@@ -708,19 +725,19 @@ test.describe("Notification center, 5s unread polling, deep navigation, 403 isol
     const hostNotificationId = hostNotification.id;
 
     // Third-party account cannot read or mark another user's notification as read (403).
-    const intruderReadRes = await intruderCtx.post(
+    const intruderReadResponse = await intruderCtx.post(
       `/api/v1/notifications/${hostNotificationId}/read`,
     );
-    expect(intruderReadRes.status()).toBe(403);
-    const intruderErrorBody = (await intruderReadRes.json()) as {
+    expect(intruderReadResponse.status()).toBe(403);
+    const intruderErrorBody = (await intruderReadResponse.json()) as {
       error: { code: string };
     };
     expect(intruderErrorBody.error.code).toBe("FORBIDDEN");
 
-    const intruderListRes = await intruderCtx.get("/api/v1/notifications");
-    expect(intruderListRes.status()).toBe(200);
+    const intruderListResponse = await intruderCtx.get("/api/v1/notifications");
+    expect(intruderListResponse.status()).toBe(200);
     const intruderListBody =
-      (await intruderListRes.json()) as NotificationListPayload;
+      (await intruderListResponse.json()) as NotificationListPayload;
     expect(
       intruderListBody.notifications.some((n) => n.id === hostNotificationId),
     ).toBe(false);
@@ -786,7 +803,7 @@ test.describe("Notification center, 5s unread polling, deep navigation, 403 isol
     page,
     playwright,
   }) => {
-    const tag = randomUUID().slice(0, 8);
+    const tag = uniqueTag();
     const stayMonth = getUtcMonthOffset(BOOKING_MONTH_OFFSET);
     const hostName = `Devon Host ${tag}`;
     const guestName = `Nora Guest ${tag}`;
