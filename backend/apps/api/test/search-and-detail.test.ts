@@ -645,12 +645,14 @@ describe("Public listing search, detail, and quote endpoints", () => {
         "check_in=2027-07-14&check_out=2027-07-12",
         "check_in=2027-01-01&check_out=2028-01-02",
         "min_price_cents=20000&max_price_cents=10000",
+        "min_price_cents=999999999999",
         "guests=0",
         "guests=2.5",
         "guests=51",
         "amenities=unknown_perk",
         "sort=popular",
         "property_type=castle",
+        "q=Hanoi%00drop",
       ];
 
       for (const qs of badQueries) {
@@ -661,6 +663,13 @@ describe("Public listing search, detail, and quote endpoints", () => {
         expect(body.error.code).toBe("VALIDATION_ERROR");
         expect(Array.isArray(body.error.details.issues)).toBe(true);
       }
+
+      // Empty optional query params are ignored so clean URL templates stay backward-compatible.
+      const emptyParamsRes = await app.request(
+        "/api/v1/listings?q=&check_in=&check_out=&guests=&min_price_cents=&max_price_cents=&property_type=&amenities=&sort=",
+      );
+      expect(emptyParamsRes.status).toBe(200);
+      expect(emptyParamsRes.headers.get("cache-control")).toBe("no-store");
     });
   });
 
@@ -868,6 +877,22 @@ describe("Public listing search, detail, and quote endpoints", () => {
           month: "2027-07",
           unavailable_dates: ["2027-07-10", "2027-07-11", "2027-07-20"],
         });
+
+        // 3. Public quote response also never exposes private address, instructions, host contact, or block reason.
+        const quoteRes = await app.request(
+          `/api/v1/listings/${villaA.id}/quote?check_in=2027-07-09&check_out=2027-07-12&guests=2`,
+          { headers },
+        );
+        expect(quoteRes.status, `Quote failed for ${label}`).toBe(200);
+        expect(quoteRes.headers.get("cache-control")).toBe("no-store");
+        const quoteRaw = await quoteRes.text();
+        expect(quoteRaw).not.toContain("full_address");
+        expect(quoteRaw).not.toContain("check_in_instructions");
+        expect(quoteRaw).not.toContain(SECRET_ADDRESS);
+        expect(quoteRaw).not.toContain(SECRET_CHECK_IN);
+        expect(quoteRaw).not.toContain(host.user.email);
+        expect(quoteRaw).not.toContain(SECRET_HOST_PHONE);
+        expect(quoteRaw).not.toContain(SECRET_BLOCK_REASON);
       }
 
       // Omitting month defaults to the injected UTC clock's current month (2027-07).
