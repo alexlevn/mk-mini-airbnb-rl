@@ -1,19 +1,29 @@
 import { describe, expect, it } from "vitest";
 import {
   BOOKING_STATUSES,
+  BOOKING_STATUS_GROUPS,
+  BOOKING_STATUS_GROUP_LABELS,
   BOOKING_STATUS_LABELS,
   CANCEL_PENALTY_TYPES,
+  CANCEL_PENALTY_TYPE_LABELS,
+  MAX_CANCEL_REASON_LENGTH,
   MAX_GUEST_NOTE_LENGTH,
   MAX_HOST_DECLINE_REASON_LENGTH,
   bookingGuestSummarySchema,
   bookingListingSummarySchema,
+  bookingStatusGroupSchema,
+  cancelBookingPreviewResponseSchema,
+  cancelGuestBooking,
+  cancelHostBooking,
   confirmHostBooking,
   confirmHostBookingResponseSchema,
+  countBookingsByGroup,
   createBookingInputSchema,
   createBookingRequest,
   declineHostBooking,
   declineHostBookingInputSchema,
   extractUnavailableDates,
+  fetchGuestBookingCancelPreview,
   fetchGuestBookingDetail,
   fetchGuestTrips,
   fetchHostBookingDetail,
@@ -21,10 +31,14 @@ import {
   findOverlappingPendingBookingIds,
   formatUtcDateTime,
   guestBookingDetailSchema,
+  guestCancelBookingInputSchema,
   guestTripsResponseSchema,
   hostBookingDetailSchema,
+  hostCancelBookingInputSchema,
+  matchesBookingStatusGroup,
 } from "@/lib/api/bookings";
 import type {
+  CancelBookingPreview,
   GuestBookingDetail,
   GuestBookingSummary,
   HostBookingDetail,
@@ -152,8 +166,25 @@ function makeHostBookingDetail(
   };
 }
 
+function makeCancelBookingPreview(
+  overrides: Partial<CancelBookingPreview> = {},
+): CancelBookingPreview {
+  return {
+    booking_id: BOOKING_ID,
+    status: "confirmed",
+    cancellation_policy: "moderate",
+    cancel_penalty_type: "free_cancel",
+    cancel_penalty_cents: 0,
+    total_price_cents: 39500,
+    nightly_price_snapshot_cents: 12000,
+    free_cancel_deadline: "2027-06-05T00:00:00.000Z",
+    evaluated_at: "2027-06-01T12:00:00.000Z",
+    ...overrides,
+  };
+}
+
 describe("booking constants, formatters, and schemas", () => {
-  it("exports expected booking statuses, penalty types, and English labels", () => {
+  it("exports expected booking statuses, groups, penalty types, and English labels", () => {
     expect(BOOKING_STATUSES).toEqual([
       "pending",
       "confirmed",
@@ -163,9 +194,16 @@ describe("booking constants, formatters, and schemas", () => {
       "expired",
       "completed",
     ]);
+    expect(BOOKING_STATUS_GROUPS).toEqual([
+      "pending",
+      "upcoming",
+      "completed",
+      "cancelled",
+    ]);
     expect(CANCEL_PENALTY_TYPES).toEqual(["free_cancel", "late_cancel"]);
     expect(MAX_GUEST_NOTE_LENGTH).toBe(500);
     expect(MAX_HOST_DECLINE_REASON_LENGTH).toBe(500);
+    expect(MAX_CANCEL_REASON_LENGTH).toBe(500);
     expect(BOOKING_STATUS_LABELS).toEqual({
       pending: "Pending approval",
       confirmed: "Confirmed",
@@ -175,6 +213,237 @@ describe("booking constants, formatters, and schemas", () => {
       expired: "Expired",
       completed: "Completed",
     });
+    expect(BOOKING_STATUS_GROUP_LABELS).toEqual({
+      pending: "Pending",
+      upcoming: "Upcoming",
+      completed: "Completed",
+      cancelled: "Cancelled",
+    });
+    expect(CANCEL_PENALTY_TYPE_LABELS).toEqual({
+      free_cancel: "Free cancellation",
+      late_cancel: "Late cancellation",
+    });
+  });
+
+  it("maps all 7 booking statuses to status groups and computes group counts", () => {
+    expect(matchesBookingStatusGroup("pending", "pending")).toBe(true);
+    expect(matchesBookingStatusGroup("pending", "upcoming")).toBe(false);
+    expect(matchesBookingStatusGroup("pending", "completed")).toBe(false);
+    expect(matchesBookingStatusGroup("pending", "cancelled")).toBe(false);
+
+    expect(matchesBookingStatusGroup("confirmed", "upcoming")).toBe(true);
+    expect(matchesBookingStatusGroup("confirmed", "pending")).toBe(false);
+    expect(matchesBookingStatusGroup("confirmed", "completed")).toBe(false);
+    expect(matchesBookingStatusGroup("confirmed", "cancelled")).toBe(false);
+
+    expect(matchesBookingStatusGroup("completed", "completed")).toBe(true);
+    expect(matchesBookingStatusGroup("completed", "upcoming")).toBe(false);
+
+    for (const cancelledStatus of [
+      "cancelled_by_guest",
+      "cancelled_by_host",
+      "declined",
+      "expired",
+    ] as const) {
+      expect(matchesBookingStatusGroup(cancelledStatus, "cancelled")).toBe(
+        true,
+      );
+      expect(matchesBookingStatusGroup(cancelledStatus, "pending")).toBe(false);
+      expect(matchesBookingStatusGroup(cancelledStatus, "upcoming")).toBe(
+        false,
+      );
+      expect(matchesBookingStatusGroup(cancelledStatus, "completed")).toBe(
+        false,
+      );
+    }
+
+    expect(countBookingsByGroup([])).toEqual({
+      all: 0,
+      pending: 0,
+      upcoming: 0,
+      completed: 0,
+      cancelled: 0,
+    });
+
+    expect(
+      countBookingsByGroup([
+        { status: "pending" },
+        { status: "confirmed" },
+        { status: "confirmed" },
+        { status: "completed" },
+        { status: "cancelled_by_guest" },
+        { status: "cancelled_by_host" },
+        { status: "declined" },
+        { status: "expired" },
+      ]),
+    ).toEqual({
+      all: 8,
+      pending: 1,
+      upcoming: 2,
+      completed: 1,
+      cancelled: 4,
+    });
+
+    expect(bookingStatusGroupSchema.safeParse("upcoming").success).toBe(true);
+    expect(bookingStatusGroupSchema.safeParse("active").success).toBe(false);
+  });
+
+  it("validates cancelBookingPreviewResponseSchema strictly and rejects invalid status or extra keys", () => {
+    const confirmedPreview = makeCancelBookingPreview();
+    expect(
+      cancelBookingPreviewResponseSchema.safeParse({
+        preview: confirmedPreview,
+      }).success,
+    ).toBe(true);
+
+    const pendingPreview = makeCancelBookingPreview({
+      status: "pending",
+      free_cancel_deadline: null,
+    });
+    expect(
+      cancelBookingPreviewResponseSchema.safeParse({
+        preview: pendingPreview,
+      }).success,
+    ).toBe(true);
+
+    const latePreview = makeCancelBookingPreview({
+      cancellation_policy: "strict",
+      cancel_penalty_type: "late_cancel",
+      cancel_penalty_cents: 39500,
+      free_cancel_deadline: null,
+    });
+    expect(
+      cancelBookingPreviewResponseSchema.safeParse({
+        preview: latePreview,
+      }).success,
+    ).toBe(true);
+
+    // Terminal statuses cannot appear in a cancel preview.
+    expect(
+      cancelBookingPreviewResponseSchema.safeParse({
+        preview: { ...confirmedPreview, status: "completed" },
+      }).success,
+    ).toBe(false);
+
+    expect(
+      cancelBookingPreviewResponseSchema.safeParse({
+        preview: { ...confirmedPreview, status: "cancelled_by_guest" },
+      }).success,
+    ).toBe(false);
+
+    // Extra keys must be rejected at both wrapper and preview levels.
+    expect(
+      cancelBookingPreviewResponseSchema.safeParse({
+        preview: { ...confirmedPreview, unexpected_key: true },
+      }).success,
+    ).toBe(false);
+
+    expect(
+      cancelBookingPreviewResponseSchema.safeParse({
+        preview: confirmedPreview,
+        extra: "nope",
+      }).success,
+    ).toBe(false);
+
+    expect(
+      cancelBookingPreviewResponseSchema.safeParse({
+        preview: { ...confirmedPreview, cancel_penalty_cents: -1 },
+      }).success,
+    ).toBe(false);
+  });
+
+  it("validates guestCancelBookingInputSchema and hostCancelBookingInputSchema", () => {
+    const guestTrimmed = guestCancelBookingInputSchema.safeParse({
+      cancel_reason: "  Flight rescheduled.  ",
+    });
+    expect(guestTrimmed.success).toBe(true);
+    if (guestTrimmed.success) {
+      expect(guestTrimmed.data.cancel_reason).toBe("Flight rescheduled.");
+    }
+
+    const guestBlank = guestCancelBookingInputSchema.safeParse({
+      cancel_reason: "   ",
+    });
+    expect(guestBlank.success).toBe(true);
+    if (guestBlank.success) {
+      expect(guestBlank.data.cancel_reason).toBeNull();
+    }
+
+    const guestEmpty = guestCancelBookingInputSchema.safeParse({});
+    expect(guestEmpty.success).toBe(true);
+    if (guestEmpty.success) {
+      expect(guestEmpty.data.cancel_reason).toBeNull();
+    }
+
+    const guestNull = guestCancelBookingInputSchema.safeParse({
+      cancel_reason: null,
+    });
+    expect(guestNull.success).toBe(true);
+    if (guestNull.success) {
+      expect(guestNull.data.cancel_reason).toBeNull();
+    }
+
+    expect(
+      guestCancelBookingInputSchema.safeParse({
+        cancel_reason: "a".repeat(MAX_CANCEL_REASON_LENGTH + 1),
+      }).success,
+    ).toBe(false);
+    expect(
+      guestCancelBookingInputSchema.safeParse({
+        cancel_reason: "Bad\0reason",
+      }).success,
+    ).toBe(false);
+    expect(
+      guestCancelBookingInputSchema.safeParse({
+        cancel_reason: "Ok",
+        unexpected: true,
+      }).success,
+    ).toBe(false);
+
+    const hostValid = hostCancelBookingInputSchema.safeParse({
+      cancel_reason: "  Emergency plumbing repair needed.  ",
+    });
+    expect(hostValid.success).toBe(true);
+    if (hostValid.success) {
+      expect(hostValid.data.cancel_reason).toBe(
+        "Emergency plumbing repair needed.",
+      );
+    }
+
+    const hostWhitespace = hostCancelBookingInputSchema.safeParse({
+      cancel_reason: "   ",
+    });
+    expect(hostWhitespace.success).toBe(false);
+    if (!hostWhitespace.success) {
+      expect(hostWhitespace.error.issues[0]?.message).toBe(
+        "Please provide a reason for cancelling this confirmed booking.",
+      );
+    }
+
+    const hostMissing = hostCancelBookingInputSchema.safeParse({});
+    expect(hostMissing.success).toBe(false);
+    if (!hostMissing.success) {
+      expect(hostMissing.error.issues[0]?.message).toBe(
+        "Please provide a reason for cancelling this confirmed booking.",
+      );
+    }
+
+    expect(
+      hostCancelBookingInputSchema.safeParse({
+        cancel_reason: "b".repeat(MAX_CANCEL_REASON_LENGTH + 1),
+      }).success,
+    ).toBe(false);
+    expect(
+      hostCancelBookingInputSchema.safeParse({
+        cancel_reason: "Emergency\0repair",
+      }).success,
+    ).toBe(false);
+    expect(
+      hostCancelBookingInputSchema.safeParse({
+        cancel_reason: "Valid reason",
+        extra: true,
+      }).success,
+    ).toBe(false);
   });
 
   it("formats ISO UTC timestamps as MMM D, YYYY, HH:mm UTC including midnight", () => {
@@ -1098,6 +1367,389 @@ describe("booking API clients", () => {
         throw new TypeError("fetch failed");
       },
     });
+    expect(offlineResult).toEqual({
+      ok: false,
+      kind: "network",
+      message:
+        "Unable to reach the local Mini-airbnb API. Check that the server is running and try again.",
+    });
+  });
+
+  it("supports group and status filters on fetchGuestTrips and fetchHostBookings", async () => {
+    const trip = makeGuestBookingSummary({ status: "confirmed" });
+    const { calls: tripCalls, mockFetch: tripFetch } = createMockFetch(
+      () =>
+        new Response(JSON.stringify({ trips: [trip] }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+    );
+
+    const groupedTrips = await fetchGuestTrips({
+      baseUrl: "http://127.0.0.1:23313",
+      group: "upcoming",
+      fetchImpl: tripFetch,
+    });
+    expect(groupedTrips).toEqual({ ok: true, data: { trips: [trip] } });
+    expect(tripCalls[0]?.url).toBe(
+      "http://127.0.0.1:23313/api/v1/bookings/trips?group=upcoming",
+    );
+
+    const statusTrips = await fetchGuestTrips({
+      baseUrl: "http://127.0.0.1:23313",
+      status: "completed",
+      fetchImpl: tripFetch,
+    });
+    expect(statusTrips.ok).toBe(true);
+    expect(tripCalls[1]?.url).toBe(
+      "http://127.0.0.1:23313/api/v1/bookings/trips?status=completed",
+    );
+
+    const hostBooking = makeHostBookingDetail({ status: "cancelled_by_host" });
+    const { calls: hostCalls, mockFetch: hostFetch } = createMockFetch(
+      () =>
+        new Response(JSON.stringify({ bookings: [hostBooking] }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+    );
+
+    const groupedHostBookings = await fetchHostBookings(
+      { group: "cancelled" },
+      {
+        baseUrl: "http://127.0.0.1:23313",
+        fetchImpl: hostFetch,
+      },
+    );
+    expect(groupedHostBookings).toEqual({
+      ok: true,
+      data: { bookings: [hostBooking] },
+    });
+    expect(hostCalls[0]?.url).toBe(
+      "http://127.0.0.1:23313/api/v1/host/bookings?group=cancelled",
+    );
+  });
+
+  it("fetches GET /api/v1/bookings/:id/cancel-preview and handles 200, 409 states, and network errors", async () => {
+    const preview = makeCancelBookingPreview();
+    const { calls, mockFetch } = createMockFetch(
+      () =>
+        new Response(JSON.stringify({ preview }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+    );
+
+    const okResult = await fetchGuestBookingCancelPreview(BOOKING_ID, {
+      baseUrl: "http://127.0.0.1:23313",
+      fetchImpl: mockFetch,
+    });
+    expect(calls[0]?.url).toBe(
+      `http://127.0.0.1:23313/api/v1/bookings/${BOOKING_ID}/cancel-preview`,
+    );
+    expect(calls[0]?.init?.method).toBe("GET");
+    expect(calls[0]?.init?.credentials).toBe("include");
+    expect(calls[0]?.init?.cache).toBe("no-store");
+    expect(okResult).toEqual({
+      ok: true,
+      data: { preview },
+    });
+
+    const invalidStateFetch = createMockFetch(
+      () =>
+        new Response(
+          JSON.stringify({
+            error: {
+              code: "BOOKING_INVALID_STATE",
+              message: "This booking can no longer be cancelled.",
+              details: { status: "completed" },
+            },
+          }),
+          {
+            status: 409,
+            headers: { "Content-Type": "application/json" },
+          },
+        ),
+    ).mockFetch;
+
+    const invalidStateResult = await fetchGuestBookingCancelPreview(
+      BOOKING_ID,
+      {
+        baseUrl: "http://127.0.0.1:23313",
+        fetchImpl: invalidStateFetch,
+      },
+    );
+    expect(invalidStateResult).toMatchObject({
+      ok: false,
+      kind: "api",
+      status: 409,
+      code: "BOOKING_INVALID_STATE",
+      details: { status: "completed" },
+    });
+
+    const expiredFetch = createMockFetch(
+      () =>
+        new Response(
+          JSON.stringify({
+            error: {
+              code: "BOOKING_EXPIRED",
+              message: "This booking request has expired.",
+            },
+          }),
+          {
+            status: 409,
+            headers: { "Content-Type": "application/json" },
+          },
+        ),
+    ).mockFetch;
+
+    const expiredResult = await fetchGuestBookingCancelPreview(BOOKING_ID, {
+      baseUrl: "http://127.0.0.1:23313",
+      fetchImpl: expiredFetch,
+    });
+    expect(expiredResult).toMatchObject({
+      ok: false,
+      kind: "api",
+      status: 409,
+      code: "BOOKING_EXPIRED",
+    });
+
+    const offlineResult = await fetchGuestBookingCancelPreview(BOOKING_ID, {
+      baseUrl: "http://127.0.0.1:23313",
+      fetchImpl: async () => {
+        throw new TypeError("fetch failed");
+      },
+    });
+    expect(offlineResult).toEqual({
+      ok: false,
+      kind: "network",
+      message:
+        "Unable to reach the local Mini-airbnb API. Check that the server is running and try again.",
+    });
+
+    const controller = new AbortController();
+    controller.abort();
+    await expect(
+      fetchGuestBookingCancelPreview(BOOKING_ID, {
+        baseUrl: "http://127.0.0.1:23313",
+        signal: controller.signal,
+        fetchImpl: async () => {
+          throw new DOMException("The operation was aborted.", "AbortError");
+        },
+      }),
+    ).rejects.toThrow();
+  });
+
+  it("submits POST /api/v1/bookings/:id/cancel and rejects leaked private address fields after cancellation", async () => {
+    const cancelledBooking = makeGuestBookingDetail({
+      status: "cancelled_by_guest",
+      cancel_reason: "Plans changed.",
+      cancel_penalty_type: "free_cancel",
+      cancel_penalty_cents: 0,
+      cancelled_at: "2027-06-01T12:05:00.000Z",
+    });
+    const { calls, mockFetch } = createMockFetch(
+      () =>
+        new Response(JSON.stringify({ booking: cancelledBooking }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+    );
+
+    const withReason = await cancelGuestBooking(
+      BOOKING_ID,
+      { cancel_reason: "Plans changed." },
+      {
+        baseUrl: "http://127.0.0.1:23313",
+        fetchImpl: mockFetch,
+      },
+    );
+    expect(calls[0]?.url).toBe(
+      `http://127.0.0.1:23313/api/v1/bookings/${BOOKING_ID}/cancel`,
+    );
+    expect(calls[0]?.init?.method).toBe("POST");
+    expect(calls[0]?.init?.credentials).toBe("include");
+    expect(calls[0]?.init?.cache).toBe("no-store");
+    expect(calls[0]?.init?.body).toBe(
+      JSON.stringify({ cancel_reason: "Plans changed." }),
+    );
+    expect(withReason).toEqual({
+      ok: true,
+      data: { booking: cancelledBooking },
+    });
+
+    const withoutBody = await cancelGuestBooking(BOOKING_ID, undefined, {
+      baseUrl: "http://127.0.0.1:23313",
+      fetchImpl: mockFetch,
+    });
+    expect(calls[1]?.init?.body).toBeUndefined();
+    expect(withoutBody.ok).toBe(true);
+
+    // privacy guard: cancelled bookings must never expose full_address or check_in_instructions.
+    const leakedAddressFetch = createMockFetch(
+      () =>
+        new Response(
+          JSON.stringify({
+            booking: {
+              ...cancelledBooking,
+              full_address: "420 Bell St, Apt 702, Seattle, WA",
+            },
+          }),
+          {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          },
+        ),
+    ).mockFetch;
+
+    const leakedResult = await cancelGuestBooking(BOOKING_ID, undefined, {
+      baseUrl: "http://127.0.0.1:23313",
+      fetchImpl: leakedAddressFetch,
+    });
+    expect(leakedResult).toMatchObject({
+      ok: false,
+      kind: "api",
+      status: 200,
+      code: "INVALID_RESPONSE",
+    });
+
+    const offlineResult = await cancelGuestBooking(BOOKING_ID, undefined, {
+      baseUrl: "http://127.0.0.1:23313",
+      fetchImpl: async () => {
+        throw new TypeError("fetch failed");
+      },
+    });
+    expect(offlineResult).toEqual({
+      ok: false,
+      kind: "network",
+      message:
+        "Unable to reach the local Mini-airbnb API. Check that the server is running and try again.",
+    });
+  });
+
+  it("submits POST /api/v1/host/bookings/:id/cancel and maps 200, 400, 409, and network errors", async () => {
+    const cancelledByHost = makeHostBookingDetail({
+      status: "cancelled_by_host",
+      cancel_reason: "Urgent water leak repair.",
+      cancel_penalty_type: null,
+      cancel_penalty_cents: null,
+      cancelled_at: "2027-06-02T09:30:00.000Z",
+    });
+    const { calls, mockFetch } = createMockFetch(
+      () =>
+        new Response(JSON.stringify({ booking: cancelledByHost }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+    );
+
+    const okResult = await cancelHostBooking(
+      BOOKING_ID,
+      { cancel_reason: "Urgent water leak repair." },
+      {
+        baseUrl: "http://127.0.0.1:23313",
+        fetchImpl: mockFetch,
+      },
+    );
+    expect(calls[0]?.url).toBe(
+      `http://127.0.0.1:23313/api/v1/host/bookings/${BOOKING_ID}/cancel`,
+    );
+    expect(calls[0]?.init?.method).toBe("POST");
+    expect(calls[0]?.init?.credentials).toBe("include");
+    expect(calls[0]?.init?.cache).toBe("no-store");
+    expect(calls[0]?.init?.body).toBe(
+      JSON.stringify({ cancel_reason: "Urgent water leak repair." }),
+    );
+    expect(okResult).toEqual({
+      ok: true,
+      data: { booking: cancelledByHost },
+    });
+
+    const validationFetch = createMockFetch(
+      () =>
+        new Response(
+          JSON.stringify({
+            error: {
+              code: "VALIDATION_ERROR",
+              message: "Invalid request body.",
+              details: {
+                issues: [
+                  {
+                    path: "cancel_reason",
+                    message: "Cancellation reason is required.",
+                  },
+                ],
+              },
+            },
+          }),
+          {
+            status: 400,
+            headers: { "Content-Type": "application/json" },
+          },
+        ),
+    ).mockFetch;
+
+    const validationResult = await cancelHostBooking(
+      BOOKING_ID,
+      { cancel_reason: "" },
+      {
+        baseUrl: "http://127.0.0.1:23313",
+        fetchImpl: validationFetch,
+      },
+    );
+    expect(validationResult).toMatchObject({
+      ok: false,
+      kind: "api",
+      status: 400,
+      code: "VALIDATION_ERROR",
+      fieldErrors: {
+        cancel_reason: "Cancellation reason is required.",
+      },
+    });
+
+    const invalidStateFetch = createMockFetch(
+      () =>
+        new Response(
+          JSON.stringify({
+            error: {
+              code: "BOOKING_INVALID_STATE",
+              message: "Only confirmed bookings can be cancelled by the host.",
+              details: { status: "pending" },
+            },
+          }),
+          {
+            status: 409,
+            headers: { "Content-Type": "application/json" },
+          },
+        ),
+    ).mockFetch;
+
+    const invalidStateResult = await cancelHostBooking(
+      BOOKING_ID,
+      { cancel_reason: "Urgent water leak repair." },
+      {
+        baseUrl: "http://127.0.0.1:23313",
+        fetchImpl: invalidStateFetch,
+      },
+    );
+    expect(invalidStateResult).toMatchObject({
+      ok: false,
+      kind: "api",
+      status: 409,
+      code: "BOOKING_INVALID_STATE",
+      details: { status: "pending" },
+    });
+
+    const offlineResult = await cancelHostBooking(
+      BOOKING_ID,
+      { cancel_reason: "Urgent water leak repair." },
+      {
+        baseUrl: "http://127.0.0.1:23313",
+        fetchImpl: async () => {
+          throw new TypeError("fetch failed");
+        },
+      },
+    );
     expect(offlineResult).toEqual({
       ok: false,
       kind: "network",

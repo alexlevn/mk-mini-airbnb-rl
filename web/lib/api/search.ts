@@ -71,9 +71,12 @@ export const PUBLIC_LISTING_SORT_LABELS: Readonly<
 export const CANCELLATION_POLICY_DESCRIPTIONS: Readonly<
   Record<CancellationPolicy, string>
 > = {
-  flexible: "Full refund up to 24 hours before check-in.",
-  moderate: "Full refund up to 5 days before check-in.",
-  strict: "50% refund up to 7 days before check-in; non-refundable after.",
+  flexible:
+    "Free cancellation up to 24 hours before check-in (UTC); late cancellation is 100% of the first night.",
+  moderate:
+    "Free cancellation up to 5 days before check-in (UTC); late cancellation is 50% of the total stay.",
+  strict:
+    "Free cancellation within 48 hours of booking and at least 14 days before check-in (UTC); otherwise 100% of the total stay.",
 };
 
 export const QUOTE_REASON_CODES = [

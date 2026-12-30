@@ -27,16 +27,21 @@ import type {
   BookingListingSummary,
   BookingRequestResponse,
   BookingStatus,
+  BookingStatusGroup,
+  CancelBookingPreview,
+  CancelBookingPreviewResponse,
   CancelPenaltyType,
   ConfirmHostBookingResponse,
   CreateBookingInput,
   DeclineHostBookingInput,
   GuestBookingDetail,
   GuestBookingSummary,
+  GuestCancelBookingInput,
   GuestTripsResponse,
   HostBookingDetail,
   HostBookingResponse,
   HostBookingsResponse,
+  HostCancelBookingInput,
 } from "@/types/api";
 
 export const BOOKING_STATUSES = [
@@ -49,10 +54,18 @@ export const BOOKING_STATUSES = [
   "completed",
 ] as const;
 
+export const BOOKING_STATUS_GROUPS = [
+  "pending",
+  "upcoming",
+  "completed",
+  "cancelled",
+] as const;
+
 export const CANCEL_PENALTY_TYPES = ["free_cancel", "late_cancel"] as const;
 
 export const MAX_GUEST_NOTE_LENGTH = 500;
 export const MAX_HOST_DECLINE_REASON_LENGTH = 500;
+export const MAX_CANCEL_REASON_LENGTH = 500;
 
 export const BOOKING_STATUS_LABELS: Readonly<Record<BookingStatus, string>> = {
   pending: "Pending approval",
@@ -63,6 +76,85 @@ export const BOOKING_STATUS_LABELS: Readonly<Record<BookingStatus, string>> = {
   expired: "Expired",
   completed: "Completed",
 };
+
+export const BOOKING_STATUS_GROUP_LABELS: Readonly<
+  Record<BookingStatusGroup, string>
+> = {
+  pending: "Pending",
+  upcoming: "Upcoming",
+  completed: "Completed",
+  cancelled: "Cancelled",
+};
+
+export const CANCEL_PENALTY_TYPE_LABELS: Readonly<
+  Record<CancelPenaltyType, string>
+> = {
+  free_cancel: "Free cancellation",
+  late_cancel: "Late cancellation",
+};
+
+export interface BookingGroupCounts {
+  all: number;
+  pending: number;
+  upcoming: number;
+  completed: number;
+  cancelled: number;
+}
+
+export function matchesBookingStatusGroup(
+  status: BookingStatus,
+  group: BookingStatusGroup,
+): boolean {
+  switch (group) {
+    case "pending":
+      return status === "pending";
+    case "upcoming":
+      return status === "confirmed";
+    case "completed":
+      return status === "completed";
+    case "cancelled":
+      return (
+        status === "cancelled_by_guest" ||
+        status === "cancelled_by_host" ||
+        status === "declined" ||
+        status === "expired"
+      );
+  }
+}
+
+export function countBookingsByGroup(
+  items: readonly { status: BookingStatus }[],
+): BookingGroupCounts {
+  const counts: BookingGroupCounts = {
+    all: items.length,
+    pending: 0,
+    upcoming: 0,
+    completed: 0,
+    cancelled: 0,
+  };
+
+  for (const item of items) {
+    switch (item.status) {
+      case "pending":
+        counts.pending += 1;
+        break;
+      case "confirmed":
+        counts.upcoming += 1;
+        break;
+      case "completed":
+        counts.completed += 1;
+        break;
+      case "cancelled_by_guest":
+      case "cancelled_by_host":
+      case "declined":
+      case "expired":
+        counts.cancelled += 1;
+        break;
+    }
+  }
+
+  return counts;
+}
 
 const NETWORK_ERROR_MESSAGE =
   "Unable to reach the local Mini-airbnb API. Check that the server is running and try again.";
@@ -96,8 +188,37 @@ const safePositiveIntSchema = z
 export const bookingStatusSchema: z.ZodType<BookingStatus> =
   z.enum(BOOKING_STATUSES);
 
+export const bookingStatusGroupSchema: z.ZodType<BookingStatusGroup> = z.enum(
+  BOOKING_STATUS_GROUPS,
+);
+
 export const cancelPenaltyTypeSchema: z.ZodType<CancelPenaltyType> =
   z.enum(CANCEL_PENALTY_TYPES);
+
+export const cancelBookingPreviewSchema: z.ZodType<CancelBookingPreview> = z
+  .object({
+    booking_id: z.string().uuid(),
+    status: z.enum(["pending", "confirmed"]),
+    cancellation_policy: z.enum(CANCELLATION_POLICIES),
+    cancel_penalty_type: cancelPenaltyTypeSchema,
+    cancel_penalty_cents: safeNonNegativeIntSchema,
+    total_price_cents: safePositiveIntSchema,
+    nightly_price_snapshot_cents: z
+      .number()
+      .int()
+      .min(1)
+      .max(MAX_LISTING_PRICE_CENTS),
+    free_cancel_deadline: z.string().datetime().nullable(),
+    evaluated_at: z.string().datetime(),
+  })
+  .strict();
+
+export const cancelBookingPreviewResponseSchema: z.ZodType<CancelBookingPreviewResponse> =
+  z
+    .object({
+      preview: cancelBookingPreviewSchema,
+    })
+    .strict();
 
 // Strict summary schema rejects private full_address or check_in_instructions if ever leaked.
 export const bookingListingSummarySchema: z.ZodType<BookingListingSummary> = z
@@ -151,7 +272,7 @@ export const guestBookingDetailSchema: z.ZodType<GuestBookingDetail> =
         .string()
         .max(MAX_HOST_DECLINE_REASON_LENGTH)
         .nullable(),
-      cancel_reason: z.string().max(MAX_GUEST_NOTE_LENGTH).nullable(),
+      cancel_reason: z.string().max(MAX_CANCEL_REASON_LENGTH).nullable(),
       cancel_penalty_type: cancelPenaltyTypeSchema.nullable(),
       cancel_penalty_cents: safeNonNegativeIntSchema.nullable(),
       confirmed_at: z.string().datetime().nullable(),
@@ -285,6 +406,46 @@ export const declineHostBookingInputSchema = z
   })
   .strict();
 
+const guestCancelReasonInputSchema = z
+  .string({ invalid_type_error: "Cancellation reason must be text." })
+  .trim()
+  .max(
+    MAX_CANCEL_REASON_LENGTH,
+    `Cancellation reason must be at most ${MAX_CANCEL_REASON_LENGTH} characters.`,
+  )
+  .refine(noNullByte, "Cancellation reason contains invalid characters.")
+  .transform((value) => (value.length === 0 ? null : value))
+  .nullable()
+  .optional()
+  .transform((value) => value ?? null);
+
+export const guestCancelBookingInputSchema = z
+  .object({
+    cancel_reason: guestCancelReasonInputSchema,
+  })
+  .strict();
+
+export const hostCancelBookingInputSchema = z
+  .object({
+    cancel_reason: z
+      .string({
+        required_error:
+          "Please provide a reason for cancelling this confirmed booking.",
+        invalid_type_error: "Cancellation reason must be text.",
+      })
+      .trim()
+      .min(
+        1,
+        "Please provide a reason for cancelling this confirmed booking.",
+      )
+      .max(
+        MAX_CANCEL_REASON_LENGTH,
+        `Cancellation reason must be at most ${MAX_CANCEL_REASON_LENGTH} characters.`,
+      )
+      .refine(noNullByte, "Cancellation reason contains invalid characters."),
+  })
+  .strict();
+
 const guestNoteInputSchema = z
   .string({ invalid_type_error: "Message for host must be text." })
   .trim()
@@ -342,6 +503,31 @@ export const createBookingInputSchema = z
 
 export type BookingApiResult<T> = AuthApiResult<T>;
 export type BookingRequestOptions = AuthRequestOptions;
+
+export interface GuestTripsRequestOptions extends BookingRequestOptions {
+  status?: BookingStatus;
+  group?: BookingStatusGroup;
+}
+
+function buildBookingListQuery(params?: {
+  status?: BookingStatus;
+  group?: BookingStatusGroup;
+}): string {
+  if (!params) {
+    return "";
+  }
+
+  const searchParams = new URLSearchParams();
+  if (params.status) {
+    searchParams.set("status", params.status);
+  }
+  if (params.group) {
+    searchParams.set("group", params.group);
+  }
+
+  const query = searchParams.toString();
+  return query.length > 0 ? `?${query}` : "";
+}
 
 export function formatUtcDateTime(isoTimestamp: string): string {
   const trimmed = isoTimestamp.trim();
@@ -495,10 +681,12 @@ export function createBookingRequest(
 }
 
 export function fetchGuestTrips(
-  options?: BookingRequestOptions,
+  options?: GuestTripsRequestOptions,
 ): Promise<BookingApiResult<GuestTripsResponse>> {
+  const query = buildBookingListQuery(options);
+
   return requestBookingJson(
-    "/api/v1/bookings/trips",
+    `/api/v1/bookings/trips${query}`,
     "GET",
     guestTripsResponseSchema,
     undefined,
@@ -561,13 +749,38 @@ export function fetchGuestBookingDetail(
   );
 }
 
+export function fetchGuestBookingCancelPreview(
+  bookingId: string,
+  options?: BookingRequestOptions,
+): Promise<BookingApiResult<CancelBookingPreviewResponse>> {
+  return requestBookingJson(
+    `/api/v1/bookings/${encodeURIComponent(bookingId)}/cancel-preview`,
+    "GET",
+    cancelBookingPreviewResponseSchema,
+    undefined,
+    options,
+  );
+}
+
+export function cancelGuestBooking(
+  bookingId: string,
+  input?: GuestCancelBookingInput,
+  options?: BookingRequestOptions,
+): Promise<BookingApiResult<BookingRequestResponse>> {
+  return requestBookingJson(
+    `/api/v1/bookings/${encodeURIComponent(bookingId)}/cancel`,
+    "POST",
+    bookingRequestResponseSchema,
+    input,
+    options,
+  );
+}
+
 export function fetchHostBookings(
-  params?: { status?: BookingStatus },
+  params?: { status?: BookingStatus; group?: BookingStatusGroup },
   options?: BookingRequestOptions,
 ): Promise<BookingApiResult<HostBookingsResponse>> {
-  const query = params?.status
-    ? `?${new URLSearchParams({ status: params.status }).toString()}`
-    : "";
+  const query = buildBookingListQuery(params);
 
   return requestBookingJson(
     `/api/v1/host/bookings${query}`,
@@ -611,6 +824,20 @@ export function declineHostBooking(
 ): Promise<BookingApiResult<HostBookingResponse>> {
   return requestBookingJson(
     `/api/v1/host/bookings/${encodeURIComponent(bookingId)}/decline`,
+    "POST",
+    hostBookingResponseSchema,
+    input,
+    options,
+  );
+}
+
+export function cancelHostBooking(
+  bookingId: string,
+  input: HostCancelBookingInput,
+  options?: BookingRequestOptions,
+): Promise<BookingApiResult<HostBookingResponse>> {
+  return requestBookingJson(
+    `/api/v1/host/bookings/${encodeURIComponent(bookingId)}/cancel`,
     "POST",
     hostBookingResponseSchema,
     input,

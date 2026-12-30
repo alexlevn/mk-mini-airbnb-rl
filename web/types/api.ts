@@ -337,7 +337,37 @@ export type BookingStatus =
   | "expired"
   | "completed";
 
+export type BookingStatusGroup =
+  | "pending"
+  | "upcoming"
+  | "completed"
+  | "cancelled";
+
 export type CancelPenaltyType = "free_cancel" | "late_cancel";
+
+export interface CancelBookingPreview {
+  booking_id: string;
+  status: "pending" | "confirmed";
+  cancellation_policy: CancellationPolicy;
+  cancel_penalty_type: CancelPenaltyType;
+  cancel_penalty_cents: number;
+  total_price_cents: number;
+  nightly_price_snapshot_cents: number;
+  free_cancel_deadline: string | null;
+  evaluated_at: string;
+}
+
+export interface CancelBookingPreviewResponse {
+  preview: CancelBookingPreview;
+}
+
+export interface GuestCancelBookingInput {
+  cancel_reason?: string | null;
+}
+
+export interface HostCancelBookingInput {
+  cancel_reason: string;
+}
 
 export interface BookingListingSummary {
   id: string;

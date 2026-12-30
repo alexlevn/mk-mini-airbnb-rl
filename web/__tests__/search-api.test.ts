@@ -139,7 +139,8 @@ describe("search constants and pure helpers", () => {
     expect(MAX_STAY_NIGHTS).toBe(365);
     expect(CANCELLATION_POLICY_DESCRIPTIONS.flexible).toContain("24 hours");
     expect(CANCELLATION_POLICY_DESCRIPTIONS.moderate).toContain("5 days");
-    expect(CANCELLATION_POLICY_DESCRIPTIONS.strict).toContain("7 days");
+    expect(CANCELLATION_POLICY_DESCRIPTIONS.strict).toContain("48 hours");
+    expect(CANCELLATION_POLICY_DESCRIPTIONS.strict).toContain("14 days");
   });
 
   it("calculates UTC stay nights for valid half-open ranges and rejects invalid ranges", () => {
