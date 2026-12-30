@@ -1,8 +1,15 @@
 import fs from "node:fs";
 import { serve } from "@hono/node-server";
-import { parseConfig } from "@mini-airbnb/core";
+import {
+  createMailerTransport,
+  parseConfig,
+  sendBookingExpiredEmail,
+  startPeriodicMaintenanceJob,
+  type BookingExpiredEmailParams,
+} from "@mini-airbnb/core";
 import { createDbPool, pingDatabase } from "@mini-airbnb/db";
 import { createApp } from "./app.js";
+import { runMaintenanceOnce } from "./routes/internal.js";
 
 const SHUTDOWN_TIMEOUT_MS = 5_000;
 
@@ -12,18 +19,43 @@ fs.mkdirSync(config.uploadsDir, { recursive: true });
 
 // Pool connects lazily so the HTTP server boots even if Postgres is momentarily restarting.
 const { pool, db } = createDbPool(config.databaseUrl);
+const mailerConfig = {
+  host: config.smtpHost,
+  port: config.smtpPort,
+};
+const maintenanceMailerTransport = createMailerTransport(mailerConfig);
+const sendExpiredEmail = (params: BookingExpiredEmailParams): Promise<void> =>
+  sendBookingExpiredEmail(maintenanceMailerTransport, params);
 
 const app = createApp({
   db,
   pingDb: () => pingDatabase(db),
-  mailerConfig: {
-    host: config.smtpHost,
-    port: config.smtpPort,
-  },
+  mailerConfig,
   corsOrigins: config.corsOrigins,
+  nodeEnv: config.nodeEnv,
   webBaseUrl: config.webBaseUrl,
   uploadsDir: config.uploadsDir,
   cookieSecure: config.nodeEnv === "production",
+  sendBookingExpiredEmail: sendExpiredEmail,
+});
+
+const maintenanceJob = startPeriodicMaintenanceJob({
+  intervalMs: config.maintenanceIntervalMs,
+  run: (now) =>
+    runMaintenanceOnce(
+      {
+        db,
+        webBaseUrl: config.webBaseUrl,
+        sendBookingExpiredEmail: sendExpiredEmail,
+      },
+      now,
+    ),
+  onError: (err) => {
+    console.error(
+      "[api] maintenance job error:",
+      err instanceof Error ? err.message : "unknown error",
+    );
+  },
 });
 
 const server = serve(
@@ -44,6 +76,7 @@ async function shutdown(signal: string): Promise<void> {
   }
   shuttingDown = true;
   console.log(`[api] received ${signal}, shutting down...`);
+  maintenanceJob.stop();
 
   const forceExitTimer = setTimeout(() => {
     console.error("[api] forced shutdown after timeout.");

@@ -63,6 +63,8 @@ export interface GuestBookingDetailDto extends GuestBookingSummaryDto {
   readonly confirmed_at: string | null;
   readonly cancelled_at: string | null;
   readonly updated_at: string;
+  readonly full_address?: string;
+  readonly check_in_instructions?: string | null;
 }
 
 export interface BookingRequestResponseDto {
@@ -83,7 +85,7 @@ export interface BookingRouteDeps {
 
 // Explicitly project only public stay and host fields so private address, instructions, email,
 // and phone are structurally absent from pending booking and trip payloads (AC-P0-4.3).
-function toBookingListingSummaryDto(
+export function toBookingListingSummaryDto(
   listing: BookingListingSummaryRecord,
 ): BookingListingSummaryDto {
   return {
@@ -130,7 +132,7 @@ export function toGuestBookingSummaryDto(
 
 export function toGuestBookingDetailDto(record: GuestBookingDetailRecord): GuestBookingDetailDto {
   const { booking } = record;
-  return {
+  const base: GuestBookingDetailDto = {
     ...toGuestBookingSummaryDto(record),
     guest_note: booking.guestNote,
     host_decline_reason: booking.hostDeclineReason,
@@ -141,6 +143,17 @@ export function toGuestBookingDetailDto(record: GuestBookingDetailRecord): Guest
     cancelled_at: booking.cancelledAt ? booking.cancelledAt.toISOString() : null,
     updated_at: booking.updatedAt.toISOString(),
   };
+
+  // Omit private access keys entirely unless unlocked by confirmed/completed status.
+  if (record.privateAccess !== null) {
+    return {
+      ...base,
+      full_address: record.privateAccess.fullAddress,
+      check_in_instructions: record.privateAccess.checkInInstructions,
+    };
+  }
+
+  return base;
 }
 
 function mapParseBodyError<T>(

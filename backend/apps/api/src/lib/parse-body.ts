@@ -67,6 +67,31 @@ async function readBoundedText(
   return { ok: true, text: new TextDecoder().decode(merged) };
 }
 
+function validateParsedJson<T>(
+  raw: unknown,
+  schema: ZodType<T>,
+): ParseBodyResult<T> {
+  const parsed = schema.safeParse(raw);
+  if (!parsed.success) {
+    return {
+      ok: false,
+      reason: "schema",
+      message: "Request body failed validation.",
+      details: {
+        issues: parsed.error.issues.map((issue) => ({
+          path: issue.path.join("."),
+          message: issue.message,
+        })),
+      },
+    };
+  }
+
+  return {
+    ok: true,
+    data: parsed.data,
+  };
+}
+
 export async function parseBody<T>(
   request: Request,
   schema: ZodType<T>,
@@ -93,23 +118,38 @@ export async function parseBody<T>(
     };
   }
 
-  const parsed = schema.safeParse(raw);
-  if (!parsed.success) {
+  return validateParsedJson(raw, schema);
+}
+
+export async function parseOptionalBody<T>(
+  request: Request,
+  schema: ZodType<T>,
+  options: ParseBodyOptions = {},
+): Promise<ParseBodyResult<T>> {
+  const maxBytes = options.maxBytes ?? DEFAULT_MAX_JSON_BYTES;
+  const bounded = await readBoundedText(request, maxBytes);
+  if (!bounded.ok) {
     return {
       ok: false,
-      reason: "schema",
-      message: "Request body failed validation.",
-      details: {
-        issues: parsed.error.issues.map((issue) => ({
-          path: issue.path.join("."),
-          message: issue.message,
-        })),
-      },
+      reason: "too_large",
+      message: "Request body exceeds maximum allowed size.",
     };
   }
 
-  return {
-    ok: true,
-    data: parsed.data,
-  };
+  let raw: unknown;
+  if (bounded.text.trim().length === 0) {
+    raw = {};
+  } else {
+    try {
+      raw = JSON.parse(bounded.text);
+    } catch {
+      return {
+        ok: false,
+        reason: "json",
+        message: "Request body must be valid JSON.",
+      };
+    }
+  }
+
+  return validateParsedJson(raw, schema);
 }

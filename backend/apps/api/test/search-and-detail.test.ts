@@ -818,15 +818,14 @@ describe("Public listing search, detail, and quote endpoints", () => {
   });
 
   describe("AC-P0-4.3: Public listing detail, calendar merge & strict privacy", () => {
-    it("hides full_address, check_in_instructions, host email/phone, and block reasons across anonymous, guest, and other signed-in callers", async () => {
-      const callerHeadersList: ReadonlyArray<readonly [string, Record<string, string>]> = [
+    it("hides full_address, check_in_instructions, host email/phone, and block reasons for unprivileged callers while unlocking address for the host on detail only", async () => {
+      const unprivilegedCallers: ReadonlyArray<readonly [string, Record<string, string>]> = [
         ["anonymous", {}],
         ["signed-in guest (bearer)", { Authorization: `Bearer ${guest.token}` }],
         ["signed-in other user (cookie)", { Cookie: otherUser.cookie }],
-        ["signed-in host (bearer)", { Authorization: `Bearer ${host.token}` }],
       ];
 
-      for (const [label, headers] of callerHeadersList) {
+      for (const [label, headers] of unprivilegedCallers) {
         // 1. Public list response.
         const listRes = await app.request(`/api/v1/listings?q=${encodeURIComponent(runTag)}`, {
           headers,
@@ -894,6 +893,45 @@ describe("Public listing search, detail, and quote endpoints", () => {
         expect(quoteRaw).not.toContain(SECRET_HOST_PHONE);
         expect(quoteRaw).not.toContain(SECRET_BLOCK_REASON);
       }
+
+      // Signed-in host still gets sanitized list & quote responses, while detail unlocks full_address & check_in_instructions.
+      const hostHeaders = { Authorization: `Bearer ${host.token}` };
+      const hostListRes = await app.request(`/api/v1/listings?q=${encodeURIComponent(runTag)}`, {
+        headers: hostHeaders,
+      });
+      expect(hostListRes.status).toBe(200);
+      const hostListRaw = await hostListRes.text();
+      expect(hostListRaw).not.toContain("full_address");
+      expect(hostListRaw).not.toContain("check_in_instructions");
+      expect(hostListRaw).not.toContain(SECRET_ADDRESS);
+      expect(hostListRaw).not.toContain(SECRET_CHECK_IN);
+      expect(hostListRaw).not.toContain(host.user.email);
+      expect(hostListRaw).not.toContain(SECRET_HOST_PHONE);
+      expect(hostListRaw).not.toContain(SECRET_BLOCK_REASON);
+
+      const hostQuoteRes = await app.request(
+        `/api/v1/listings/${villaA.id}/quote?check_in=2027-07-09&check_out=2027-07-12&guests=2`,
+        { headers: hostHeaders },
+      );
+      expect(hostQuoteRes.status).toBe(200);
+      const hostQuoteRaw = await hostQuoteRes.text();
+      expect(hostQuoteRaw).not.toContain("full_address");
+      expect(hostQuoteRaw).not.toContain("check_in_instructions");
+      expect(hostQuoteRaw).not.toContain(SECRET_ADDRESS);
+      expect(hostQuoteRaw).not.toContain(SECRET_CHECK_IN);
+
+      const hostDetailRes = await app.request(`/api/v1/listings/${villaA.id}?month=2027-07`, {
+        headers: hostHeaders,
+      });
+      expect(hostDetailRes.status).toBe(200);
+      expect(hostDetailRes.headers.get("cache-control")).toBe("no-store");
+      const hostDetailRaw = await hostDetailRes.text();
+      expect(hostDetailRaw).not.toContain(host.user.email);
+      expect(hostDetailRaw).not.toContain(SECRET_HOST_PHONE);
+      expect(hostDetailRaw).not.toContain(SECRET_BLOCK_REASON);
+      const hostDetailBody = JSON.parse(hostDetailRaw) as PublicListingDetailResponseDto;
+      expect(hostDetailBody.listing.full_address).toBe(SECRET_ADDRESS);
+      expect(hostDetailBody.listing.check_in_instructions).toBe(SECRET_CHECK_IN);
 
       // Omitting month defaults to the injected UTC clock's current month (2027-07).
       const defaultMonthRes = await app.request(`/api/v1/listings/${villaA.id}`);
@@ -992,6 +1030,8 @@ describe("Public listing search, detail, and quote endpoints", () => {
       };
       expect(Object.keys(detailBody).sort()).toEqual(detailRespKeys);
       expect(Object.keys(detailBody.listing).sort()).toEqual(detailKeys);
+      expect("full_address" in detailBody.listing).toBe(false);
+      expect("check_in_instructions" in detailBody.listing).toBe(false);
       expect(Object.keys(detailBody.listing.host).sort()).toEqual(hostKeys);
       expect(Object.keys(detailBody.listing.photos[0] ?? {}).sort()).toEqual(photoKeys);
       expect(Object.keys(detailBody.calendar).sort()).toEqual(calendarKeys);

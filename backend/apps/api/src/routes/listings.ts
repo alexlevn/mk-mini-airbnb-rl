@@ -30,6 +30,7 @@ import {
   findListingsByHostId,
   findPublishedListingDetailById,
   findPublishedListingQuoteContext,
+  hasConfirmedOrCompletedBookingForListing,
   reorderListingPhotos,
   searchPublishedListingsWithPhotos,
   setListingCoverPhoto,
@@ -120,6 +121,8 @@ export interface PublicListingHostDto {
 
 export interface PublicListingDetailDto extends PublicListingSummaryDto {
   readonly host: PublicListingHostDto;
+  readonly full_address?: string;
+  readonly check_in_instructions?: string | null;
 }
 
 export interface PublicListingCalendarMonthDto {
@@ -249,14 +252,28 @@ export function toPublicListingHostDto(host: PublicListingHostSummary): PublicLi
   };
 }
 
-export function toPublicListingDetailDto(detail: PublicListingDetailRecord): PublicListingDetailDto {
-  return {
+export function toPublicListingDetailDto(
+  detail: PublicListingDetailRecord,
+  includePrivateAccess = false,
+): PublicListingDetailDto {
+  const base: PublicListingDetailDto = {
     ...toPublicListingSummaryDto({
       listing: detail.listing,
       photos: detail.photos,
     }),
     host: toPublicListingHostDto(detail.host),
   };
+
+  // Only include private address and check-in instructions for the host or guests with a confirmed/completed booking.
+  if (includePrivateAccess) {
+    return {
+      ...base,
+      full_address: detail.listing.fullAddress,
+      check_in_instructions: detail.listing.checkInInstructions,
+    };
+  }
+
+  return base;
 }
 
 export function toListingQuoteDto(quote: StayQuoteResult): ListingQuoteDto {
@@ -858,8 +875,14 @@ export function publicListingRoutes(deps: PublicListingRouteDeps): Hono<AppEnv> 
       return jsonError(c, 404, "NOT_FOUND", "Listing not found.", {});
     }
 
+    const authUser = c.get("authUser");
+    const includePrivateAccess =
+      authUser !== null &&
+      (authUser.id === detail.listing.hostId ||
+        (await hasConfirmedOrCompletedBookingForListing(deps.db, detail.listing.id, authUser.id)));
+
     const response: PublicListingDetailResponseDto = {
-      listing: toPublicListingDetailDto(detail),
+      listing: toPublicListingDetailDto(detail, includePrivateAccess),
       calendar: {
         month: detail.month,
         unavailable_dates: [...detail.unavailableDates],

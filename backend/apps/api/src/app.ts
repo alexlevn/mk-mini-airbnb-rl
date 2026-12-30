@@ -3,6 +3,9 @@ import { cors } from "hono/cors";
 import {
   DEFAULT_CONFIG,
   createMailerTransport,
+  sendBookingConfirmedEmail as sendBookingConfirmedEmailViaTransport,
+  sendBookingDeclinedEmail as sendBookingDeclinedEmailViaTransport,
+  sendBookingExpiredEmail as sendBookingExpiredEmailViaTransport,
   sendBookingRequestEmail as sendBookingRequestEmailViaTransport,
   sendPasswordResetEmail,
   type MailerConfig,
@@ -14,6 +17,13 @@ import { authRoutes, type SendResetEmailFn } from "./routes/auth.js";
 import { bookingRoutes, type SendBookingRequestEmailFn } from "./routes/bookings.js";
 import { hostCalendarRoutes } from "./routes/calendar.js";
 import { healthRoutes } from "./routes/health.js";
+import {
+  hostBookingRoutes,
+  type SendBookingConfirmedEmailFn,
+  type SendBookingDeclinedEmailFn,
+  type SendBookingExpiredEmailFn,
+} from "./routes/host-bookings.js";
+import { internalRoutes, type NodeEnvMode } from "./routes/internal.js";
 import { hostListingRoutes, publicListingRoutes } from "./routes/listings.js";
 import { profileRoutes, userProfileRoutes } from "./routes/profile.js";
 import { uploadRoutes } from "./routes/uploads.js";
@@ -23,22 +33,40 @@ export interface AppDeps {
   readonly pingDb: () => Promise<void>;
   readonly mailerConfig: MailerConfig;
   readonly corsOrigins: readonly string[];
+  readonly nodeEnv?: NodeEnvMode;
   readonly webBaseUrl?: string;
   readonly uploadsDir?: string;
   readonly cookieSecure?: boolean;
   readonly sendResetEmail?: SendResetEmailFn;
   readonly sendBookingRequestEmail?: SendBookingRequestEmailFn;
+  readonly sendBookingConfirmedEmail?: SendBookingConfirmedEmailFn;
+  readonly sendBookingDeclinedEmail?: SendBookingDeclinedEmailFn;
+  readonly sendBookingExpiredEmail?: SendBookingExpiredEmailFn;
   readonly confirmedDatesProvider?: ConfirmedDatesProvider;
   readonly now?: () => Date;
+}
+
+function resolveDefaultNodeEnv(): NodeEnvMode {
+  const raw = process.env.NODE_ENV;
+  if (raw === "production" || raw === "test" || raw === "development") {
+    return raw;
+  }
+  return DEFAULT_CONFIG.nodeEnv;
 }
 
 export function createApp(deps: AppDeps): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
   const allowedOrigins = new Set(deps.corsOrigins.map((origin) => origin.toLowerCase()));
+  const nodeEnv = deps.nodeEnv ?? resolveDefaultNodeEnv();
   const webBaseUrl = deps.webBaseUrl ?? DEFAULT_CONFIG.webBaseUrl;
   const uploadsDir = deps.uploadsDir ?? DEFAULT_CONFIG.uploadsDir;
   const cookieSecure = deps.cookieSecure ?? false;
-  const needsDefaultMailer = !deps.sendResetEmail || !deps.sendBookingRequestEmail;
+  const needsDefaultMailer =
+    !deps.sendResetEmail ||
+    !deps.sendBookingRequestEmail ||
+    !deps.sendBookingConfirmedEmail ||
+    !deps.sendBookingDeclinedEmail ||
+    !deps.sendBookingExpiredEmail;
   const mailerTransport = needsDefaultMailer ? createMailerTransport(deps.mailerConfig) : null;
   const sendResetEmail: SendResetEmailFn =
     deps.sendResetEmail ??
@@ -55,6 +83,30 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
         throw new Error("Mailer transport is not configured.");
       }
       return sendBookingRequestEmailViaTransport(mailerTransport, params);
+    });
+  const sendBookingConfirmedEmail: SendBookingConfirmedEmailFn =
+    deps.sendBookingConfirmedEmail ??
+    ((params) => {
+      if (!mailerTransport) {
+        throw new Error("Mailer transport is not configured.");
+      }
+      return sendBookingConfirmedEmailViaTransport(mailerTransport, params);
+    });
+  const sendBookingDeclinedEmail: SendBookingDeclinedEmailFn =
+    deps.sendBookingDeclinedEmail ??
+    ((params) => {
+      if (!mailerTransport) {
+        throw new Error("Mailer transport is not configured.");
+      }
+      return sendBookingDeclinedEmailViaTransport(mailerTransport, params);
+    });
+  const sendBookingExpiredEmail: SendBookingExpiredEmailFn =
+    deps.sendBookingExpiredEmail ??
+    ((params) => {
+      if (!mailerTransport) {
+        throw new Error("Mailer transport is not configured.");
+      }
+      return sendBookingExpiredEmailViaTransport(mailerTransport, params);
     });
 
   app.use(
@@ -148,6 +200,30 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
       webBaseUrl,
       sendBookingRequestEmail,
       confirmedDatesProvider: deps.confirmedDatesProvider,
+      now: deps.now,
+    }),
+  );
+
+  app.route(
+    "/api/v1/host/bookings",
+    hostBookingRoutes({
+      db: deps.db,
+      webBaseUrl,
+      sendBookingConfirmedEmail,
+      sendBookingDeclinedEmail,
+      sendBookingExpiredEmail,
+      confirmedDatesProvider: deps.confirmedDatesProvider,
+      now: deps.now,
+    }),
+  );
+
+  app.route(
+    "/api/v1/internal",
+    internalRoutes({
+      db: deps.db,
+      nodeEnv,
+      webBaseUrl,
+      sendBookingExpiredEmail,
       now: deps.now,
     }),
   );
