@@ -175,7 +175,7 @@ function validateDraft(draft: FilterDraft): {
   if (trimmedMinPrice.length > 0) {
     const cents = parseUsdDollarsToCents(trimmedMinPrice);
     if (cents === null || cents > MAX_LISTING_PRICE_CENTS) {
-      errors.minPrice = "Enter a valid non-negative USD amount.";
+      errors.minPrice = "Minimum price must be a valid non-negative USD amount.";
     } else {
       parsedMinCents = cents;
     }
@@ -186,7 +186,7 @@ function validateDraft(draft: FilterDraft): {
   if (trimmedMaxPrice.length > 0) {
     const cents = parseUsdDollarsToCents(trimmedMaxPrice);
     if (cents === null || cents > MAX_LISTING_PRICE_CENTS) {
-      errors.maxPrice = "Enter a valid non-negative USD amount.";
+      errors.maxPrice = "Maximum price must be a valid non-negative USD amount.";
     } else {
       parsedMaxCents = cents;
     }
@@ -289,6 +289,7 @@ export function ExploreStaysWorkspace({
 
   const requestAbortRef = useRef<AbortController | null>(null);
   const requestSeqRef = useRef(0);
+  const retryInFlightRef = useRef(false);
 
   const hasMatchingDraft =
     draftOverride !== null && draftOverride.baseFiltersKey === initialFiltersKey;
@@ -331,6 +332,7 @@ export function ExploreStaysWorkspace({
   async function runSearch(
     nextFilters: PublicListingSearchFilters,
     syncUrl: boolean,
+    isRetry = false,
   ): Promise<void> {
     if (syncUrl) {
       syncBrowserUrl(nextFilters);
@@ -340,6 +342,7 @@ export function ExploreStaysWorkspace({
     const controller = new AbortController();
     requestAbortRef.current = controller;
     const seq = ++requestSeqRef.current;
+    retryInFlightRef.current = isRetry;
 
     setIsSearching(true);
 
@@ -411,6 +414,7 @@ export function ExploreStaysWorkspace({
         requestAbortRef.current = null;
       }
       if (seq === requestSeqRef.current) {
+        retryInFlightRef.current = false;
         setIsSearching(false);
       }
     }
@@ -465,12 +469,16 @@ export function ExploreStaysWorkspace({
   }
 
   function handleRetry(): void {
-    void runSearch(appliedFilters, false);
+    if (retryInFlightRef.current) {
+      return;
+    }
+
+    void runSearch(appliedFilters, false, true);
   }
 
   const activeFilters = hasActiveFilters(appliedFilters);
-  const validationMessages = Object.values(validationErrors).filter(
-    (message): message is string => Boolean(message),
+  const validationEntries = Object.entries(validationErrors).filter(
+    (entry): entry is [string, string] => Boolean(entry[1]),
   );
 
   return (
@@ -495,22 +503,17 @@ export function ExploreStaysWorkspace({
                 {formatStayCount(listings.length)}
               </span>
             ) : null}
+            {activeFilters ? (
+              <span className="inline-flex items-center rounded-full border border-accent/30 bg-accent/10 px-2.5 py-0.5 text-xs font-semibold text-accent">
+                Filtered
+              </span>
+            ) : null}
           </div>
           <p className="text-sm leading-relaxed text-ink-muted">
             Search published stays by destination, dates, guests, nightly rate,
             property type, and amenities.
           </p>
         </div>
-
-        {activeFilters ? (
-          <button
-            type="button"
-            onClick={handleClearFilters}
-            className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-xl border border-border bg-surface px-4 py-2 text-sm font-semibold text-ink transition-colors hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-          >
-            Clear filters
-          </button>
-        ) : null}
       </div>
 
       <form
@@ -568,7 +571,7 @@ export function ExploreStaysWorkspace({
               aria-describedby={
                 validationErrors.dates ? "explore-dates-error" : undefined
               }
-              className="mt-1.5 min-h-11 w-full rounded-xl border border-border bg-surface-elevated px-3 py-2 text-sm text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+              className="mt-1.5 min-h-11 w-full min-w-0 rounded-xl border border-border bg-surface-elevated px-3 py-2 text-sm text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
             />
           </div>
 
@@ -593,7 +596,7 @@ export function ExploreStaysWorkspace({
               aria-describedby={
                 validationErrors.dates ? "explore-dates-error" : undefined
               }
-              className="mt-1.5 min-h-11 w-full rounded-xl border border-border bg-surface-elevated px-3 py-2 text-sm text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+              className="mt-1.5 min-h-11 w-full min-w-0 rounded-xl border border-border bg-surface-elevated px-3 py-2 text-sm text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
             />
           </div>
 
@@ -794,16 +797,19 @@ export function ExploreStaysWorkspace({
           <div className="mt-2.5 flex flex-wrap gap-2">
             {LISTING_AMENITIES.map((amenity) => {
               const checked = draft.amenities.includes(amenity);
+              const checkboxId = `explore-amenity-${amenity}`;
               return (
                 <label
                   key={amenity}
+                  htmlFor={checkboxId}
                   className={
                     checked
-                      ? "inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border border-accent bg-accent/10 px-3 py-2 text-xs font-semibold text-accent transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-accent"
-                      : "inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border border-border bg-surface-elevated px-3 py-2 text-xs font-medium text-ink transition-colors hover:bg-surface-subtle has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-accent"
+                      ? "inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border border-accent bg-accent/10 px-3 py-2 text-xs font-semibold text-accent transition-colors has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-accent"
+                      : "inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border border-border bg-surface-elevated px-3 py-2 text-xs font-medium text-ink transition-colors hover:bg-surface-subtle has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-accent"
                   }
                 >
                   <input
+                    id={checkboxId}
                     type="checkbox"
                     name="amenities"
                     value={amenity}
@@ -834,15 +840,15 @@ export function ExploreStaysWorkspace({
           </button>
         </div>
 
-        {validationMessages.length > 0 ? (
+        {validationEntries.length > 0 ? (
           <div
             role="alert"
             className="rounded-xl border border-danger-border bg-danger-surface px-4 py-3 text-sm text-danger"
           >
             <p className="font-semibold">Please fix the filter fields above:</p>
             <ul className="mt-1 list-disc space-y-0.5 pl-5 text-xs">
-              {validationMessages.map((message) => (
-                <li key={message}>{message}</li>
+              {validationEntries.map(([field, message]) => (
+                <li key={field}>{message}</li>
               ))}
             </ul>
           </div>
