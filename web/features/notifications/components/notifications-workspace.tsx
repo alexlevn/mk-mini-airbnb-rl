@@ -1,8 +1,8 @@
 "use client";
 
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { formatUtcDateTime } from "@/lib/api/bookings";
 import { isAbortError } from "@/lib/api/health";
 import {
@@ -253,6 +253,9 @@ export function NotificationsWorkspace({
             error: null,
             hasLoaded: true,
           });
+          if (source === "manual") {
+            setActionError(null);
+          }
           dispatchNotificationsUpdated(result.data.unread_count);
           return;
         }
@@ -557,7 +560,12 @@ export function NotificationsWorkspace({
   );
 
   const handleMarkAllRead = useCallback(async () => {
-    if (unreadCount === 0 || markAllLockRef.current) {
+    // Wait for any in-flight per-item mark-read request so its older unread_count cannot overwrite 0.
+    if (
+      unreadCount === 0 ||
+      markAllLockRef.current ||
+      itemActionLocksRef.current.size > 0
+    ) {
       return;
     }
 
@@ -684,9 +692,13 @@ export function NotificationsWorkspace({
               void handleMarkAllRead();
             }}
             disabled={
-              !isHydrated || unreadCount === 0 || isMarkingAll || isRefreshing
+              !isHydrated ||
+              unreadCount === 0 ||
+              isMarkingAll ||
+              isRefreshing ||
+              isAnyItemBusy
             }
-            className={`inline-flex min-h-11 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-border bg-surface-elevated px-3.5 py-2 text-sm font-semibold text-ink transition-colors hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${unreadCount === 0 || isMarkingAll || isRefreshing ? "cursor-not-allowed opacity-60" : ""}`}
+            className={`inline-flex min-h-11 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-border bg-surface-elevated px-3.5 py-2 text-sm font-semibold text-ink transition-colors hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${unreadCount === 0 || isMarkingAll || isRefreshing || isAnyItemBusy ? "cursor-not-allowed opacity-60" : ""}`}
           >
             {isMarkingAll ? "Marking..." : "Mark all as read"}
           </button>
@@ -696,8 +708,8 @@ export function NotificationsWorkspace({
             onClick={() => {
               void loadNotifications("manual");
             }}
-            disabled={!isHydrated || isRefreshing || isMarkingAll}
-            className={`inline-flex min-h-11 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-border bg-surface-elevated px-3.5 py-2 text-sm font-semibold text-ink transition-colors hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${isRefreshing || isMarkingAll ? "cursor-not-allowed opacity-60" : ""}`}
+            disabled={!isHydrated || isRefreshing || isMarkingAll || isAnyItemBusy}
+            className={`inline-flex min-h-11 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-border bg-surface-elevated px-3.5 py-2 text-sm font-semibold text-ink transition-colors hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${isRefreshing || isMarkingAll || isAnyItemBusy ? "cursor-not-allowed opacity-60" : ""}`}
           >
             {isRefreshing ? "Refreshing..." : "Refresh"}
           </button>

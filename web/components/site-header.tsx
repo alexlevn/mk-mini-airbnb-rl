@@ -197,7 +197,7 @@ export function SiteHeader({ apiBaseUrl, initialSession }: SiteHeaderProps) {
     };
 
     const handleNotificationsUpdated = (event: Event) => {
-      if (!active) {
+      if (!active || stopped) {
         return;
       }
       const customEvent = event as CustomEvent<NotificationsUpdatedEventDetail>;
