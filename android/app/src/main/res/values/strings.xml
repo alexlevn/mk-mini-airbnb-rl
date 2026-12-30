@@ -476,8 +476,13 @@
     <string name="trips_detail_created_title">Booking request sent</string>
     <string name="trips_detail_created_message">Your request is waiting for the host\'s response.</string>
     <string name="trips_detail_requested_at">Requested %1$s</string>
+    <string name="trips_detail_confirmed_at">Confirmed %1$s</string>
     <string name="trips_detail_privacy_title">Address &amp; check-in privacy</string>
     <string name="trips_detail_privacy_notice">Exact street address and check-in instructions are shared after the host confirms your booking.</string>
+    <string name="trips_detail_address_unlocked_title">Address &amp; check-in details</string>
+    <string name="trips_detail_address_label">Street address</string>
+    <string name="trips_detail_checkin_instructions_label">Check-in instructions</string>
+    <string name="trips_detail_checkin_instructions_empty">No special check-in instructions provided.</string>
     <string name="trips_detail_section_schedule">Trip schedule</string>
     <string name="trips_detail_label_nights">Stay length</string>
     <string name="trips_detail_label_guest_note">Message for host</string>

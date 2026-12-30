@@ -19,9 +19,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.CircularProgressIndicator
@@ -81,6 +84,13 @@ fun TripDetailScreen(
 ) {
     val booking = uiState.booking
     val isBusy = uiState.isLoading || uiState.isRefreshing
+    val unlockedAddress = remember(booking?.status, booking?.fullAddress) {
+        if (booking?.hasUnlockedAddress == true) {
+            booking.fullAddress?.trim()?.takeIf { it.isNotEmpty() }
+        } else {
+            null
+        }
+    }
 
     Column(modifier = modifier.fillMaxSize()) {
         // Parent shell Scaffold already consumes status bar insets; zero insets here prevents double padding.
@@ -209,7 +219,14 @@ fun TripDetailScreen(
                             )
                         }
 
-                        if (booking.status != BookingStatus.CONFIRMED &&
+                        if (unlockedAddress != null) {
+                            item(key = "unlocked_address", contentType = "unlocked_address") {
+                                TripDetailUnlockedAddressCard(
+                                    fullAddress = unlockedAddress,
+                                    checkInInstructions = booking.checkInInstructions
+                                )
+                            }
+                        } else if (booking.status != BookingStatus.CONFIRMED &&
                             booking.status != BookingStatus.COMPLETED
                         ) {
                             item(key = "privacy", contentType = "privacy") {
@@ -364,6 +381,11 @@ private fun TripDetailStatusCard(booking: GuestBookingDetail) {
             null
         }
     }
+    val formattedConfirmedAt = remember(booking.confirmedAt) {
+        booking.confirmedAt?.trim()?.takeIf { it.isNotEmpty() }?.let { raw ->
+            formatUtcTimestamp(raw) ?: raw
+        }
+    }
 
     TripCardContainer {
         BookingStatusBadge(status = booking.status)
@@ -390,6 +412,26 @@ private fun TripDetailStatusCard(booking: GuestBookingDetail) {
                     text = stringResource(R.string.trips_expires_at, formattedExpiresAt),
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.primary
+                )
+            }
+        }
+
+        if (formattedConfirmedAt != null) {
+            Row(
+                modifier = Modifier.semantics(mergeDescendants = true) {},
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Check,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.secondary,
+                    modifier = Modifier.size(16.dp)
+                )
+                Text(
+                    text = stringResource(R.string.trips_detail_confirmed_at, formattedConfirmedAt),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.secondary
                 )
             }
         }
@@ -437,6 +479,90 @@ private fun TripDetailStayCard(booking: GuestBookingDetail, coverUrl: String?) {
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+        }
+    }
+}
+
+@Composable
+private fun TripDetailUnlockedAddressCard(fullAddress: String, checkInInstructions: String?) {
+    val normalizedInstructions = remember(checkInInstructions) {
+        checkInInstructions?.trim()?.takeIf { it.isNotEmpty() }
+    }
+
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .semantics(mergeDescendants = true) {},
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.LocationOn,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier.size(20.dp)
+                )
+                Text(
+                    text = stringResource(R.string.trips_detail_address_unlocked_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                )
+            }
+
+            SelectionContainer {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.semantics(mergeDescendants = true) {},
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.trips_detail_address_label),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                        )
+                        Text(
+                            text = fullAddress,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                        )
+                    }
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+
+                    Column(
+                        modifier = Modifier.semantics(mergeDescendants = true) {},
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.trips_detail_checkin_instructions_label),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                        )
+                        Text(
+                            text = normalizedInstructions
+                                ?: stringResource(R.string.trips_detail_checkin_instructions_empty),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -880,6 +1006,65 @@ private fun TripDetailScreenDarkPreview() {
     )
 
     MiniAirbnbTheme(darkTheme = true) {
+        TripDetailScreen(
+            uiState = TripDetailUiState(
+                bookingId = sampleBooking.id,
+                booking = sampleBooking,
+                hasLoaded = true
+            ),
+            justCreated = false,
+            resolveMediaUrl = { null },
+            onNavigateBack = {},
+            onRefresh = {},
+            onRetry = {}
+        )
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun TripDetailScreenConfirmedPreview() {
+    val sampleBooking = GuestBookingDetail(
+        id = "bkg-3",
+        listingId = "lst-1",
+        guestId = "usr-1",
+        checkIn = "2027-06-10",
+        checkOut = "2027-06-13",
+        nights = 3,
+        guestsCount = 2,
+        nightlyPriceSnapshotCents = 14_500L,
+        cleaningFeeSnapshotCents = 3_500L,
+        totalPriceCents = 47_000L,
+        cancellationPolicySnapshot = CancellationPolicy.MODERATE,
+        status = BookingStatus.CONFIRMED,
+        expiresAt = "2027-06-08T15:30:00.000Z",
+        createdAt = "2027-06-07T15:30:00.000Z",
+        listing = BookingListingSummary(
+            id = "lst-1",
+            title = "Sunlit Loft near South Congress",
+            propertyType = PropertyType.APARTMENT,
+            city = "Austin",
+            neighborhood = "South Congress",
+            coverPhotoUrl = null
+        ),
+        host = PublicListingHost(
+            id = "usr-host-1",
+            fullName = "Jordan Lee",
+            avatarUrl = null
+        ),
+        guestNote = "Arriving around 4 PM by train.",
+        hostDeclineReason = null,
+        cancelReason = null,
+        cancelPenaltyType = null,
+        cancelPenaltyCents = null,
+        confirmedAt = "2027-06-07T18:15:00.000Z",
+        cancelledAt = null,
+        updatedAt = "2027-06-07T18:15:00.000Z",
+        fullAddress = "1420 South Congress Ave, Unit 4B, Austin, TX 78704",
+        checkInInstructions = "Keypad code 4829# at the side gate. Check-in starts at 3:00 PM."
+    )
+
+    MiniAirbnbTheme {
         TripDetailScreen(
             uiState = TripDetailUiState(
                 bookingId = sampleBooking.id,

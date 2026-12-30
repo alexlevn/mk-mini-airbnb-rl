@@ -28,12 +28,14 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -621,32 +623,132 @@ private fun ListingSummaryCard(listing: PublicListingDetail) {
             )
         }
 
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = MaterialTheme.shapes.small,
-            color = MaterialTheme.colorScheme.surfaceVariant,
-            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+        val unlockedAddress = remember(listing.fullAddress) {
+            listing.fullAddress?.trim()?.takeIf { it.isNotEmpty() }
+        }
+
+        if (listing.hasUnlockedAddress && unlockedAddress != null) {
+            ListingUnlockedAddressCard(
+                fullAddress = unlockedAddress,
+                checkInInstructions = listing.checkInInstructions
+            )
+        } else {
+            ListingLockedAddressNotice()
+        }
+    }
+}
+
+@Composable
+private fun ListingLockedAddressNotice() {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.small,
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp)
+                .semantics(mergeDescendants = true) {},
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.Top
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.Lock,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp)
+            )
+            Text(
+                text = stringResource(R.string.listing_detail_privacy_notice),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun ListingUnlockedAddressCard(fullAddress: String, checkInInstructions: String?) {
+    val normalizedInstructions = remember(checkInInstructions) {
+        checkInInstructions?.trim()?.takeIf { it.isNotEmpty() }
+    }
+
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.small,
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(12.dp)
                     .semantics(mergeDescendants = true) {},
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.Top
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
-                    imageVector = Icons.Outlined.Lock,
+                    imageVector = Icons.Outlined.LocationOn,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
                     modifier = Modifier.size(18.dp)
                 )
                 Text(
-                    text = stringResource(R.string.listing_detail_privacy_notice),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    text = stringResource(R.string.trips_detail_address_unlocked_title),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer
                 )
+            }
+
+            SelectionContainer {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.semantics(mergeDescendants = true) {},
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.trips_detail_address_label),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                        )
+                        Text(
+                            text = fullAddress,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                        )
+                    }
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+
+                    Column(
+                        modifier = Modifier.semantics(mergeDescendants = true) {},
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.trips_detail_checkin_instructions_label),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                        )
+                        Text(
+                            text = normalizedInstructions
+                                ?: stringResource(R.string.trips_detail_checkin_instructions_empty),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                        )
+                    }
+                }
             }
         }
     }
@@ -2212,6 +2314,41 @@ private fun ListingDetailScreenDarkPreview() {
                 submitError = "Selected dates are no longer available.",
                 unavailableDates = listOf("2027-02-05")
             ),
+            currentUserId = "usr-guest-1",
+            resolvePhotoUrl = { null },
+            resolveHostAvatarUrl = { null },
+            onNavigateBack = {},
+            onPreviousMonth = {},
+            onNextMonth = {},
+            onRetryDetail = {},
+            onCheckInChange = {},
+            onCheckOutChange = {},
+            onGuestsChange = {},
+            onCheckPrice = {},
+            onRetryQuote = {},
+            onGuestNoteChange = {},
+            onRequestBooking = {},
+            onRetryBooking = {}
+        )
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun ListingDetailScreenUnlockedAddressPreview() {
+    MiniAirbnbTheme {
+        ListingDetailScreen(
+            uiState = ListingDetailUiState(
+                listingId = "lst-1",
+                listing = sampleDetailListing().copy(
+                    fullAddress = "1420 South Congress Ave, Unit 4B, Austin, TX 78704",
+                    checkInInstructions = "Keypad code 4829# at the side gate. Check-in starts at 3:00 PM."
+                ),
+                currentMonth = "2027-02",
+                unavailableDates = listOf("2027-02-05", "2027-02-06"),
+                hasLoadedDetail = true
+            ),
+            bookingUiState = BookingRequestUiState(),
             currentUserId = "usr-guest-1",
             resolvePhotoUrl = { null },
             resolveHostAvatarUrl = { null },
