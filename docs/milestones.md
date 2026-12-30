@@ -29,7 +29,7 @@ Stages of the automated build pipeline for this project.
 | P09 | agent | Plan: Booking management, cancellation & completion | ✅ |  |
 | B09 | runner | Build: Booking management, cancellation & completion | ✅ | 15 tasks |
 | P10 | agent | Plan: Guest-Host messaging | ✅ |  |
-| B10 | runner | Build: Guest-Host messaging | ⏳ | 0 tasks done, 17 left |
+| B10 | runner | Build: Guest-Host messaging | ✅ | 17 tasks |
 | P11 | agent | Plan: Notification center & local email sync | 🔲 |   |
 | B11 | runner | Build: Notification center & local email sync | 🔲 |   |
 | P12 | agent | Plan: Post-stay reviews & wishlist | 🔲 |   |
