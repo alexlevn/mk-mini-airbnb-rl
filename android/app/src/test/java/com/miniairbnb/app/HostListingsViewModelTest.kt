@@ -18,6 +18,7 @@ import com.miniairbnb.app.domain.UploadedListingPhoto
 import com.miniairbnb.app.domain.resolveMediaUrl
 import com.miniairbnb.app.ui.hostlistings.HostListingsViewModel
 import com.miniairbnb.app.ui.hostlistings.ListingEditorViewModel
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -480,6 +481,122 @@ class HostListingsViewModelTest {
         advanceUntilIdle()
         assertEquals(ListingStatus.UNLISTED, viewModel.uiState.value.status)
         assertEquals(HostListingsViewModel.LISTING_UNLISTED_MESSAGE, viewModel.uiState.value.infoMessage)
+    }
+
+    @Test
+    fun `updateStatus during in-flight refresh clears isLoading and ignores stale list response`() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val pendingRefresh = CompletableDeferred<ListingResult<List<HostListing>>>()
+        val published = completeDraft.copy(
+            status = ListingStatus.PUBLISHED,
+            updatedAt = "2026-12-30T11:30:00.000Z"
+        )
+        val repository = object : ListingRepository {
+            private var fetchCount = 0
+
+            override suspend fun fetchHostListings(): ListingResult<List<HostListing>> {
+                fetchCount += 1
+                return if (fetchCount == 1) {
+                    ListingResult.Success(listOf(completeDraft))
+                } else {
+                    pendingRefresh.await()
+                }
+            }
+
+            override suspend fun fetchHostListing(id: String): ListingResult<HostListing> =
+                throw AssertionError("Unexpected fetchHostListing")
+
+            override suspend fun createHostListing(input: HostListingInput): ListingResult<HostListing> =
+                throw AssertionError("Unexpected createHostListing")
+
+            override suspend fun updateHostListing(id: String, input: HostListingInput): ListingResult<HostListing> =
+                throw AssertionError("Unexpected updateHostListing")
+
+            override suspend fun updateHostListingStatus(
+                id: String,
+                status: HostMutableListingStatus
+            ): ListingResult<HostListing> = ListingResult.Success(published)
+
+            override suspend fun uploadListingPhoto(
+                listingId: String,
+                payload: ListingPhotoUploadPayload
+            ): ListingResult<UploadedListingPhoto> = throw AssertionError("Unexpected uploadListingPhoto")
+
+            override suspend fun reorderListingPhotos(
+                listingId: String,
+                photoIds: List<String>
+            ): ListingResult<HostListing> = throw AssertionError("Unexpected reorderListingPhotos")
+
+            override suspend fun setListingCoverPhoto(listingId: String, photoId: String): ListingResult<HostListing> =
+                throw AssertionError("Unexpected setListingCoverPhoto")
+
+            override suspend fun deleteListingPhoto(listingId: String, photoId: String): ListingResult<HostListing> =
+                throw AssertionError("Unexpected deleteListingPhoto")
+
+            override suspend fun fetchPublicListings(): ListingResult<List<PublicListingSummary>> =
+                throw AssertionError("Unexpected fetchPublicListings")
+
+            override fun resolvePhotoUrl(path: String?): String? =
+                path?.let { resolveMediaUrl(relativePath = it, apiBaseUrl = apiBaseUrl) }
+        }
+        val viewModel = HostListingsViewModel(repository = repository, dispatcher = dispatcher)
+        viewModel.loadListings()
+        advanceUntilIdle()
+
+        viewModel.refreshListings()
+        assertTrue(viewModel.uiState.value.isLoading)
+
+        viewModel.updateStatus(completeDraft.id, HostMutableListingStatus.PUBLISHED)
+        advanceUntilIdle()
+        assertFalse(viewModel.uiState.value.isLoading)
+        assertEquals(ListingStatus.PUBLISHED, viewModel.uiState.value.listings.single().status)
+
+        // Late refresh completion must not revert the newer published state.
+        pendingRefresh.complete(ListingResult.Success(listOf(completeDraft)))
+        advanceUntilIdle()
+        assertEquals(ListingStatus.PUBLISHED, viewModel.uiState.value.listings.single().status)
+    }
+
+    @Test
+    fun `editor saves unsaved changes before publishing and syncs saved draft even if photos are missing`() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val incompleteNoPhotoDraft = completeDraft.copy(
+            description = "",
+            fullAddress = "",
+            nightlyPriceCents = 0L,
+            photos = emptyList()
+        )
+        val savedStillNoPhoto = incompleteNoPhotoDraft.copy(
+            description = "Bright loft overlooking the water.",
+            fullAddress = "123 Bay St, Apt 4B",
+            nightlyPriceCents = 18500L,
+            updatedAt = "2026-12-30T11:00:00.000Z"
+        )
+        val repository = FakeListingRepository(
+            apiBaseUrl = apiBaseUrl,
+            updateResponses = ArrayDeque(listOf(ListingResult.Success(savedStillNoPhoto)))
+        )
+        val synced = mutableListOf<HostListing>()
+        val viewModel = ListingEditorViewModel(
+            repository = repository,
+            initialListing = incompleteNoPhotoDraft,
+            dispatcher = dispatcher,
+            onListingSaved = { synced.add(it) }
+        )
+
+        viewModel.onDescriptionChanged("Bright loft overlooking the water.")
+        viewModel.onFullAddressChanged("123 Bay St, Apt 4B")
+        viewModel.onNightlyPriceChanged("185")
+        assertTrue(viewModel.uiState.value.hasUnsavedChanges)
+
+        viewModel.changeStatus(HostMutableListingStatus.PUBLISHED)
+        advanceUntilIdle()
+
+        assertEquals(listOf(savedStillNoPhoto), synced)
+        assertFalse(viewModel.uiState.value.hasUnsavedChanges)
+        assertEquals(0, repository.updateStatusCallCount)
+        assertEquals(listOf(ListingFieldKey.PHOTOS), viewModel.uiState.value.missingPublishFields)
+        assertEquals(ListingEditorViewModel.PUBLISH_REQUIREMENTS_MESSAGE, viewModel.uiState.value.bannerError)
     }
 
     private class FakeListingRepository(

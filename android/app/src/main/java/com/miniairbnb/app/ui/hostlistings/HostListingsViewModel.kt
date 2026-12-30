@@ -87,13 +87,15 @@ class HostListingsViewModel(
     fun upsertListing(listing: HostListing) {
         // Invalidate any in-flight list fetch or older status mutation for this listing.
         listJob?.cancel()
+        statusJobs.remove(listing.id)?.cancel()
         latestListRequestId += 1
         latestListingVersionById[listing.id] = (latestListingVersionById[listing.id] ?: 0L) + 1L
         _uiState.update { state ->
             state.copy(
                 listings = mergeListing(state.listings, listing),
                 isLoading = false,
-                hasLoaded = true
+                hasLoaded = true,
+                updatingListingIds = state.updatingListingIds - listing.id
             )
         }
     }
@@ -109,6 +111,8 @@ class HostListingsViewModel(
             return
         }
 
+        // Cancel any in-flight list refresh so it cannot strand isLoading or overwrite this mutation.
+        listJob?.cancel()
         latestListRequestId += 1
         val listingVersion = (latestListingVersionById[listingId] ?: 0L) + 1L
         latestListingVersionById[listingId] = listingVersion
@@ -116,6 +120,7 @@ class HostListingsViewModel(
 
         _uiState.update { state ->
             state.copy(
+                isLoading = false,
                 updatingListingIds = state.updatingListingIds + listingId,
                 bannerError = null,
                 isNetworkError = false,

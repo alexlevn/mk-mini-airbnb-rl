@@ -449,33 +449,79 @@ class ListingEditorViewModel(
             return
         }
 
-        if (currentListing.status == targetStatus.listingStatus) {
+        val needsSaveFirst = current.hasUnsavedChanges
+        if (!needsSaveFirst && currentListing.status == targetStatus.listingStatus) {
             return
         }
 
-        if (targetStatus == HostMutableListingStatus.PUBLISHED) {
+        val pendingInput = if (needsSaveFirst) {
+            buildValidatedInput(current) ?: return
+        } else {
+            null
+        }
+
+        if (!needsSaveFirst && targetStatus == HostMutableListingStatus.PUBLISHED) {
             val missing = evaluatePublishRequirements(currentListing)
             if (missing.isNotEmpty()) {
-                activeJob?.cancel()
-                latestRequestId += 1
-                lastAction = null
-                _uiState.update { state ->
-                    clearFeedback(state).copy(
-                        missingPublishFields = missing,
-                        bannerError = PUBLISH_REQUIREMENTS_MESSAGE
-                    )
-                }
+                applyLocalPublishFailure(missing)
                 return
             }
         }
 
         lastAction = RetryableAction.ChangeStatus(targetStatus = targetStatus)
         val requestId = beginRequest { state ->
-            clearFeedback(state).copy(isUpdatingStatus = true)
+            clearFeedback(state).copy(
+                isSaving = needsSaveFirst,
+                isUpdatingStatus = !needsSaveFirst
+            )
         }
 
         activeJob = viewModelScope.launch(dispatcher) {
-            val result = repository.updateHostListingStatus(id = currentListing.id, status = targetStatus)
+            var activeListing = currentListing
+            if (pendingInput != null) {
+                when (val saveResult = repository.updateHostListing(id = currentListing.id, input = pendingInput)) {
+                    is ListingResult.Success -> {
+                        if (requestId != latestRequestId) {
+                            return@launch
+                        }
+                        activeListing = saveResult.data
+                        applyFetchedListing(fetched = activeListing, infoMessage = null)
+                        onListingSaved(activeListing)
+                    }
+
+                    ListingResult.NetworkError -> {
+                        if (requestId == latestRequestId) {
+                            applyNetworkError()
+                        }
+                        return@launch
+                    }
+
+                    is ListingResult.ApiError -> {
+                        if (requestId == latestRequestId) {
+                            applyApiError(error = saveResult, allowedFields = ListingFieldKey.ALL_FORM_FIELDS)
+                        }
+                        return@launch
+                    }
+                }
+
+                if (activeListing.status == targetStatus.listingStatus) {
+                    lastAction = null
+                    _uiState.update { state -> state.copy(infoMessage = CHANGES_SAVED_MESSAGE) }
+                    return@launch
+                }
+
+                if (targetStatus == HostMutableListingStatus.PUBLISHED) {
+                    val missing = evaluatePublishRequirements(activeListing)
+                    if (missing.isNotEmpty()) {
+                        applyLocalPublishFailure(missing)
+                        return@launch
+                    }
+                }
+
+                _uiState.update { state -> state.copy(isSaving = false, isUpdatingStatus = true) }
+            }
+
+            val result = repository.updateHostListingStatus(id = activeListing.id, status = targetStatus)
             if (requestId != latestRequestId) {
                 return@launch
             }
@@ -699,6 +745,18 @@ class ListingEditorViewModel(
         lastAction = null
         _uiState.update { state ->
             clearFeedback(state).copy(bannerError = message)
+        }
+    }
+
+    private fun applyLocalPublishFailure(missingFields: List<String>) {
+        activeJob?.cancel()
+        latestRequestId += 1
+        lastAction = null
+        _uiState.update { state ->
+            clearFeedback(state).copy(
+                missingPublishFields = missingFields,
+                bannerError = PUBLISH_REQUIREMENTS_MESSAGE
+            )
         }
     }
 

@@ -387,7 +387,9 @@ class RemoteListingRepository(
             updatedAt.isBlank() ||
             !bathrooms.isFinite() ||
             nightlyPriceCents < 0L ||
-            cleaningFeeCents < 0L
+            cleaningFeeCents < 0L ||
+            reviewCount < 0 ||
+            (avgRating != null && !avgRating.isFinite())
         ) {
             return null
         }
@@ -436,7 +438,9 @@ class RemoteListingRepository(
             updatedAt.isBlank() ||
             !bathrooms.isFinite() ||
             nightlyPriceCents < 0L ||
-            cleaningFeeCents < 0L
+            cleaningFeeCents < 0L ||
+            reviewCount < 0 ||
+            (avgRating != null && !avgRating.isFinite())
         ) {
             return null
         }
