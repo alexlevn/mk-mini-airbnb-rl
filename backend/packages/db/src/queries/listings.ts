@@ -132,7 +132,7 @@ function toPublishCandidate(
   };
 }
 
-async function fetchOrderedPhotos(
+export async function fetchOrderedPhotos(
   db: Database,
   listingId: string,
 ): Promise<ListingPhotoRow[]> {
@@ -147,7 +147,7 @@ async function fetchOrderedPhotos(
     );
 }
 
-async function attachPhotosToListings(
+export async function attachPhotosToListings(
   db: Database,
   listingRows: readonly ListingRow[],
 ): Promise<ListingWithPhotos[]> {

@@ -1036,16 +1036,188 @@ paths:
   /api/v1/listings:
     get:
       operationId: listPublicListings
-      summary: List published stays without exposing private full_address or check_in_instructions
+      summary: Search, filter, and sort published stays without exposing private full_address or check_in_instructions
       tags:
         - Listings
+      parameters:
+        - name: q
+          in: query
+          required: false
+          description: Case-insensitive keyword search matched against city, neighborhood, and title.
+          schema:
+            type: string
+            maxLength: 100
+        - name: check_in
+          in: query
+          required: false
+          description: Half-open stay check-in date in YYYY-MM-DD format. Must be provided together with check_out.
+          schema:
+            type: string
+            format: date
+            example: "2027-06-10"
+        - name: check_out
+          in: query
+          required: false
+          description: Half-open stay check-out date in YYYY-MM-DD format (strictly after check_in, max 365 nights). Must be provided together with check_in.
+          schema:
+            type: string
+            format: date
+            example: "2027-06-13"
+        - name: guests
+          in: query
+          required: false
+          description: Minimum guest capacity required (filters max_guests >= guests).
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+        - name: min_price_cents
+          in: query
+          required: false
+          description: Minimum nightly price in integer USD cents (must be <= max_price_cents when both are set).
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 100000000
+        - name: max_price_cents
+          in: query
+          required: false
+          description: Maximum nightly price in integer USD cents (must be >= min_price_cents when both are set).
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 100000000
+        - name: property_type
+          in: query
+          required: false
+          description: Filter by exact property type.
+          schema:
+            $ref: "#/components/schemas/PropertyType"
+        - name: amenities
+          in: query
+          required: false
+          description: Comma-separated list of required ListingAmenity values (server also accepts repeated query parameters); listing must include all selected amenities.
+          schema:
+            type: string
+            example: "wifi,kitchen"
+        - name: sort
+          in: query
+          required: false
+          description: Sort order for matching published stays (defaults to newest).
+          schema:
+            $ref: "#/components/schemas/PublicListingSort"
       responses:
         "200":
-          description: Published public listing summaries ordered by created_at DESC.
+          description: Matching published public listing summaries ordered by the requested sort.
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/PublicListingsResponse"
+        "400":
+          description: Invalid search, date range, price range, amenity, or sort query parameter (`VALIDATION_ERROR`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /api/v1/listings/{listingId}:
+    get:
+      operationId: getPublicListingDetail
+      summary: Get public details and monthly unavailability calendar for a published stay
+      tags:
+        - Listings
+      parameters:
+        - name: listingId
+          in: path
+          required: true
+          description: Listing UUID.
+          schema:
+            type: string
+            format: uuid
+        - name: month
+          in: query
+          required: false
+          description: Calendar month in YYYY-MM format (defaults to current UTC month).
+          schema:
+            type: string
+            pattern: "^\\d{4}-(0[1-9]|1[0-2])$"
+            example: "2027-06"
+      responses:
+        "200":
+          description: Public listing detail with host summary and sorted unavailable dates for the requested month.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PublicListingDetailResponse"
+        "400":
+          description: Invalid listing UUID or month query parameter (`VALIDATION_ERROR`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Listing not found or not published (`NOT_FOUND`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /api/v1/listings/{listingId}/quote:
+    get:
+      operationId: getListingQuote
+      summary: Compute integer USD cents stay quote and availability checks for a published stay
+      tags:
+        - Listings
+      parameters:
+        - name: listingId
+          in: path
+          required: true
+          description: Listing UUID.
+          schema:
+            type: string
+            format: uuid
+        - name: check_in
+          in: query
+          required: true
+          description: Half-open stay check-in date in YYYY-MM-DD format.
+          schema:
+            type: string
+            format: date
+            example: "2027-06-10"
+        - name: check_out
+          in: query
+          required: true
+          description: Half-open stay check-out date in YYYY-MM-DD format (strictly after check_in, max 365 nights).
+          schema:
+            type: string
+            format: date
+            example: "2027-06-13"
+        - name: guests
+          in: query
+          required: true
+          description: Requested guest count.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            example: 2
+      responses:
+        "200":
+          description: Calculated stay quote in integer USD cents along with availability flag and any constraint violation reasons.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListingQuoteResponse"
+        "400":
+          description: Invalid listing UUID, date range, or guest count (`VALIDATION_ERROR`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Listing not found or not published (`NOT_FOUND`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 components:
   securitySchemes:
     bearerAuth:
@@ -1991,3 +2163,267 @@ components:
           items:
             type: string
             format: date
+    PublicListingSort:
+      type: string
+      enum:
+        - newest
+        - price_asc
+        - price_desc
+        - rating_desc
+    PublicListingHost:
+      type: object
+      additionalProperties: false
+      description: Public host profile summary exposed on listing detail; omits email and phone.
+      required:
+        - id
+        - full_name
+        - avatar_url
+      properties:
+        id:
+          type: string
+          format: uuid
+        full_name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        avatar_url:
+          type:
+            - string
+            - "null"
+          description: Relative local upload path (/uploads/avatars/...) or null.
+    PublicListingDetail:
+      type: object
+      additionalProperties: false
+      description: Public detail view of a published listing with host summary; omits private full_address and check_in_instructions.
+      required:
+        - id
+        - host_id
+        - title
+        - description
+        - property_type
+        - city
+        - neighborhood
+        - house_rules
+        - max_guests
+        - bedrooms
+        - beds
+        - bathrooms
+        - amenities
+        - nightly_price_cents
+        - cleaning_fee_cents
+        - min_nights
+        - cancellation_policy
+        - status
+        - avg_rating
+        - review_count
+        - photos
+        - created_at
+        - updated_at
+        - host
+      properties:
+        id:
+          type: string
+          format: uuid
+        host_id:
+          type: string
+          format: uuid
+        title:
+          type: string
+          minLength: 5
+          maxLength: 120
+        description:
+          type: string
+          maxLength: 4000
+        property_type:
+          $ref: "#/components/schemas/PropertyType"
+        city:
+          type: string
+          minLength: 1
+          maxLength: 100
+        neighborhood:
+          type: string
+          minLength: 1
+          maxLength: 100
+        house_rules:
+          type:
+            - string
+            - "null"
+          maxLength: 1000
+        max_guests:
+          type: integer
+          minimum: 1
+          maximum: 50
+        bedrooms:
+          type: integer
+          minimum: 0
+          maximum: 50
+        beds:
+          type: integer
+          minimum: 1
+          maximum: 100
+        bathrooms:
+          type: number
+          minimum: 0.5
+          maximum: 50
+          multipleOf: 0.5
+        amenities:
+          type: array
+          uniqueItems: true
+          items:
+            $ref: "#/components/schemas/ListingAmenity"
+        nightly_price_cents:
+          type: integer
+          minimum: 1
+          maximum: 100000000
+        cleaning_fee_cents:
+          type: integer
+          minimum: 0
+          maximum: 100000000
+        min_nights:
+          type: integer
+          minimum: 1
+          maximum: 365
+        cancellation_policy:
+          $ref: "#/components/schemas/CancellationPolicy"
+        status:
+          $ref: "#/components/schemas/ListingStatus"
+        avg_rating:
+          type:
+            - number
+            - "null"
+          minimum: 1
+          maximum: 5
+        review_count:
+          type: integer
+          minimum: 0
+        photos:
+          type: array
+          minItems: 1
+          maxItems: 15
+          items:
+            $ref: "#/components/schemas/ListingPhoto"
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        host:
+          $ref: "#/components/schemas/PublicListingHost"
+    PublicListingCalendarMonth:
+      type: object
+      additionalProperties: false
+      description: Monthly unavailability summary for a published stay; omits host block reasons.
+      required:
+        - month
+        - unavailable_dates
+      properties:
+        month:
+          type: string
+          pattern: "^\\d{4}-(0[1-9]|1[0-2])$"
+          example: "2027-06"
+        unavailable_dates:
+          type: array
+          uniqueItems: true
+          items:
+            type: string
+            format: date
+    PublicListingDetailResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - listing
+        - calendar
+      properties:
+        listing:
+          $ref: "#/components/schemas/PublicListingDetail"
+        calendar:
+          $ref: "#/components/schemas/PublicListingCalendarMonth"
+    QuoteReasonCode:
+      type: string
+      enum:
+        - DATES_UNAVAILABLE
+        - BELOW_MIN_NIGHTS
+        - EXCEEDS_MAX_GUESTS
+    QuoteValidationReason:
+      type: object
+      additionalProperties: false
+      required:
+        - code
+        - message
+      properties:
+        code:
+          $ref: "#/components/schemas/QuoteReasonCode"
+        message:
+          type: string
+          minLength: 1
+    ListingQuote:
+      type: object
+      additionalProperties: false
+      required:
+        - listing_id
+        - check_in
+        - check_out
+        - guests
+        - nights
+        - nightly_price_cents
+        - subtotal_cents
+        - cleaning_fee_cents
+        - total_price_cents
+        - available
+        - unavailable_dates
+        - reasons
+      properties:
+        listing_id:
+          type: string
+          format: uuid
+        check_in:
+          type: string
+          format: date
+          example: "2027-06-10"
+        check_out:
+          type: string
+          format: date
+          example: "2027-06-13"
+        guests:
+          type: integer
+          minimum: 1
+          maximum: 50
+        nights:
+          type: integer
+          minimum: 1
+          maximum: 365
+        nightly_price_cents:
+          type: integer
+          minimum: 1
+          maximum: 100000000
+        subtotal_cents:
+          type: integer
+          minimum: 1
+        cleaning_fee_cents:
+          type: integer
+          minimum: 0
+          maximum: 100000000
+        total_price_cents:
+          type: integer
+          minimum: 1
+        available:
+          type: boolean
+        unavailable_dates:
+          type: array
+          uniqueItems: true
+          items:
+            type: string
+            format: date
+        reasons:
+          type: array
+          items:
+            $ref: "#/components/schemas/QuoteValidationReason"
+    ListingQuoteResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - quote
+      properties:
+        quote:
+          $ref: "#/components/schemas/ListingQuote"

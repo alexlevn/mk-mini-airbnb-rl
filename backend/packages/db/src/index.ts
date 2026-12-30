@@ -42,8 +42,10 @@ export {
 } from "./queries/calendar.js";
 export {
   addListingPhoto,
+  attachPhotosToListings,
   createListing,
   deleteListingPhoto,
+  fetchOrderedPhotos,
   findListingWithPhotosById,
   findListingsByHostId,
   findPublishedListingsWithPhotos,
@@ -67,6 +69,15 @@ export {
   updateUserProfile,
   type UpdateUserProfilePatch,
 } from "./queries/profile.js";
+export {
+  findPublishedListingDetailById,
+  findPublishedListingQuoteContext,
+  searchPublishedListingsWithPhotos,
+  type PublicListingDetailRecord,
+  type PublicListingHostSummary,
+  type PublicListingQuoteContext,
+  type PublicListingSearchFilters,
+} from "./queries/public-listings.js";
 export * as schema from "./schema.js";
 export {
   blockedDates,
