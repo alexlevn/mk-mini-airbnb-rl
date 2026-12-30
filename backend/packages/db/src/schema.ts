@@ -7,12 +7,14 @@ import type {
 import { sql } from "drizzle-orm";
 import {
   check,
+  date,
   index,
   integer,
   numeric,
   pgTable,
   text,
   timestamp,
+  unique,
   uuid,
 } from "drizzle-orm/pg-core";
 
@@ -181,6 +183,26 @@ export const listingPhotos = pgTable(
   ],
 );
 
+export const blockedDates = pgTable(
+  "blocked_dates",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    listingId: uuid("listing_id")
+      .notNull()
+      .references(() => listings.id, { onDelete: "cascade" }),
+    blockedDate: date("blocked_date", { mode: "string" }).notNull(),
+    reason: text("reason"),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    unique("blocked_dates_listing_date_unique").on(table.listingId, table.blockedDate),
+    check(
+      "blocked_dates_reason_length_check",
+      sql`${table.reason} IS NULL OR length(${table.reason}) <= 200`,
+    ),
+  ],
+);
+
 export type UserRow = typeof users.$inferSelect;
 export type NewUserRow = typeof users.$inferInsert;
 export type SessionRow = typeof sessions.$inferSelect;
@@ -191,3 +213,5 @@ export type ListingRow = typeof listings.$inferSelect;
 export type NewListingRow = typeof listings.$inferInsert;
 export type ListingPhotoRow = typeof listingPhotos.$inferSelect;
 export type NewListingPhotoRow = typeof listingPhotos.$inferInsert;
+export type BlockedDateRow = typeof blockedDates.$inferSelect;
+export type NewBlockedDateRow = typeof blockedDates.$inferInsert;

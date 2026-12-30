@@ -848,6 +848,191 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /api/v1/host/listings/{listingId}/calendar:
+    get:
+      operationId: getHostListingCalendar
+      summary: Fetch the monthly availability calendar for a host-owned listing
+      tags:
+        - Host Calendar
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      parameters:
+        - name: listingId
+          in: path
+          required: true
+          description: Listing UUID.
+          schema:
+            type: string
+            format: uuid
+        - name: month
+          in: query
+          required: false
+          description: Target calendar month in YYYY-MM format (defaults to current UTC month).
+          schema:
+            type: string
+            pattern: "^\\d{4}-(0[1-9]|1[0-2])$"
+            example: "2027-05"
+      responses:
+        "200":
+          description: Full month of UTC calendar days ordered ascending with available, blocked, or confirmed statuses.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HostCalendarMonthResponse"
+        "400":
+          description: Invalid listing UUID or month query parameter (`VALIDATION_ERROR`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Missing, invalid, or revoked session (`UNAUTHORIZED`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Authenticated user does not own the listing (`FORBIDDEN`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Listing not found (`NOT_FOUND`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /api/v1/host/listings/{listingId}/calendar/blocked-dates:
+    post:
+      operationId: blockHostListingDates
+      summary: Block an inclusive date range on a host-owned listing calendar
+      tags:
+        - Host Calendar
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      parameters:
+        - name: listingId
+          in: path
+          required: true
+          description: Listing UUID.
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BlockDatesRequest"
+      responses:
+        "200":
+          description: Dates blocked idempotently (updating reason if already blocked) and returned ordered ascending.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BlockDatesResponse"
+        "400":
+          description: Invalid listing UUID, date format, reversed range, range exceeding 366 days, or invalid reason (`VALIDATION_ERROR`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Missing, invalid, or revoked session (`UNAUTHORIZED`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Authenticated user does not own the listing (`FORBIDDEN`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Listing not found (`NOT_FOUND`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Requested range overlaps one or more confirmed booking dates (`CALENDAR_DATE_CONFIRMED`, `details.conflicting_dates`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      operationId: unblockHostListingDates
+      summary: Unblock an inclusive date range of manually blocked dates on a host-owned listing calendar
+      tags:
+        - Host Calendar
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      parameters:
+        - name: listingId
+          in: path
+          required: true
+          description: Listing UUID.
+          schema:
+            type: string
+            format: uuid
+        - name: start_date
+          in: query
+          required: true
+          description: Inclusive start date in YYYY-MM-DD format.
+          schema:
+            type: string
+            format: date
+            example: "2027-05-10"
+        - name: end_date
+          in: query
+          required: true
+          description: Inclusive end date in YYYY-MM-DD format (>= start_date, max 366 days).
+          schema:
+            type: string
+            format: date
+            example: "2027-05-12"
+      responses:
+        "200":
+          description: Manually blocked dates within the range removed idempotently and returned ordered ascending.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnblockDatesResponse"
+        "400":
+          description: Invalid listing UUID, date format, reversed range, or range exceeding 366 days (`VALIDATION_ERROR`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Missing, invalid, or revoked session (`UNAUTHORIZED`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Authenticated user does not own the listing (`FORBIDDEN`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Listing not found (`NOT_FOUND`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Requested range overlaps one or more confirmed booking dates (`CALENDAR_DATE_CONFIRMED`, `details.conflicting_dates`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /api/v1/listings:
     get:
       operationId: listPublicListings
@@ -1681,3 +1866,128 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/PublicListingSummary"
+    CalendarDayStatus:
+      type: string
+      enum:
+        - available
+        - blocked
+        - confirmed
+    CalendarDay:
+      type: object
+      additionalProperties: false
+      required:
+        - date
+        - status
+        - reason
+      properties:
+        date:
+          type: string
+          format: date
+          example: "2027-05-10"
+        status:
+          $ref: "#/components/schemas/CalendarDayStatus"
+        reason:
+          type:
+            - string
+            - "null"
+          maxLength: 200
+          description: Optional host block reason when status is blocked; null otherwise.
+    BlockedDateRecord:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - listing_id
+        - blocked_date
+        - reason
+        - created_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        listing_id:
+          type: string
+          format: uuid
+        blocked_date:
+          type: string
+          format: date
+          example: "2027-05-10"
+        reason:
+          type:
+            - string
+            - "null"
+          maxLength: 200
+        created_at:
+          type: string
+          format: date-time
+    HostCalendarMonthResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - listing_id
+        - month
+        - days
+      properties:
+        listing_id:
+          type: string
+          format: uuid
+        month:
+          type: string
+          pattern: "^\\d{4}-(0[1-9]|1[0-2])$"
+          example: "2027-05"
+        days:
+          type: array
+          minItems: 28
+          maxItems: 31
+          items:
+            $ref: "#/components/schemas/CalendarDay"
+    BlockDatesRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - start_date
+        - end_date
+      properties:
+        start_date:
+          type: string
+          format: date
+          example: "2027-05-10"
+        end_date:
+          type: string
+          format: date
+          example: "2027-05-12"
+        reason:
+          type:
+            - string
+            - "null"
+          maxLength: 200
+          description: Optional reason for blocking dates (trimmed; blank becomes null).
+    BlockDatesResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - listing_id
+        - blocked_dates
+      properties:
+        listing_id:
+          type: string
+          format: uuid
+        blocked_dates:
+          type: array
+          items:
+            $ref: "#/components/schemas/BlockedDateRecord"
+    UnblockDatesResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - listing_id
+        - unblocked_dates
+      properties:
+        listing_id:
+          type: string
+          format: uuid
+        unblocked_dates:
+          type: array
+          items:
+            type: string
+            format: date

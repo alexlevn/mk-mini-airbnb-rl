@@ -3,6 +3,9 @@ import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import pg from "pg";
 import * as schema from "./schema.js";
 
+// Keep PostgreSQL DATE values as raw "YYYY-MM-DD" strings so pg never shifts dates into local timezone.
+pg.types.setTypeParser(pg.types.builtins.DATE, (val) => val);
+
 export type DbInstance = NodePgDatabase<typeof schema>;
 export type DbTransaction = Parameters<Parameters<DbInstance["transaction"]>[0]>[0];
 export type Database = DbInstance | DbTransaction;

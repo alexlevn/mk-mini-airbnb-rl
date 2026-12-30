@@ -27,6 +27,20 @@ export {
   type CreateUserInput,
 } from "./queries/auth.js";
 export {
+  blockHostListingDates,
+  defaultConfirmedDatesProvider,
+  findListingHostId,
+  getHostListingCalendarMonth,
+  unblockHostListingDates,
+  type BlockHostListingDatesInput,
+  type BlockHostListingDatesResult,
+  type ConfirmedDatesProvider,
+  type ConfirmedDatesQuery,
+  type GetHostListingCalendarMonthResult,
+  type UnblockHostListingDatesInput,
+  type UnblockHostListingDatesResult,
+} from "./queries/calendar.js";
+export {
   addListingPhoto,
   createListing,
   deleteListingPhoto,
@@ -55,14 +69,17 @@ export {
 } from "./queries/profile.js";
 export * as schema from "./schema.js";
 export {
+  blockedDates,
   listingPhotos,
   listings,
   passwordResetTokens,
   sessions,
   timestamps,
   users,
+  type BlockedDateRow,
   type ListingPhotoRow,
   type ListingRow,
+  type NewBlockedDateRow,
   type NewListingPhotoRow,
   type NewListingRow,
   type NewPasswordResetTokenRow,

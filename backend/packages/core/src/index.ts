@@ -19,6 +19,28 @@ export {
   type RegisterInput,
   type ResetPasswordInput,
 } from "./auth-schemas.js";
+export {
+  CALENDAR_DAY_STATUSES,
+  MAX_BLOCK_REASON_LENGTH,
+  MAX_CALENDAR_RANGE_DAYS,
+  blockDatesRequestSchema,
+  buildCalendarMonthDays,
+  calendarMonthQuerySchema,
+  calendarMonthStringSchema,
+  expandInclusiveDateRange,
+  formatUtcDate,
+  getCurrentUtcMonth,
+  getMonthDateBounds,
+  isValidIsoDate,
+  isoDateStringSchema,
+  unblockDatesQuerySchema,
+  type BlockDatesRequestInput,
+  type CalendarDayStatus,
+  type CalendarMonthBounds,
+  type CalendarMonthDay,
+  type CalendarMonthQueryInput,
+  type UnblockDatesQueryInput,
+} from "./calendar-schemas.js";
 export { DEFAULT_CONFIG, parseConfig, type AppConfig } from "./config.js";
 export {
   AppError,
