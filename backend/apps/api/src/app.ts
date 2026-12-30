@@ -9,6 +9,7 @@ import {
   sendBookingDeclinedEmail as sendBookingDeclinedEmailViaTransport,
   sendBookingExpiredEmail as sendBookingExpiredEmailViaTransport,
   sendBookingRequestEmail as sendBookingRequestEmailViaTransport,
+  sendNewMessageEmail as sendNewMessageEmailViaTransport,
   sendPasswordResetEmail,
   type MailerConfig,
 } from "@mini-airbnb/core";
@@ -23,6 +24,7 @@ import {
   type SendBookingRequestEmailFn,
 } from "./routes/bookings.js";
 import { hostCalendarRoutes } from "./routes/calendar.js";
+import { conversationRoutes, type SendNewMessageEmailFn } from "./routes/conversations.js";
 import { healthRoutes } from "./routes/health.js";
 import {
   hostBookingRoutes,
@@ -54,6 +56,7 @@ export interface AppDeps {
   readonly sendBookingExpiredEmail?: SendBookingExpiredEmailFn;
   readonly sendBookingCancelledEmail?: SendBookingCancelledEmailFn;
   readonly sendBookingCompletedEmail?: SendBookingCompletedEmailFn;
+  readonly sendNewMessageEmail?: SendNewMessageEmailFn;
   readonly confirmedDatesProvider?: ConfirmedDatesProvider;
   readonly now?: () => Date;
 }
@@ -80,7 +83,8 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
     !deps.sendBookingDeclinedEmail ||
     !deps.sendBookingExpiredEmail ||
     !deps.sendBookingCancelledEmail ||
-    !deps.sendBookingCompletedEmail;
+    !deps.sendBookingCompletedEmail ||
+    !deps.sendNewMessageEmail;
   const mailerTransport = needsDefaultMailer ? createMailerTransport(deps.mailerConfig) : null;
   const sendResetEmail: SendResetEmailFn =
     deps.sendResetEmail ??
@@ -137,6 +141,14 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
         throw new Error("Mailer transport is not configured.");
       }
       return sendBookingCompletedEmailViaTransport(mailerTransport, params);
+    });
+  const sendNewMessageEmail: SendNewMessageEmailFn =
+    deps.sendNewMessageEmail ??
+    ((params) => {
+      if (!mailerTransport) {
+        throw new Error("Mailer transport is not configured.");
+      }
+      return sendNewMessageEmailViaTransport(mailerTransport, params);
     });
 
   app.use(
@@ -246,6 +258,16 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
       sendBookingExpiredEmail,
       sendBookingCancelledEmail,
       confirmedDatesProvider: deps.confirmedDatesProvider,
+      now: deps.now,
+    }),
+  );
+
+  app.route(
+    "/api/v1/conversations",
+    conversationRoutes({
+      db: deps.db,
+      webBaseUrl,
+      sendNewMessageEmail,
       now: deps.now,
     }),
   );
