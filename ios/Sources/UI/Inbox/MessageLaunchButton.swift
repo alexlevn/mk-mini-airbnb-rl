@@ -146,7 +146,10 @@ struct MessageLaunchButton: View {
                 listingID: request.listingID,
                 bookingID: request.bookingID
             )
-            guard !Task.isCancelled else {
+            guard !Task.isCancelled,
+                request.listingID == listingID,
+                request.bookingID == bookingID
+            else {
                 return
             }
             bannerError = nil
@@ -156,14 +159,20 @@ struct MessageLaunchButton: View {
         } catch is CancellationError {
             return
         } catch let error as ConversationError {
-            guard !Task.isCancelled else {
+            guard !Task.isCancelled,
+                request.listingID == listingID,
+                request.bookingID == bookingID
+            else {
                 return
             }
             bannerError = error.displayMessage
             isNetworkError = error.isNetworkError
             canRetry = Self.isRetryable(error)
         } catch {
-            guard !Task.isCancelled else {
+            guard !Task.isCancelled,
+                request.listingID == listingID,
+                request.bookingID == bookingID
+            else {
                 return
             }
             bannerError = ConversationError.invalidResponse.displayMessage

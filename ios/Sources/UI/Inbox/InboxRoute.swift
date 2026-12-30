@@ -43,6 +43,10 @@ struct InboxRoute<Header: View>: View {
         InboxScreen(
             state: screenState,
             onSelectConversation: { conversationID in
+                // Ignore rapid double-taps that would push duplicate chat destinations.
+                guard navigationPath.isEmpty else {
+                    return
+                }
                 let initialConversation = viewModel.conversations.first {
                     $0.id == conversationID
                 }
@@ -61,8 +65,12 @@ struct InboxRoute<Header: View>: View {
             },
             header: header
         )
-        .task {
+        .task(id: navigationPath.isEmpty) {
             await viewModel.loadInitialIfNeeded()
+            // Pause inbox list polling while a pushed chat screen runs its own detail poll.
+            guard navigationPath.isEmpty else {
+                return
+            }
             await viewModel.runPollingLoop()
         }
         .task(id: pendingAction) {

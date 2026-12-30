@@ -376,7 +376,6 @@ private struct ChatMessageBubble: View {
                     .foregroundStyle(AppTheme.Colors.primaryText)
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
 
                 metadataRow
             }
@@ -410,22 +409,40 @@ private struct ChatMessageBubble: View {
     }
 
     private var metadataRow: some View {
-        HStack(spacing: 8) {
-            Text(message.timestampLabel)
-                .font(AppTheme.Fonts.metricLabel)
-                .foregroundStyle(AppTheme.Colors.secondaryText)
-
-            if message.isFromCurrentUser, message.isRead {
-                Label {
-                    Text("Read")
-                        .font(AppTheme.Fonts.badge)
-                } icon: {
-                    Image(systemName: "checkmark.circle.fill")
-                        .font(AppTheme.Fonts.badge)
-                        .accessibilityHidden(true)
-                }
-                .foregroundStyle(AppTheme.Colors.successForeground)
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) {
+                timestampText
+                readBadge
             }
+
+            VStack(
+                alignment: message.isFromCurrentUser ? .trailing : .leading,
+                spacing: 4
+            ) {
+                timestampText
+                readBadge
+            }
+        }
+    }
+
+    private var timestampText: some View {
+        Text(message.timestampLabel)
+            .font(AppTheme.Fonts.metricLabel)
+            .foregroundStyle(AppTheme.Colors.secondaryText)
+    }
+
+    @ViewBuilder
+    private var readBadge: some View {
+        if message.isFromCurrentUser, message.isRead {
+            Label {
+                Text("Read")
+                    .font(AppTheme.Fonts.badge)
+            } icon: {
+                Image(systemName: "checkmark.circle.fill")
+                    .font(AppTheme.Fonts.badge)
+                    .accessibilityHidden(true)
+            }
+            .foregroundStyle(AppTheme.Colors.successForeground)
         }
     }
 
@@ -522,10 +539,10 @@ private struct ChatComposerBar: View {
                     } else {
                         Image(systemName: "paperplane.fill")
                             .accessibilityHidden(true)
+                        Text("Send")
+                            .font(AppTheme.Fonts.buttonLabel)
+                            .lineLimit(1)
                     }
-                    Text(composer.isSending ? "Sending..." : "Send")
-                        .font(AppTheme.Fonts.buttonLabel)
-                        .lineLimit(1)
                 }
                 .padding(.horizontal, 12)
                 .frame(minWidth: 44, minHeight: 44)
