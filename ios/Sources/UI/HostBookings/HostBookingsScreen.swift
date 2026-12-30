@@ -113,7 +113,7 @@ struct HostBookingsScreen<Header: View>: View {
             VStack(alignment: .leading, spacing: 16) {
                 header()
                 feedbackSection
-                if !state.filterOptions.isEmpty {
+                if state.hasLoaded || state.totalBookingsCount > 0, !state.filterOptions.isEmpty {
                     HostBookingsFilterBar(
                         options: state.filterOptions,
                         selectedFilter: state.selectedFilter,
@@ -135,6 +135,9 @@ struct HostBookingsScreen<Header: View>: View {
             if newBookingID == nil {
                 isDeclineReasonFocused = false
             }
+        }
+        .onChange(of: state.selectedFilter) { _, _ in
+            isDeclineReasonFocused = false
         }
         .toolbar {
             ToolbarItemGroup(placement: .keyboard) {
@@ -187,7 +190,10 @@ struct HostBookingsScreen<Header: View>: View {
                 canSubmitDecline: state.canSubmitDecline,
                 declineValidationError: state.declineValidationError,
                 isAnyActionInFlight: state.isAnyMutationInFlight || state.isLoading,
-                onConfirmBooking: onConfirmBooking,
+                onConfirmBooking: { bookingID in
+                    isDeclineReasonFocused = false
+                    onConfirmBooking(bookingID)
+                },
                 onBeginDecline: onBeginDecline,
                 onCancelDecline: {
                     isDeclineReasonFocused = false
@@ -297,7 +303,9 @@ private struct HostBookingsFilterChip: View {
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(option.filter.displayLabel), \(option.count)")
+        .accessibilityLabel(
+            "\(option.filter.displayLabel), \(option.count) \(option.count == 1 ? "booking" : "bookings")"
+        )
         .accessibilityValue(isSelected ? "Selected" : "Not selected")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }

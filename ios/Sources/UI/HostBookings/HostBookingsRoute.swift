@@ -59,6 +59,11 @@ struct HostBookingsRoute<Header: View>: View {
             guard let action = pendingAction else {
                 return
             }
+            defer {
+                if pendingAction == action {
+                    pendingAction = nil
+                }
+            }
             await perform(action.kind)
         }
     }
@@ -82,7 +87,7 @@ struct HostBookingsRoute<Header: View>: View {
             declineValidationError =
                 "Decline reason must be \(maxReasonLength) characters or fewer."
         } else {
-            declineValidationError = nil
+            declineValidationError = viewModel.declineValidationError
         }
 
         return HostBookingsScreenState(
@@ -188,10 +193,11 @@ struct HostBookingsRoute<Header: View>: View {
     }
 
     private func enqueue(_ kind: PendingHostBookingsAction.Kind) {
-        guard viewModel.processingBookingID == nil else {
-            return
-        }
-        if kind == .retry, viewModel.isLoading {
+        // Ignore rapid duplicate taps while a queued action or list load is already in flight.
+        guard pendingAction == nil,
+            viewModel.processingBookingID == nil,
+            !viewModel.isLoading
+        else {
             return
         }
         nextActionID += 1
