@@ -734,4 +734,29 @@ struct TripsViewModelsTests {
         #expect(viewModel.booking == nil)
         #expect(viewModel.canRetry == false)
     }
+
+    @Test("TripDetailViewModel ignores mismatched initialBooking and treats cancellation silently")
+    func tripDetailMismatchedInitialAndCancellation() async throws {
+        let repo = FakeBookingRepository(baseURL: try makeBookingBaseURL())
+        let otherBooking = makeSampleGuestBookingDetail(id: "other-booking-id")
+        await repo.enqueueDetail(.failure(CancellationError()))
+        await repo.enqueueTrips(.failure(CancellationError()))
+
+        let detailVM = TripDetailViewModel(
+            bookingID: sampleBookingID,
+            repository: repo,
+            initialBooking: otherBooking
+        )
+        #expect(detailVM.booking == nil)
+        #expect(detailVM.hasLoaded == false)
+
+        await detailVM.loadIfNeeded()
+        #expect(detailVM.bannerError == nil)
+        #expect(detailVM.isLoading == false)
+
+        let tripsVM = TripsViewModel(repository: repo)
+        await tripsVM.loadInitialIfNeeded()
+        #expect(tripsVM.bannerError == nil)
+        #expect(tripsVM.isLoading == false)
+    }
 }

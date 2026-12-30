@@ -125,8 +125,9 @@ public final class TripDetailViewModel {
     ) {
         self.bookingID = bookingID
         self.repository = repository
-        self.booking = initialBooking
-        self.hasLoaded = initialBooking != nil
+        let matchingInitialBooking = initialBooking?.id == bookingID ? initialBooking : nil
+        self.booking = matchingInitialBooking
+        self.hasLoaded = matchingInitialBooking != nil
     }
 
     public func resolveMediaURL(path: String?) -> URL? {

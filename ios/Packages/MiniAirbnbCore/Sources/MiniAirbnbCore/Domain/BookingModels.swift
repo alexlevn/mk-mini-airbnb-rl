@@ -506,7 +506,8 @@ public enum BookingDateFormatter {
 
         let formatter = DateFormatter()
         formatter.calendar = Calendar(identifier: .gregorian)
-        formatter.locale = Locale(identifier: "en_US")
+        // Use en_US_POSIX so 12-hour device clock preferences never override fixed HH:mm UTC output.
+        formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.timeZone = .gmt
         formatter.dateFormat = "MMM d, yyyy, HH:mm 'UTC'"
         return formatter.string(from: parsedDate)
