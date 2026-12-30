@@ -35,6 +35,7 @@ export const CONVERSATION_ROLES = ["guest", "host"] as const;
 
 export const MAX_MESSAGE_BODY_LENGTH = 2000;
 export const CONVERSATION_POLL_INTERVAL_MS = 5_000;
+const MAX_PARTICIPANT_NAME_LENGTH = 100;
 
 export const CONVERSATION_ROLE_LABELS: Readonly<
   Record<ConversationRole, string>
@@ -67,7 +68,7 @@ export const conversationParticipantSchema: z.ZodType<ConversationParticipant> =
   z
     .object({
       id: z.string().uuid(),
-      full_name: z.string().min(1).max(100),
+      full_name: z.string().min(1).max(MAX_PARTICIPANT_NAME_LENGTH),
       avatar_url: z.string().nullable(),
     })
     .strict();
@@ -175,7 +176,7 @@ export const createOrOpenConversationInputSchema = z
   })
   .strict()
   .refine(
-    (data) => data.listing_id !== undefined || data.booking_id !== undefined,
+    (input) => input.listing_id !== undefined || input.booking_id !== undefined,
     {
       message: "Either listing_id or booking_id is required.",
     },
@@ -214,7 +215,7 @@ function compareStringsAsc(a: string, b: string): number {
 function compareIsoTimestampsAsc(a: string, b: string): number {
   const timeA = Date.parse(a);
   const timeB = Date.parse(b);
-  if (!Number.isNaN(timeA) && !Number.isNaN(timeB) && timeA !== timeB) {
+  if (!Number.isNaN(timeA) && !Number.isNaN(timeB)) {
     return timeA - timeB;
   }
   return compareStringsAsc(a, b);

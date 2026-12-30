@@ -725,4 +725,44 @@ describe("conversation list and message merge helpers", () => {
     // Input arrays stay untouched.
     expect(existing[0]?.read_at).toBeNull();
   });
+
+  it("tie-breaks equal timestamps with different ISO precision by id", () => {
+    const msgB = makeConversationMessage({
+      id: MESSAGE_ID_2,
+      created_at: "2027-06-08T15:00:00Z",
+    });
+    const msgA = makeConversationMessage({
+      id: MESSAGE_ID_1,
+      created_at: "2027-06-08T15:00:00.000Z",
+    });
+
+    const merged = mergeConversationMessages([msgB], [msgA]);
+    expect(merged.map((message) => message.id)).toEqual([
+      MESSAGE_ID_1,
+      MESSAGE_ID_2,
+    ]);
+  });
+
+  it("encodes conversationId path parameters safely", async () => {
+    const { calls, mockFetch } = createMockFetch(
+      () =>
+        new Response(
+          JSON.stringify({
+            error: {
+              code: "VALIDATION_ERROR",
+              message: "Invalid conversation identifier.",
+            },
+          }),
+          { status: 400, headers: { "Content-Type": "application/json" } },
+        ),
+    );
+
+    await fetchConversationDetail("bad/id?x=1", {
+      baseUrl: "http://localhost:23313",
+      fetchImpl: mockFetch,
+    });
+    expect(calls[0]?.url).toBe(
+      "http://localhost:23313/api/v1/conversations/bad%2Fid%3Fx%3D1",
+    );
+  });
 });
