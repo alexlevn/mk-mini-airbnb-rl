@@ -69,6 +69,8 @@ describe("calendar-schemas constants and UTC date helpers", () => {
     expect(() => getMonthDateBounds("2027-00")).toThrow(RangeError);
     expect(() => getMonthDateBounds("2027-13")).toThrow(RangeError);
     expect(() => getMonthDateBounds("2027-5")).toThrow(RangeError);
+    expect(() => getMonthDateBounds("0000-01")).toThrow(RangeError);
+    expect(() => getMonthDateBounds("0028-02")).toThrow(RangeError);
   });
 
   it("expands inclusive date ranges across single day, month boundary, and year boundary", () => {
@@ -160,7 +162,16 @@ describe("calendar Zod schemas", () => {
       month: "2028-02",
     });
 
-    for (const invalid of ["", "2027-00", "2027-13", "2027-5", "2027-05-01", "abcd-ef"]) {
+    for (const invalid of [
+      "",
+      "2027-00",
+      "2027-13",
+      "2027-5",
+      "2027-05-01",
+      "abcd-ef",
+      "0000-01",
+      "0028-02",
+    ]) {
       expect(calendarMonthQuerySchema.safeParse({ month: invalid }).success).toBe(false);
     }
   });

@@ -66,6 +66,11 @@ export function getMonthDateBounds(month: string): CalendarMonthBounds {
   const year = Number.parseInt(yearStr, 10);
   const monthNumber = Number.parseInt(monthStr, 10);
 
+  // Date.UTC treats years 0..99 as 1900..1999 and PostgreSQL DATE rejects year 0000.
+  if (year < 100) {
+    throw new RangeError(`Calendar year must be 0100 or later: ${month}`);
+  }
+
   // Day 0 of the following UTC month resolves the exact last day (including leap-year Feb 29).
   const daysInMonth = new Date(Date.UTC(year, monthNumber, 0)).getUTCDate();
 
@@ -135,7 +140,11 @@ export function buildCalendarMonthDays(
 
 export const calendarMonthStringSchema = z
   .string({ required_error: "Month is required." })
-  .regex(CALENDAR_MONTH_RE, "Month must use YYYY-MM format.");
+  .regex(CALENDAR_MONTH_RE, "Month must use YYYY-MM format.")
+  .refine(
+    (value) => isValidIsoDate(`${value}-01`),
+    "Month must be a valid calendar month (year 0100 or later).",
+  );
 
 export const isoDateStringSchema = z
   .string({ required_error: "Date is required." })
