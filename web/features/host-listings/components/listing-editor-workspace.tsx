@@ -238,13 +238,22 @@ export function ListingEditorWorkspace(props: ListingEditorWorkspaceProps) {
 
   return (
     <div className="flex flex-col gap-6">
-      <div>
+      <div className="flex flex-wrap items-center gap-3">
         <Link
           href="/host"
           className="inline-flex min-h-11 items-center justify-center rounded-xl border border-border bg-surface-elevated px-4 py-2 text-sm font-semibold text-ink transition-colors hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
         >
           Back to Host Workspace
         </Link>
+
+        {props.mode === "edit" && listing ? (
+          <Link
+            href={`/host/listings/${listing.id}/calendar`}
+            className="inline-flex min-h-11 items-center justify-center rounded-xl border border-border bg-surface-elevated px-4 py-2 text-sm font-semibold text-ink transition-colors hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+          >
+            Manage calendar
+          </Link>
+        ) : null}
       </div>
 
       {props.mode === "create" ? (
