@@ -35,11 +35,8 @@ fun TripDetailRoute(
     )
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val currentOnBookingUpdated by rememberUpdatedState(onBookingUpdated)
-    val matchingInitialBooking = remember(detailKey, bookingId, initialBooking) {
-        initialBooking?.takeIf { it.id == bookingId }
-    }
     var hasRequestedInitialLoad by rememberSaveable(detailKey) { mutableStateOf(false) }
-    var lastReportedBooking by remember(detailKey) { mutableStateOf(matchingInitialBooking) }
+    var lastReportedBooking by remember(detailKey) { mutableStateOf(uiState.booking) }
 
     // Fetch once per detail session so configuration changes preserve loaded state and retry errors.
     LaunchedEffect(detailKey) {

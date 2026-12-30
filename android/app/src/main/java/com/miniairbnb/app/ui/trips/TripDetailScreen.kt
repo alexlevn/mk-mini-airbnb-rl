@@ -6,6 +6,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -1245,10 +1247,9 @@ private fun TripDetailCancelFlowCard(
                 }
             )
 
-            Row(
+            Column(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Button(
                     onClick = onSubmitCancel,
@@ -1258,7 +1259,7 @@ private fun TripDetailCancelFlowCard(
                         contentColor = MaterialTheme.colorScheme.onError
                     ),
                     modifier = Modifier
-                        .weight(1f)
+                        .fillMaxWidth()
                         .heightIn(min = 48.dp)
                 ) {
                     if (isSubmitting) {
@@ -1287,7 +1288,7 @@ private fun TripDetailCancelFlowCard(
                     onClick = onDismissCancel,
                     enabled = !isSubmitting,
                     modifier = Modifier
-                        .weight(1f)
+                        .fillMaxWidth()
                         .heightIn(min = 48.dp)
                 ) {
                     Text(
@@ -1316,6 +1317,7 @@ private fun TripDetailCancelFlowCard(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TripDetailCancelPreviewSummary(preview: CancelBookingPreview) {
     val isFree = preview.cancelPenaltyType == CancelPenaltyType.FREE_CANCEL
@@ -1382,13 +1384,12 @@ private fun TripDetailCancelPreviewSummary(preview: CancelBookingPreview) {
                 .semantics(mergeDescendants = true) {},
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Row(
-                    modifier = Modifier.weight(1f),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
@@ -1408,11 +1409,9 @@ private fun TripDetailCancelPreviewSummary(preview: CancelBookingPreview) {
                         style = MaterialTheme.typography.labelLarge
                     )
                 }
-                Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = feeSummary,
-                    style = MaterialTheme.typography.titleMedium,
-                    textAlign = TextAlign.End
+                    style = MaterialTheme.typography.titleMedium
                 )
             }
 
