@@ -21,7 +21,7 @@ Stages of the automated build pipeline for this project.
 | P05 | agent | Plan: Host availability calendar | ✅ |  |
 | B05 | runner | Build: Host availability calendar | ✅ | 9 tasks |
 | P06 | agent | Plan: Stay search, filters & details | ✅ |  |
-| B06 | runner | Build: Stay search, filters & details | ⏳ | 4 tasks done, 8 left |
+| B06 | runner | Build: Stay search, filters & details | ✅ | 12 tasks |
 | P07 | agent | Plan: Booking requests & guest trips | 🔲 |   |
 | B07 | runner | Build: Booking requests & guest trips | 🔲 |   |
 | P08 | agent | Plan: Host approval, overlap prevention & auto-expiry | 🔲 |   |
