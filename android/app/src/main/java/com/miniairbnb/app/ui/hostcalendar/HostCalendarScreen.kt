@@ -77,8 +77,8 @@ fun HostCalendarScreen(
     modifier: Modifier = Modifier
 ) {
     val focusManager = LocalFocusManager.current
-    val gridCells = uiState.gridCells
-    val weeks = remember(gridCells) { gridCells.chunked(7) }
+    val monthHeading = remember(uiState.currentMonth) { uiState.monthHeading }
+    val weeks = remember(uiState.currentMonth, uiState.days) { uiState.gridCells.chunked(7) }
     val selectedBlockedReasons = remember(uiState.days, uiState.selectedStartDate, uiState.selectedEndDate) {
         if (!uiState.hasSelection) {
             emptyList()
@@ -118,28 +118,31 @@ fun HostCalendarScreen(
                 }
             }
 
-            uiState.bannerError?.let { error ->
-                item(key = "error_banner", contentType = "error_banner") {
-                    CalendarErrorBanner(
-                        message = error,
-                        isNetworkError = uiState.isNetworkError,
-                        isConflictError = uiState.conflictingDates.isNotEmpty(),
-                        showRetry = uiState.canRetry,
-                        isRetrying = uiState.isLoading || uiState.isMutating,
-                        onRetry = onRetry
-                    )
-                }
-            }
-
             if (uiState.conflictingDates.isNotEmpty()) {
                 item(key = "conflict_card", contentType = "conflict_card") {
-                    CalendarConflictCard(conflictingDates = uiState.conflictingDates)
+                    CalendarConflictCard(
+                        message = uiState.bannerError,
+                        conflictingDates = uiState.conflictingDates
+                    )
+                }
+            } else {
+                uiState.bannerError?.let { error ->
+                    item(key = "error_banner", contentType = "error_banner") {
+                        CalendarErrorBanner(
+                            message = error,
+                            isNetworkError = uiState.isNetworkError,
+                            showRetry = uiState.canRetry,
+                            isRetrying = uiState.isLoading || uiState.isMutating,
+                            onRetry = onRetry
+                        )
+                    }
                 }
             }
 
             item(key = "month_grid", contentType = "month_grid") {
                 CalendarMonthCard(
                     uiState = uiState,
+                    monthHeading = monthHeading,
                     weeks = weeks,
                     onPreviousMonth = onPreviousMonth,
                     onNextMonth = onNextMonth,
@@ -182,26 +185,31 @@ private fun CalendarHeader(
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            TextButton(
-                onClick = onNavigateBack,
-                enabled = !isMutating,
-                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
-                modifier = Modifier.heightIn(min = 48.dp)
+            Box(
+                modifier = Modifier.weight(1f),
+                contentAlignment = Alignment.CenterStart
             ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = stringResource(R.string.host_calendar_action_back),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                TextButton(
+                    onClick = onNavigateBack,
+                    enabled = !isMutating,
+                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = stringResource(R.string.host_calendar_action_back),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
 
             OutlinedButton(
@@ -259,6 +267,7 @@ private fun CalendarHeader(
 @Composable
 private fun CalendarMonthCard(
     uiState: HostCalendarUiState,
+    monthHeading: String,
     weeks: List<List<CalendarDay?>>,
     onPreviousMonth: () -> Unit,
     onNextMonth: () -> Unit,
@@ -284,7 +293,7 @@ private fun CalendarMonthCard(
             }
 
             Text(
-                text = uiState.monthHeading,
+                text = monthHeading,
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurface,
                 textAlign = TextAlign.Center,
@@ -459,8 +468,8 @@ private fun CalendarDayCell(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val dayNumber = calendarDayNumber(day.date)?.toString() ?: day.date
-    val formattedDate = formatIsoDate(day.date) ?: day.date
+    val dayNumber = remember(day.date) { calendarDayNumber(day.date)?.toString() ?: day.date }
+    val formattedDate = remember(day.date) { formatIsoDate(day.date) ?: day.date }
     val statusLabel = stringResource(calendarDayStatusLabelRes(day.status))
     val statusBadge = stringResource(calendarDayStatusBadgeRes(day.status))
     val trimmedReason = day.reason?.trim()?.takeIf { it.isNotEmpty() }
@@ -553,7 +562,8 @@ private fun CalendarSelectionCard(
 ) {
     val startDate = uiState.selectedStartDate
     val endDate = uiState.selectedEndDate
-    val isReasonOverLimit = uiState.reasonInput.trim().length > MAX_BLOCK_REASON_LENGTH
+    val trimmedReasonLength = uiState.reasonInput.trim().length
+    val isReasonOverLimit = trimmedReasonLength > MAX_BLOCK_REASON_LENGTH
 
     CalendarCard {
         Text(
@@ -652,7 +662,7 @@ private fun CalendarSelectionCard(
                     text = pluralStringResource(
                         id = R.plurals.host_calendar_reason_helper,
                         count = MAX_BLOCK_REASON_LENGTH,
-                        uiState.reasonInput.length,
+                        trimmedReasonLength,
                         MAX_BLOCK_REASON_LENGTH
                     )
                 )
@@ -763,16 +773,15 @@ private fun CalendarInfoBanner(message: String, modifier: Modifier = Modifier) {
 private fun CalendarErrorBanner(
     message: String,
     isNetworkError: Boolean,
-    isConflictError: Boolean,
     showRetry: Boolean,
     isRetrying: Boolean,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val titleRes = when {
-        isNetworkError -> R.string.auth_banner_network_title
-        isConflictError -> R.string.host_calendar_conflict_title
-        else -> R.string.auth_banner_error_title
+    val titleRes = if (isNetworkError) {
+        R.string.auth_banner_network_title
+    } else {
+        R.string.auth_banner_error_title
     }
 
     Surface(
@@ -828,7 +837,7 @@ private fun CalendarErrorBanner(
 }
 
 @Composable
-private fun CalendarConflictCard(conflictingDates: List<String>, modifier: Modifier = Modifier) {
+private fun CalendarConflictCard(message: String?, conflictingDates: List<String>, modifier: Modifier = Modifier) {
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.small,
@@ -847,6 +856,12 @@ private fun CalendarConflictCard(conflictingDates: List<String>, modifier: Modif
                 text = stringResource(R.string.host_calendar_conflict_title),
                 style = MaterialTheme.typography.labelLarge
             )
+            if (!message.isNullOrBlank()) {
+                Text(
+                    text = message,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            }
             Text(
                 text = stringResource(R.string.host_calendar_conflict_description),
                 style = MaterialTheme.typography.bodyMedium
