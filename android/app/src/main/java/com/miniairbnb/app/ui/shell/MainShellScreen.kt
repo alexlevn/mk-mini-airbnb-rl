@@ -1,8 +1,6 @@
 package com.miniairbnb.app.ui.shell
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,7 +17,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.DateRange
@@ -51,24 +48,19 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import coil3.compose.AsyncImage
-import coil3.compose.AsyncImagePainter
 import com.miniairbnb.app.R
 import com.miniairbnb.app.domain.AuthUser
 import com.miniairbnb.app.domain.UserMode
 import com.miniairbnb.app.domain.UserRole
 import com.miniairbnb.app.ui.profile.ProfileUiState
 import com.miniairbnb.app.ui.theme.MiniAirbnbTheme
-import java.util.Locale
 
 private enum class MainShellTab {
     EXPLORE,
@@ -95,7 +87,7 @@ fun MainShellScreen(
     onSwitchMode: (UserMode) -> Unit,
     onRetryProfile: () -> Unit,
     onRetryAuth: () -> Unit,
-    onOpenHealthStatus: () -> Unit,
+    exploreContent: @Composable () -> Unit,
     hostListingsContent: @Composable () -> Unit,
     modifier: Modifier = Modifier,
     profileContent: @Composable () -> Unit
@@ -183,20 +175,15 @@ fun MainShellScreen(
         ) {
             when (effectiveTab) {
                 MainShellTab.EXPLORE -> {
-                    ShellHomeTabContent(
+                    ShellSlotTabContent(
                         profileUiState = profileUiState,
-                        profileSubtitle = stringResource(R.string.shell_explore_profile_subtitle),
-                        sectionIcon = Icons.Outlined.Search,
-                        sectionHeading = stringResource(R.string.shell_explore_heading),
-                        sectionDescription = stringResource(R.string.shell_explore_description),
                         authBannerError = authBannerError,
                         isAuthNetworkError = isAuthNetworkError,
                         canRetryAuth = canRetryAuth,
                         isSigningOut = isSigningOut,
                         onRetryProfile = onRetryProfile,
                         onRetryAuth = onRetryAuth,
-                        onOpenProfile = { selectedTab = MainShellTab.PROFILE },
-                        onOpenHealthStatus = onOpenHealthStatus
+                        content = exploreContent
                     )
                 }
 
@@ -216,33 +203,16 @@ fun MainShellScreen(
                 }
 
                 MainShellTab.LISTINGS -> {
-                    Column(modifier = Modifier.fillMaxSize()) {
-                        if (profileUiState.bannerError != null || authBannerError != null) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 20.dp, vertical = 12.dp),
-                                verticalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                ShellFeedbackBanners(
-                                    profileUiState = profileUiState.copy(infoMessage = null),
-                                    authBannerError = authBannerError,
-                                    isAuthNetworkError = isAuthNetworkError,
-                                    canRetryAuth = canRetryAuth,
-                                    isSigningOut = isSigningOut,
-                                    onRetryProfile = onRetryProfile,
-                                    onRetryAuth = onRetryAuth
-                                )
-                            }
-                        }
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .weight(1f)
-                        ) {
-                            hostListingsContent()
-                        }
-                    }
+                    ShellSlotTabContent(
+                        profileUiState = profileUiState,
+                        authBannerError = authBannerError,
+                        isAuthNetworkError = isAuthNetworkError,
+                        canRetryAuth = canRetryAuth,
+                        isSigningOut = isSigningOut,
+                        onRetryProfile = onRetryProfile,
+                        onRetryAuth = onRetryAuth,
+                        content = hostListingsContent
+                    )
                 }
 
                 MainShellTab.BOOKINGS -> {
@@ -310,55 +280,41 @@ private fun ModeSwitchActionButton(
 }
 
 @Composable
-private fun ShellHomeTabContent(
+private fun ShellSlotTabContent(
     profileUiState: ProfileUiState,
-    profileSubtitle: String,
-    sectionIcon: ImageVector,
-    sectionHeading: String,
-    sectionDescription: String,
     authBannerError: String?,
     isAuthNetworkError: Boolean,
     canRetryAuth: Boolean,
     isSigningOut: Boolean,
     onRetryProfile: () -> Unit,
     onRetryAuth: () -> Unit,
-    onOpenProfile: () -> Unit,
-    onOpenHealthStatus: () -> Unit
+    content: @Composable () -> Unit
 ) {
-    ShellTabScrollColumn {
-        ShellFeedbackBanners(
-            profileUiState = profileUiState,
-            authBannerError = authBannerError,
-            isAuthNetworkError = isAuthNetworkError,
-            canRetryAuth = canRetryAuth,
-            isSigningOut = isSigningOut,
-            onRetryProfile = onRetryProfile,
-            onRetryAuth = onRetryAuth
-        )
-
-        ShellProfileSummaryCard(
-            user = profileUiState.user,
-            resolvedAvatarUrl = profileUiState.resolvedAvatarUrl,
-            subtitle = profileSubtitle,
-            onOpenProfile = onOpenProfile
-        )
-
-        ShellSectionCard(
-            icon = sectionIcon,
-            heading = sectionHeading,
-            description = sectionDescription
-        )
-
-        ShellCard {
-            OutlinedButton(
-                onClick = onOpenHealthStatus,
-                enabled = !profileUiState.isMutating && !isSigningOut,
+    Column(modifier = Modifier.fillMaxSize()) {
+        if (profileUiState.bannerError != null || authBannerError != null) {
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 48.dp)
+                    .padding(horizontal = 20.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Text(text = stringResource(R.string.auth_action_local_api_status))
+                ShellFeedbackBanners(
+                    profileUiState = profileUiState.copy(infoMessage = null),
+                    authBannerError = authBannerError,
+                    isAuthNetworkError = isAuthNetworkError,
+                    canRetryAuth = canRetryAuth,
+                    isSigningOut = isSigningOut,
+                    onRetryProfile = onRetryProfile,
+                    onRetryAuth = onRetryAuth
+                )
             }
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+        ) {
+            content()
         }
     }
 }
@@ -538,66 +494,6 @@ private fun ShellErrorBanner(
 }
 
 @Composable
-private fun ShellProfileSummaryCard(
-    user: AuthUser,
-    resolvedAvatarUrl: String?,
-    subtitle: String,
-    onOpenProfile: () -> Unit
-) {
-    ShellCard {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .semantics(mergeDescendants = true) {},
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            ShellUserAvatar(
-                fullName = user.fullName,
-                avatarUrl = resolvedAvatarUrl
-            )
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                Text(
-                    text = user.fullName,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = user.email,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-
-        val summaryText = user.bio?.takeIf { it.isNotBlank() } ?: subtitle
-        Text(
-            text = summaryText,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis
-        )
-
-        OutlinedButton(
-            onClick = onOpenProfile,
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 48.dp)
-        ) {
-            Text(text = stringResource(R.string.shell_action_edit_profile))
-        }
-    }
-}
-
-@Composable
 private fun ShellSectionCard(icon: ImageVector, heading: String, description: String) {
     ShellCard {
         Row(
@@ -662,42 +558,6 @@ private fun ShellModeBadge(mode: UserMode) {
     }
 }
 
-@Composable
-private fun ShellUserAvatar(fullName: String, avatarUrl: String?) {
-    val initials = remember(fullName) { shellAvatarInitials(fullName) }
-    val avatarDescription = stringResource(R.string.shell_content_desc_avatar, fullName)
-    var imageState by remember(avatarUrl) {
-        mutableStateOf<AsyncImagePainter.State>(AsyncImagePainter.State.Empty)
-    }
-
-    Box(
-        modifier = Modifier
-            .size(48.dp)
-            .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.surfaceVariant)
-            .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape)
-            .semantics { contentDescription = avatarDescription },
-        contentAlignment = Alignment.Center
-    ) {
-        if (avatarUrl == null || imageState !is AsyncImagePainter.State.Success) {
-            Text(
-                text = initials,
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        if (avatarUrl != null) {
-            AsyncImage(
-                model = avatarUrl,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                onState = { imageState = it },
-                modifier = Modifier.fillMaxSize()
-            )
-        }
-    }
-}
-
 private fun defaultTabForMode(mode: UserMode): MainShellTab = when (mode) {
     UserMode.GUEST -> MainShellTab.EXPLORE
     UserMode.HOST -> MainShellTab.LISTINGS
@@ -729,18 +589,6 @@ private fun navItemsForMode(mode: UserMode): List<ShellNavItem> = when (mode) {
     )
 }
 
-private fun shellAvatarInitials(fullName: String): String {
-    val letters = fullName
-        .trim()
-        .split(Regex("\\s+"))
-        .filter { it.isNotEmpty() }
-        .take(2)
-        .mapNotNull { it.firstOrNull()?.uppercaseChar()?.toString() }
-        .joinToString("")
-        .uppercase(Locale.US)
-    return letters.ifEmpty { "U" }
-}
-
 @Preview(showBackground = true)
 @Composable
 private fun MainShellGuestPreview() {
@@ -765,7 +613,7 @@ private fun MainShellGuestPreview() {
             onSwitchMode = {},
             onRetryProfile = {},
             onRetryAuth = {},
-            onOpenHealthStatus = {},
+            exploreContent = {},
             hostListingsContent = {},
             profileContent = {}
         )
@@ -799,7 +647,7 @@ private fun MainShellHostDarkPreview() {
             onSwitchMode = {},
             onRetryProfile = {},
             onRetryAuth = {},
-            onOpenHealthStatus = {},
+            exploreContent = {},
             hostListingsContent = {},
             profileContent = {}
         )

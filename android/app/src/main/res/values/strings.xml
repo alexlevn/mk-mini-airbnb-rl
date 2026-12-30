@@ -97,16 +97,12 @@
     <string name="shell_content_desc_switch_to_host">Switch to Host mode</string>
     <string name="shell_content_desc_switch_to_guest">Switch to Guest mode</string>
     <string name="shell_content_desc_switching_mode">Switching mode</string>
-    <string name="shell_explore_profile_subtitle">Add a photo and short bio so hosts recognize your profile.</string>
-    <string name="shell_explore_heading">Explore stays</string>
-    <string name="shell_explore_description">Browse published stays, filter by dates and guest count, and review transparent nightly pricing here.</string>
     <string name="shell_trips_heading">Your trips</string>
     <string name="shell_trips_description">Confirmed stays, pending booking requests, and past trip history will appear here.</string>
     <string name="shell_listings_heading">Your listings</string>
     <string name="shell_listings_description">Create stays, upload property photos, set nightly prices, and manage calendar availability from this workspace.</string>
     <string name="shell_bookings_heading">Guest bookings</string>
     <string name="shell_bookings_description">Incoming reservation requests and upcoming guest stays for your listings will appear here.</string>
-    <string name="shell_action_edit_profile">Edit profile</string>
     <string name="shell_content_desc_avatar">%1$s profile photo</string>
 
     <string name="profile_title">Profile</string>
@@ -310,4 +306,72 @@
     <string name="host_calendar_conflict_title">Confirmed booking conflict</string>
     <string name="host_calendar_conflict_description">Confirmed booking dates cannot be blocked or unblocked manually:</string>
     <string name="host_calendar_conflict_date_item">• %1$s</string>
+
+    <string name="explore_heading">Explore stays</string>
+    <string name="explore_subtitle">Browse published stays by destination, available dates, guests, and transparent nightly rates.</string>
+    <string name="explore_label_query">Location or keyword</string>
+    <string name="explore_placeholder_query">City, neighborhood, or title</string>
+    <string name="explore_label_check_in">Check-in</string>
+    <string name="explore_label_check_out">Check-out</string>
+    <string name="explore_placeholder_date">YYYY-MM-DD</string>
+    <string name="explore_helper_dates">Use YYYY-MM-DD (UTC). Leave both blank for any dates.</string>
+    <string name="explore_label_guests">Guests</string>
+    <string name="explore_guests_any">Any</string>
+    <string name="explore_guests_any_summary">Any guest count</string>
+    <string name="explore_content_desc_decrease_guests">Decrease guests</string>
+    <string name="explore_content_desc_increase_guests">Increase guests</string>
+    <string name="explore_validation_title">Check your search filters</string>
+    <string name="explore_action_search">Search</string>
+    <string name="explore_action_searching">Searching…</string>
+    <string name="explore_action_filters">Filters</string>
+    <string name="explore_action_filters_count">Filters (%1$d)</string>
+    <string name="explore_action_clear_filters">Clear filters</string>
+    <string name="explore_action_apply_filters">Apply filters</string>
+    <string name="explore_sort_label">Sort: %1$s</string>
+    <string name="explore_sort_newest">Newest</string>
+    <string name="explore_sort_price_asc">Price: Low to High</string>
+    <string name="explore_sort_price_desc">Price: High to Low</string>
+    <string name="explore_sort_rating_desc">Top rated</string>
+    <string name="explore_filters_sheet_title">Filter stays</string>
+    <string name="explore_filters_price_heading">Nightly price (USD)</string>
+    <string name="explore_label_min_price">Min price ($)</string>
+    <string name="explore_placeholder_min_price">0</string>
+    <string name="explore_label_max_price">Max price ($)</string>
+    <string name="explore_placeholder_max_price">500</string>
+    <string name="explore_filters_property_type_heading">Property type</string>
+    <string name="explore_filters_property_type_any">Any</string>
+    <string name="explore_filters_amenities_heading">Amenities</string>
+    <string name="explore_loading">Searching published stays…</string>
+    <string name="explore_updating">Updating stays…</string>
+    <string name="explore_empty_filtered_title">No stays match your filters</string>
+    <string name="explore_empty_filtered_description">Try adjusting your dates, guest count, price range, or amenities.</string>
+    <string name="explore_empty_default_title">No published stays yet</string>
+    <string name="explore_empty_default_description">Published stays will appear here as soon as hosts list their spaces.</string>
+    <string name="explore_listing_location">%1$s, %2$s</string>
+    <string name="explore_capacity_summary">%1$s · %2$s · %3$s</string>
+    <string name="explore_rating_with_count">%1$s (%2$d)</string>
+    <string name="explore_rating_new">New</string>
+    <string name="explore_no_photo_placeholder">No cover photo</string>
+    <string name="explore_content_desc_cover">%1$s cover photo</string>
+    <string name="explore_detail_action_back">Back to Explore</string>
+    <string name="explore_detail_fallback_title">Stay details</string>
+    <string name="explore_detail_selected_dates">Selected dates: %1$s – %2$s</string>
+    <string name="explore_detail_selected_guests">Selected guests: %1$s</string>
+    <string name="explore_detail_summary_hint">Selected stay details are ready for the full detail screen.</string>
+    <plurals name="explore_results_count">
+        <item quantity="one">%1$d stay</item>
+        <item quantity="other">%1$d stays</item>
+    </plurals>
+    <plurals name="explore_guests_selected">
+        <item quantity="one">%1$d guest</item>
+        <item quantity="other">%1$d guests</item>
+    </plurals>
+    <plurals name="explore_beds_count">
+        <item quantity="one">%1$d bed</item>
+        <item quantity="other">%1$d beds</item>
+    </plurals>
+    <plurals name="explore_min_nights_badge">
+        <item quantity="one">Min %1$d night</item>
+        <item quantity="other">Min %1$d nights</item>
+    </plurals>
 </resources>

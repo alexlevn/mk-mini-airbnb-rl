@@ -63,9 +63,12 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.miniairbnb.app.R
 import com.miniairbnb.app.data.AuthRepository
 import com.miniairbnb.app.data.CalendarRepository
+import com.miniairbnb.app.data.ExploreRepository
 import com.miniairbnb.app.data.HealthRepository
 import com.miniairbnb.app.data.ListingRepository
 import com.miniairbnb.app.data.ProfileRepository
+import com.miniairbnb.app.ui.explore.ExploreRoute
+import com.miniairbnb.app.ui.explore.SearchViewModel
 import com.miniairbnb.app.ui.health.HealthRoute
 import com.miniairbnb.app.ui.hostlistings.HostListingsRoute
 import com.miniairbnb.app.ui.hostlistings.HostListingsViewModel
@@ -80,6 +83,7 @@ fun AuthRoute(
     profileRepository: ProfileRepository,
     listingRepository: ListingRepository,
     calendarRepository: CalendarRepository,
+    exploreRepository: ExploreRepository,
     healthRepository: HealthRepository,
     apiBaseUrl: String,
     modifier: Modifier = Modifier
@@ -147,6 +151,12 @@ fun AuthRoute(
                     repository = listingRepository
                 )
             )
+            val searchViewModel: SearchViewModel = viewModel(
+                key = user.id,
+                factory = SearchViewModel.factory(
+                    repository = exploreRepository
+                )
+            )
             val profileUiState by profileViewModel.uiState.collectAsStateWithLifecycle()
             var hasRequestedInitialProfileRefresh by rememberSaveable(user.id) {
                 mutableStateOf(false)
@@ -173,7 +183,14 @@ fun AuthRoute(
                 onSwitchMode = profileViewModel::switchMode,
                 onRetryProfile = profileViewModel::retryLastAction,
                 onRetryAuth = viewModel::retryLastAction,
-                onOpenHealthStatus = { isHealthStatusVisible = true },
+                exploreContent = {
+                    ExploreRoute(
+                        userId = user.id,
+                        viewModel = searchViewModel,
+                        exploreRepository = exploreRepository,
+                        onOpenHealthStatus = { isHealthStatusVisible = true }
+                    )
+                },
                 hostListingsContent = {
                     HostListingsRoute(
                         userId = user.id,
