@@ -44,6 +44,7 @@ export const MAX_NOTIFICATION_TITLE_LENGTH = 160;
 export const MAX_NOTIFICATION_BODY_LENGTH = 500;
 export const DEFAULT_NOTIFICATIONS_LIMIT = 50;
 export const MAX_NOTIFICATIONS_LIMIT = 100;
+export const MAX_NOTIFICATION_BADGE_COUNT = 99;
 export const NOTIFICATION_POLL_INTERVAL_MS = 5_000;
 export const NOTIFICATIONS_UPDATED_EVENT = "mini-airbnb:notifications-updated";
 
@@ -150,8 +151,8 @@ export function formatNotificationBadgeCount(
     return null;
   }
 
-  if (normalized > 99) {
-    return "99+";
+  if (normalized > MAX_NOTIFICATION_BADGE_COUNT) {
+    return `${MAX_NOTIFICATION_BADGE_COUNT}+`;
   }
 
   return String(normalized);
@@ -180,7 +181,11 @@ export function getNotificationTargetHref(
 
 export function dispatchNotificationsUpdated(unreadCount: number): void {
   // Guard against SSR where window/CustomEvent are unavailable.
-  if (typeof window === "undefined" || typeof CustomEvent === "undefined") {
+  if (
+    typeof window === "undefined" ||
+    typeof window.dispatchEvent !== "function" ||
+    typeof CustomEvent === "undefined"
+  ) {
     return;
   }
 
@@ -202,11 +207,15 @@ export function dispatchNotificationsUpdated(unreadCount: number): void {
 async function parseNotificationResponse<T>(
   response: Response,
   responseSchema: z.ZodType<T>,
+  signal?: AbortSignal,
 ): Promise<NotificationApiResult<T>> {
   let payload: unknown = null;
   try {
     payload = await response.json();
-  } catch {
+  } catch (error) {
+    if (isAbortError(error, signal)) {
+      throw error;
+    }
     payload = null;
   }
 
@@ -290,7 +299,7 @@ async function requestNotificationJson<T>(
     };
   }
 
-  return parseNotificationResponse(response, responseSchema);
+  return parseNotificationResponse(response, responseSchema, options.signal);
 }
 
 export function fetchNotifications(

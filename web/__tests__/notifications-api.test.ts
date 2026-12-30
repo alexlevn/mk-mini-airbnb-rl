@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   DEFAULT_NOTIFICATIONS_LIMIT,
+  MAX_NOTIFICATION_BADGE_COUNT,
   MAX_NOTIFICATION_BODY_LENGTH,
   MAX_NOTIFICATION_TITLE_LENGTH,
   MAX_NOTIFICATIONS_LIMIT,
@@ -91,6 +92,7 @@ describe("notification constants and strict schemas", () => {
     expect(MAX_NOTIFICATION_BODY_LENGTH).toBe(500);
     expect(DEFAULT_NOTIFICATIONS_LIMIT).toBe(50);
     expect(MAX_NOTIFICATIONS_LIMIT).toBe(100);
+    expect(MAX_NOTIFICATION_BADGE_COUNT).toBe(99);
     expect(NOTIFICATION_POLL_INTERVAL_MS).toBe(5000);
     expect(NOTIFICATIONS_UPDATED_EVENT).toBe(
       "mini-airbnb:notifications-updated",
@@ -562,6 +564,23 @@ describe("notification API client functions", () => {
         signal: controller.signal,
       }),
     ).rejects.toThrow("The operation was aborted.");
+
+    const bodyAbortController = new AbortController();
+    const { mockFetch: abortingBodyFetch } = createMockFetch(() => {
+      const response = new Response(null, { status: 200 });
+      response.json = async () => {
+        bodyAbortController.abort();
+        throw new DOMException("The body read was aborted.", "AbortError");
+      };
+      return response;
+    });
+
+    await expect(
+      fetchNotifications({
+        fetchImpl: abortingBodyFetch,
+        signal: bodyAbortController.signal,
+      }),
+    ).rejects.toThrow("The body read was aborted.");
   });
 });
 
