@@ -11,7 +11,10 @@ import {
   fetchPublicListingDetail,
   isValidCalendarMonth,
 } from "@/lib/api/search";
-import { getServerAuthSession } from "@/lib/auth-session";
+import {
+  getServerAuthSession,
+  getServerSessionCookieHeader,
+} from "@/lib/auth-session";
 import type {
   ListingQuote,
   PublicListingCalendarMonth,
@@ -137,11 +140,14 @@ export default async function ListingDetailPage({
     process.env.API_BASE_URL,
     process.env.NEXT_PUBLIC_API_BASE_URL,
   );
+  // Read session cookie outside catch blocks so Next.js dynamic bail-out signals propagate.
+  const cookieHeader = await getServerSessionCookieHeader();
 
   const [session, detailSettled, quoteSettled] = await Promise.all([
     getServerAuthSession(apiBaseUrl),
     fetchPublicListingDetail(id, parsedQuery.requestedMonth, {
       baseUrl: apiBaseUrl,
+      headers: cookieHeader ? { Cookie: cookieHeader } : undefined,
       signal: AbortSignal.timeout(5_000),
     }).then(
       (value) => ({ status: "fulfilled" as const, value }),

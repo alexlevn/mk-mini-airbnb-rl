@@ -4,20 +4,37 @@ import {
   BOOKING_STATUS_LABELS,
   CANCEL_PENALTY_TYPES,
   MAX_GUEST_NOTE_LENGTH,
+  MAX_HOST_DECLINE_REASON_LENGTH,
+  bookingGuestSummarySchema,
   bookingListingSummarySchema,
+  confirmHostBooking,
+  confirmHostBookingResponseSchema,
   createBookingInputSchema,
   createBookingRequest,
+  declineHostBooking,
+  declineHostBookingInputSchema,
   extractUnavailableDates,
   fetchGuestBookingDetail,
   fetchGuestTrips,
+  fetchHostBookingDetail,
+  fetchHostBookings,
+  findOverlappingPendingBookingIds,
   formatUtcDateTime,
   guestBookingDetailSchema,
   guestTripsResponseSchema,
+  hostBookingDetailSchema,
 } from "@/lib/api/bookings";
-import type { GuestBookingDetail, GuestBookingSummary } from "@/types/api";
+import type {
+  GuestBookingDetail,
+  GuestBookingSummary,
+  HostBookingDetail,
+} from "@/types/api";
 
 const BOOKING_ID = "44444444-4444-4444-8444-444444444444";
+const BOOKING_ID_2 = "55555555-5555-4555-8555-555555555555";
+const BOOKING_ID_3 = "66666666-6666-4666-8666-666666666666";
 const LISTING_ID = "11111111-1111-4111-8111-111111111111";
+const LISTING_ID_2 = "77777777-7777-4777-8777-777777777777";
 const GUEST_ID = "33333333-3333-4333-8333-333333333333";
 const HOST_ID = "22222222-2222-4222-8222-222222222222";
 
@@ -92,6 +109,49 @@ function makeGuestBookingDetail(
   };
 }
 
+function makeHostBookingDetail(
+  overrides: Partial<HostBookingDetail> = {},
+): HostBookingDetail {
+  return {
+    id: BOOKING_ID,
+    listing_id: LISTING_ID,
+    guest_id: GUEST_ID,
+    check_in: "2027-06-10",
+    check_out: "2027-06-13",
+    nights: 3,
+    guests_count: 2,
+    nightly_price_snapshot_cents: 12000,
+    cleaning_fee_snapshot_cents: 3500,
+    total_price_cents: 39500,
+    cancellation_policy_snapshot: "moderate",
+    status: "pending",
+    guest_note: "Arriving around 4 PM.",
+    host_decline_reason: null,
+    cancel_reason: null,
+    cancel_penalty_type: null,
+    cancel_penalty_cents: null,
+    expires_at: "2027-06-09T14:05:00.000Z",
+    confirmed_at: null,
+    cancelled_at: null,
+    created_at: "2027-06-08T14:05:00.000Z",
+    updated_at: "2027-06-08T14:05:00.000Z",
+    listing: {
+      id: LISTING_ID,
+      title: "Harbor View Loft",
+      property_type: "apartment",
+      city: "Seattle",
+      neighborhood: "Belltown",
+      cover_photo_url: "/uploads/listings/cover.jpg",
+    },
+    guest: {
+      id: GUEST_ID,
+      full_name: "Jordan Guest",
+      avatar_url: "/uploads/avatars/jordan.jpg",
+    },
+    ...overrides,
+  };
+}
+
 describe("booking constants, formatters, and schemas", () => {
   it("exports expected booking statuses, penalty types, and English labels", () => {
     expect(BOOKING_STATUSES).toEqual([
@@ -105,6 +165,7 @@ describe("booking constants, formatters, and schemas", () => {
     ]);
     expect(CANCEL_PENALTY_TYPES).toEqual(["free_cancel", "late_cancel"]);
     expect(MAX_GUEST_NOTE_LENGTH).toBe(500);
+    expect(MAX_HOST_DECLINE_REASON_LENGTH).toBe(500);
     expect(BOOKING_STATUS_LABELS).toEqual({
       pending: "Pending approval",
       confirmed: "Confirmed",
@@ -315,6 +376,205 @@ describe("booking constants, formatters, and schemas", () => {
         ],
       }).success,
     ).toBe(false);
+
+    // Top-level private address fields must be rejected for unconfirmed statuses (AC-P0-4.3).
+    for (const lockedStatus of [
+      "pending",
+      "declined",
+      "expired",
+      "cancelled_by_guest",
+      "cancelled_by_host",
+    ] as const) {
+      expect(
+        guestBookingDetailSchema.safeParse({
+          ...makeGuestBookingDetail({ status: lockedStatus }),
+          full_address: "123 Secret St",
+        }).success,
+      ).toBe(false);
+
+      expect(
+        guestBookingDetailSchema.safeParse({
+          ...makeGuestBookingDetail({ status: lockedStatus }),
+          check_in_instructions: "Door code 1234",
+        }).success,
+      ).toBe(false);
+
+      expect(
+        guestBookingDetailSchema.safeParse({
+          ...makeGuestBookingDetail({ status: lockedStatus }),
+          check_in_instructions: null,
+        }).success,
+      ).toBe(false);
+    }
+
+    // Confirmed and completed bookings accept unlocked top-level full_address and check_in_instructions.
+    expect(
+      guestBookingDetailSchema.safeParse(
+        makeGuestBookingDetail({
+          status: "confirmed",
+          confirmed_at: "2027-06-08T15:00:00.000Z",
+          full_address: "420 Bell St, Apt 702, Seattle, WA",
+          check_in_instructions: "Keypad code 4812 at lobby.",
+        }),
+      ).success,
+    ).toBe(true);
+
+    expect(
+      guestBookingDetailSchema.safeParse(
+        makeGuestBookingDetail({
+          status: "completed",
+          confirmed_at: "2027-06-08T15:00:00.000Z",
+          full_address: "420 Bell St, Apt 702, Seattle, WA",
+          check_in_instructions: null,
+        }),
+      ).success,
+    ).toBe(true);
+  });
+
+  it("validates declineHostBookingInputSchema and host booking schemas strictly", () => {
+    const trimmed = declineHostBookingInputSchema.safeParse({
+      host_decline_reason: "  Scheduled maintenance on those dates.  ",
+    });
+    expect(trimmed.success).toBe(true);
+    if (trimmed.success) {
+      expect(trimmed.data.host_decline_reason).toBe(
+        "Scheduled maintenance on those dates.",
+      );
+    }
+
+    const blank = declineHostBookingInputSchema.safeParse({
+      host_decline_reason: "   ",
+    });
+    expect(blank.success).toBe(true);
+    if (blank.success) {
+      expect(blank.data.host_decline_reason).toBeNull();
+    }
+
+    const emptyObj = declineHostBookingInputSchema.safeParse({});
+    expect(emptyObj.success).toBe(true);
+    if (emptyObj.success) {
+      expect(emptyObj.data.host_decline_reason).toBeNull();
+    }
+
+    const nullReason = declineHostBookingInputSchema.safeParse({
+      host_decline_reason: null,
+    });
+    expect(nullReason.success).toBe(true);
+    if (nullReason.success) {
+      expect(nullReason.data.host_decline_reason).toBeNull();
+    }
+
+    expect(
+      declineHostBookingInputSchema.safeParse({
+        host_decline_reason: "x".repeat(MAX_HOST_DECLINE_REASON_LENGTH + 1),
+      }).success,
+    ).toBe(false);
+
+    expect(
+      declineHostBookingInputSchema.safeParse({
+        host_decline_reason: "Bad\0reason",
+      }).success,
+    ).toBe(false);
+
+    expect(
+      declineHostBookingInputSchema.safeParse({
+        host_decline_reason: "Ok",
+        unexpected: true,
+      }).success,
+    ).toBe(false);
+
+    const hostBooking = makeHostBookingDetail();
+    expect(hostBookingDetailSchema.safeParse(hostBooking).success).toBe(true);
+    expect(
+      confirmHostBookingResponseSchema.safeParse({
+        booking: makeHostBookingDetail({
+          status: "confirmed",
+          confirmed_at: "2027-06-08T15:00:00.000Z",
+        }),
+        auto_declined_count: 2,
+      }).success,
+    ).toBe(true);
+
+    // Host booking schemas must reject private guest contact details or extra keys.
+    expect(
+      bookingGuestSummarySchema.safeParse({
+        ...hostBooking.guest,
+        email: "guest@example.com",
+      }).success,
+    ).toBe(false);
+    expect(
+      bookingGuestSummarySchema.safeParse({
+        ...hostBooking.guest,
+        phone: "+1-555-0199",
+      }).success,
+    ).toBe(false);
+    expect(
+      hostBookingDetailSchema.safeParse({
+        ...hostBooking,
+        listing: {
+          ...hostBooking.listing,
+          full_address: "123 Secret St",
+        },
+      }).success,
+    ).toBe(false);
+  });
+
+  it("detects overlapping pending bookings on the same listing using half-open [check_in, check_out) ranges", () => {
+    const overlapA = makeHostBookingDetail({
+      id: BOOKING_ID,
+      listing_id: LISTING_ID,
+      status: "pending",
+      check_in: "2027-06-10",
+      check_out: "2027-06-12",
+    });
+    const overlapB = makeHostBookingDetail({
+      id: BOOKING_ID_2,
+      listing_id: LISTING_ID,
+      status: "pending",
+      check_in: "2027-06-11",
+      check_out: "2027-06-13",
+    });
+    const adjacent = makeHostBookingDetail({
+      id: BOOKING_ID_3,
+      listing_id: LISTING_ID,
+      status: "pending",
+      check_in: "2027-06-12",
+      check_out: "2027-06-14",
+    });
+    const otherListing = makeHostBookingDetail({
+      id: "88888888-8888-4888-8888-888888888888",
+      listing_id: LISTING_ID_2,
+      status: "pending",
+      check_in: "2027-06-10",
+      check_out: "2027-06-12",
+    });
+    const nonPendingSameDates = makeHostBookingDetail({
+      id: "99999999-9999-4999-8999-999999999999",
+      listing_id: LISTING_ID,
+      status: "declined",
+      check_in: "2027-06-10",
+      check_out: "2027-06-12",
+    });
+
+    // [10, 12) vs [11, 13) overlap; [10, 12) vs [12, 14) do NOT overlap;
+    // [11, 13) vs [12, 14) overlap.
+    expect(
+      findOverlappingPendingBookingIds([overlapA, overlapB]),
+    ).toEqual(new Set([BOOKING_ID, BOOKING_ID_2]));
+
+    // Half-open boundary: [10, 12) and [12, 14) do not share a night.
+    expect(
+      findOverlappingPendingBookingIds([overlapA, adjacent]),
+    ).toEqual(new Set());
+
+    // Different listings or non-pending bookings never conflict with each other.
+    expect(
+      findOverlappingPendingBookingIds([
+        overlapA,
+        otherListing,
+        nonPendingSameDates,
+      ]),
+    ).toEqual(new Set());
   });
 });
 
@@ -576,5 +836,273 @@ describe("booking API clients", () => {
         },
       }),
     ).rejects.toThrow();
+  });
+
+  it("fetches GET /api/v1/host/bookings with optional status filter and SSR Cookie forwarding", async () => {
+    const hostBooking = makeHostBookingDetail();
+    const { calls, mockFetch } = createMockFetch(
+      () =>
+        new Response(JSON.stringify({ bookings: [hostBooking] }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+    );
+
+    const allResult = await fetchHostBookings(undefined, {
+      baseUrl: "http://127.0.0.1:23313",
+      headers: { Cookie: "mini_airbnb_session=host-token" },
+      fetchImpl: mockFetch,
+    });
+    expect(allResult).toEqual({
+      ok: true,
+      data: { bookings: [hostBooking] },
+    });
+    expect(calls[0]?.url).toBe("http://127.0.0.1:23313/api/v1/host/bookings");
+    expect(calls[0]?.init?.method).toBe("GET");
+    expect(calls[0]?.init?.credentials).toBe("include");
+    expect(calls[0]?.init?.cache).toBe("no-store");
+    expect(new Headers(calls[0]?.init?.headers).get("Cookie")).toBe(
+      "mini_airbnb_session=host-token",
+    );
+
+    const filteredResult = await fetchHostBookings(
+      { status: "pending" },
+      {
+        baseUrl: "http://127.0.0.1:23313",
+        fetchImpl: mockFetch,
+      },
+    );
+    expect(filteredResult.ok).toBe(true);
+    expect(calls[1]?.url).toBe(
+      "http://127.0.0.1:23313/api/v1/host/bookings?status=pending",
+    );
+  });
+
+  it("fetches GET /api/v1/host/bookings/:id and rejects leaked guest contact details", async () => {
+    const hostBooking = makeHostBookingDetail();
+    const { calls, mockFetch } = createMockFetch(
+      () =>
+        new Response(JSON.stringify({ booking: hostBooking }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+    );
+
+    const okResult = await fetchHostBookingDetail(BOOKING_ID, {
+      baseUrl: "http://127.0.0.1:23313",
+      fetchImpl: mockFetch,
+    });
+    expect(calls[0]?.url).toBe(
+      `http://127.0.0.1:23313/api/v1/host/bookings/${BOOKING_ID}`,
+    );
+    expect(okResult).toEqual({ ok: true, data: { booking: hostBooking } });
+
+    const leakedGuestFetch = createMockFetch(
+      () =>
+        new Response(
+          JSON.stringify({
+            booking: {
+              ...hostBooking,
+              guest: { ...hostBooking.guest, email: "secret@example.com" },
+            },
+          }),
+          {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          },
+        ),
+    ).mockFetch;
+
+    const leakedResult = await fetchHostBookingDetail(BOOKING_ID, {
+      baseUrl: "http://127.0.0.1:23313",
+      fetchImpl: leakedGuestFetch,
+    });
+    expect(leakedResult).toMatchObject({
+      ok: false,
+      kind: "api",
+      status: 200,
+      code: "INVALID_RESPONSE",
+    });
+  });
+
+  it("submits POST /api/v1/host/bookings/:id/confirm and maps 200, 403, 409 conflict/expired, and network errors", async () => {
+    const confirmedBooking = makeHostBookingDetail({
+      status: "confirmed",
+      confirmed_at: "2027-06-08T15:30:00.000Z",
+    });
+    const { calls, mockFetch } = createMockFetch(
+      () =>
+        new Response(
+          JSON.stringify({
+            booking: confirmedBooking,
+            auto_declined_count: 1,
+          }),
+          {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          },
+        ),
+    );
+
+    const okResult = await confirmHostBooking(BOOKING_ID, {
+      baseUrl: "http://127.0.0.1:23313",
+      fetchImpl: mockFetch,
+    });
+    expect(calls[0]?.url).toBe(
+      `http://127.0.0.1:23313/api/v1/host/bookings/${BOOKING_ID}/confirm`,
+    );
+    expect(calls[0]?.init?.method).toBe("POST");
+    expect(calls[0]?.init?.credentials).toBe("include");
+    expect(calls[0]?.init?.cache).toBe("no-store");
+    expect(okResult).toEqual({
+      ok: true,
+      data: {
+        booking: confirmedBooking,
+        auto_declined_count: 1,
+      },
+    });
+
+    const errorCases = [
+      {
+        status: 403,
+        code: "FORBIDDEN",
+        message: "You do not own this listing.",
+      },
+      {
+        status: 409,
+        code: "BOOKING_CONFLICT",
+        message: "Selected dates conflict with an already confirmed booking.",
+      },
+      {
+        status: 409,
+        code: "BOOKING_EXPIRED",
+        message: "This booking request has expired.",
+      },
+    ];
+
+    for (const testCase of errorCases) {
+      const { mockFetch: errorFetch } = createMockFetch(
+        () =>
+          new Response(
+            JSON.stringify({
+              error: {
+                code: testCase.code,
+                message: testCase.message,
+              },
+            }),
+            {
+              status: testCase.status,
+              headers: { "Content-Type": "application/json" },
+            },
+          ),
+      );
+
+      const errorResult = await confirmHostBooking(BOOKING_ID, {
+        baseUrl: "http://127.0.0.1:23313",
+        fetchImpl: errorFetch,
+      });
+      expect(errorResult).toMatchObject({
+        ok: false,
+        kind: "api",
+        status: testCase.status,
+        code: testCase.code,
+        message: testCase.message,
+      });
+    }
+
+    const offlineResult = await confirmHostBooking(BOOKING_ID, {
+      baseUrl: "http://127.0.0.1:23313",
+      fetchImpl: async () => {
+        throw new TypeError("fetch failed");
+      },
+    });
+    expect(offlineResult).toEqual({
+      ok: false,
+      kind: "network",
+      message:
+        "Unable to reach the local Mini-airbnb API. Check that the server is running and try again.",
+    });
+  });
+
+  it("submits POST /api/v1/host/bookings/:id/decline with optional reason and maps 403/409/network errors", async () => {
+    const declinedBooking = makeHostBookingDetail({
+      status: "declined",
+      host_decline_reason: "Property is undergoing repairs.",
+    });
+    const { calls, mockFetch } = createMockFetch(
+      () =>
+        new Response(JSON.stringify({ booking: declinedBooking }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+    );
+
+    const withReason = await declineHostBooking(
+      BOOKING_ID,
+      { host_decline_reason: "Property is undergoing repairs." },
+      {
+        baseUrl: "http://127.0.0.1:23313",
+        fetchImpl: mockFetch,
+      },
+    );
+    expect(calls[0]?.url).toBe(
+      `http://127.0.0.1:23313/api/v1/host/bookings/${BOOKING_ID}/decline`,
+    );
+    expect(calls[0]?.init?.method).toBe("POST");
+    expect(calls[0]?.init?.body).toBe(
+      JSON.stringify({
+        host_decline_reason: "Property is undergoing repairs.",
+      }),
+    );
+    expect(withReason).toEqual({
+      ok: true,
+      data: { booking: declinedBooking },
+    });
+
+    const withoutBody = await declineHostBooking(BOOKING_ID, undefined, {
+      baseUrl: "http://127.0.0.1:23313",
+      fetchImpl: mockFetch,
+    });
+    expect(calls[1]?.init?.body).toBeUndefined();
+    expect(withoutBody.ok).toBe(true);
+
+    const { mockFetch: expiredFetch } = createMockFetch(
+      () =>
+        new Response(
+          JSON.stringify({
+            error: {
+              code: "BOOKING_EXPIRED",
+              message: "This booking request has expired.",
+            },
+          }),
+          {
+            status: 409,
+            headers: { "Content-Type": "application/json" },
+          },
+        ),
+    );
+    const expiredResult = await declineHostBooking(BOOKING_ID, undefined, {
+      baseUrl: "http://127.0.0.1:23313",
+      fetchImpl: expiredFetch,
+    });
+    expect(expiredResult).toMatchObject({
+      ok: false,
+      kind: "api",
+      status: 409,
+      code: "BOOKING_EXPIRED",
+    });
+
+    const offlineResult = await declineHostBooking(BOOKING_ID, undefined, {
+      baseUrl: "http://127.0.0.1:23313",
+      fetchImpl: async () => {
+        throw new TypeError("fetch failed");
+      },
+    });
+    expect(offlineResult).toEqual({
+      ok: false,
+      kind: "network",
+      message:
+        "Unable to reach the local Mini-airbnb API. Check that the server is running and try again.",
+    });
   });
 });

@@ -267,6 +267,12 @@ export function TripDetailWorkspace({
                   Expires {safeFormatUtcDateTime(booking.expires_at)}
                 </p>
               ) : null}
+
+              {booking.confirmed_at ? (
+                <p className="text-sm font-medium text-success">
+                  Confirmed {safeFormatUtcDateTime(booking.confirmed_at)}
+                </p>
+              ) : null}
             </div>
 
             <div className="flex flex-wrap items-center gap-3 border-t border-border pt-4">
@@ -296,6 +302,50 @@ export function TripDetailWorkspace({
             Exact street address and check-in instructions are shared after the
             host confirms your booking.
           </p>
+        </section>
+      ) : booking.full_address ? (
+        <section
+          aria-labelledby="trip-address-heading"
+          className="space-y-4 rounded-2xl border border-success-border bg-success-surface p-5 sm:p-6"
+        >
+          <div className="space-y-1">
+            <h2
+              id="trip-address-heading"
+              className="text-base font-semibold text-ink"
+            >
+              Address &amp; check-in details
+            </h2>
+            <p className="text-xs font-medium text-success">
+              {booking.status === "completed"
+                ? "Unlocked for your completed stay"
+                : "Unlocked for your confirmed stay"}
+            </p>
+          </div>
+
+          <dl className="grid gap-4 text-sm sm:grid-cols-2">
+            <div className="space-y-1">
+              <dt className="text-xs font-semibold uppercase tracking-wider text-ink-muted">
+                Exact street address
+              </dt>
+              <dd className="break-words font-semibold text-ink">
+                {booking.full_address}
+              </dd>
+            </div>
+            <div className="space-y-1">
+              <dt className="text-xs font-semibold uppercase tracking-wider text-ink-muted">
+                Check-in instructions
+              </dt>
+              <dd className="whitespace-pre-line break-words text-sm leading-relaxed text-ink">
+                {booking.check_in_instructions?.trim() ? (
+                  booking.check_in_instructions
+                ) : (
+                  <span className="text-ink-muted">
+                    No special check-in instructions provided.
+                  </span>
+                )}
+              </dd>
+            </div>
+          </dl>
         </section>
       ) : null}
 

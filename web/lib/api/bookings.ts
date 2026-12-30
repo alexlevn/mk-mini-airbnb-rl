@@ -23,14 +23,20 @@ import {
   publicListingHostSchema,
 } from "@/lib/api/search";
 import type {
+  BookingGuestSummary,
   BookingListingSummary,
   BookingRequestResponse,
   BookingStatus,
   CancelPenaltyType,
+  ConfirmHostBookingResponse,
   CreateBookingInput,
+  DeclineHostBookingInput,
   GuestBookingDetail,
   GuestBookingSummary,
   GuestTripsResponse,
+  HostBookingDetail,
+  HostBookingResponse,
+  HostBookingsResponse,
 } from "@/types/api";
 
 export const BOOKING_STATUSES = [
@@ -46,6 +52,7 @@ export const BOOKING_STATUSES = [
 export const CANCEL_PENALTY_TYPES = ["free_cancel", "late_cancel"] as const;
 
 export const MAX_GUEST_NOTE_LENGTH = 500;
+export const MAX_HOST_DECLINE_REASON_LENGTH = 500;
 
 export const BOOKING_STATUS_LABELS: Readonly<Record<BookingStatus, string>> = {
   pending: "Pending approval",
@@ -140,15 +147,43 @@ export const guestBookingDetailSchema: z.ZodType<GuestBookingDetail> =
   guestBookingSummaryObjectSchema
     .extend({
       guest_note: z.string().max(MAX_GUEST_NOTE_LENGTH).nullable(),
-      host_decline_reason: z.string().max(MAX_GUEST_NOTE_LENGTH).nullable(),
+      host_decline_reason: z
+        .string()
+        .max(MAX_HOST_DECLINE_REASON_LENGTH)
+        .nullable(),
       cancel_reason: z.string().max(MAX_GUEST_NOTE_LENGTH).nullable(),
       cancel_penalty_type: cancelPenaltyTypeSchema.nullable(),
       cancel_penalty_cents: safeNonNegativeIntSchema.nullable(),
       confirmed_at: z.string().datetime().nullable(),
       cancelled_at: z.string().datetime().nullable(),
       updated_at: z.string().datetime(),
+      full_address: z.string().min(1).max(300).optional(),
+      check_in_instructions: z.string().max(1000).nullable().optional(),
     })
-    .strict();
+    .strict()
+    .superRefine((data, ctx) => {
+      // Enforce privacy gate client-side so unconfirmed bookings reject leaked address keys.
+      const isUnlockedStatus =
+        data.status === "confirmed" || data.status === "completed";
+      if (!isUnlockedStatus) {
+        if (data.full_address !== undefined) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: ["full_address"],
+            message:
+              "Private address is only permitted for confirmed or completed bookings.",
+          });
+        }
+        if (data.check_in_instructions !== undefined) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: ["check_in_instructions"],
+            message:
+              "Check-in instructions are only permitted for confirmed or completed bookings.",
+          });
+        }
+      }
+    });
 
 export const bookingRequestResponseSchema: z.ZodType<BookingRequestResponse> = z
   .object({
@@ -159,6 +194,94 @@ export const bookingRequestResponseSchema: z.ZodType<BookingRequestResponse> = z
 export const guestTripsResponseSchema: z.ZodType<GuestTripsResponse> = z
   .object({
     trips: z.array(guestBookingSummarySchema),
+  })
+  .strict();
+
+// Strict guest summary rejects private email or phone fields if ever leaked.
+export const bookingGuestSummarySchema: z.ZodType<BookingGuestSummary> = z
+  .object({
+    id: z.string().uuid(),
+    full_name: z.string().min(1).max(100),
+    avatar_url: z.string().nullable(),
+  })
+  .strict();
+
+export const hostBookingDetailSchema: z.ZodType<HostBookingDetail> = z
+  .object({
+    id: z.string().uuid(),
+    listing_id: z.string().uuid(),
+    guest_id: z.string().uuid(),
+    check_in: isoDateStringSchema,
+    check_out: isoDateStringSchema,
+    nights: z.number().int().min(1).max(MAX_STAY_NIGHTS),
+    guests_count: z.number().int().min(1).max(MAX_SEARCH_GUESTS),
+    nightly_price_snapshot_cents: z
+      .number()
+      .int()
+      .min(1)
+      .max(MAX_LISTING_PRICE_CENTS),
+    cleaning_fee_snapshot_cents: z
+      .number()
+      .int()
+      .min(0)
+      .max(MAX_LISTING_PRICE_CENTS),
+    total_price_cents: safePositiveIntSchema,
+    cancellation_policy_snapshot: z.enum(CANCELLATION_POLICIES),
+    status: bookingStatusSchema,
+    guest_note: z.string().max(MAX_GUEST_NOTE_LENGTH).nullable(),
+    host_decline_reason: z
+      .string()
+      .max(MAX_HOST_DECLINE_REASON_LENGTH)
+      .nullable(),
+    cancel_reason: z.string().max(MAX_GUEST_NOTE_LENGTH).nullable(),
+    cancel_penalty_type: cancelPenaltyTypeSchema.nullable(),
+    cancel_penalty_cents: safeNonNegativeIntSchema.nullable(),
+    expires_at: z.string().datetime(),
+    confirmed_at: z.string().datetime().nullable(),
+    cancelled_at: z.string().datetime().nullable(),
+    created_at: z.string().datetime(),
+    updated_at: z.string().datetime(),
+    listing: bookingListingSummarySchema,
+    guest: bookingGuestSummarySchema,
+  })
+  .strict();
+
+export const hostBookingsResponseSchema: z.ZodType<HostBookingsResponse> = z
+  .object({
+    bookings: z.array(hostBookingDetailSchema),
+  })
+  .strict();
+
+export const hostBookingResponseSchema: z.ZodType<HostBookingResponse> = z
+  .object({
+    booking: hostBookingDetailSchema,
+  })
+  .strict();
+
+export const confirmHostBookingResponseSchema: z.ZodType<ConfirmHostBookingResponse> =
+  z
+    .object({
+      booking: hostBookingDetailSchema,
+      auto_declined_count: safeNonNegativeIntSchema,
+    })
+    .strict();
+
+const hostDeclineReasonInputSchema = z
+  .string({ invalid_type_error: "Decline reason must be text." })
+  .trim()
+  .max(
+    MAX_HOST_DECLINE_REASON_LENGTH,
+    `Decline reason must be at most ${MAX_HOST_DECLINE_REASON_LENGTH} characters.`,
+  )
+  .refine(noNullByte, "Decline reason contains invalid characters.")
+  .transform((value) => (value.length === 0 ? null : value))
+  .nullable()
+  .optional()
+  .transform((value) => value ?? null);
+
+export const declineHostBookingInputSchema = z
+  .object({
+    host_decline_reason: hostDeclineReasonInputSchema,
   })
   .strict();
 
@@ -383,6 +506,48 @@ export function fetchGuestTrips(
   );
 }
 
+export function findOverlappingPendingBookingIds(
+  bookings: readonly HostBookingDetail[],
+): Set<string> {
+  const overlappingIds = new Set<string>();
+  const pendingByListing = new Map<string, HostBookingDetail[]>();
+
+  for (const booking of bookings) {
+    if (booking.status !== "pending") {
+      continue;
+    }
+
+    const group = pendingByListing.get(booking.listing_id);
+    if (group) {
+      group.push(booking);
+    } else {
+      pendingByListing.set(booking.listing_id, [booking]);
+    }
+  }
+
+  for (const group of pendingByListing.values()) {
+    for (let i = 0; i < group.length; i += 1) {
+      const a = group[i];
+      if (!a) {
+        continue;
+      }
+      for (let j = i + 1; j < group.length; j += 1) {
+        const b = group[j];
+        if (!b || a.id === b.id) {
+          continue;
+        }
+        // Half-open [check_in, check_out) overlap allows same-day checkout and check-in.
+        if (a.check_in < b.check_out && b.check_in < a.check_out) {
+          overlappingIds.add(a.id);
+          overlappingIds.add(b.id);
+        }
+      }
+    }
+  }
+
+  return overlappingIds;
+}
+
 export function fetchGuestBookingDetail(
   bookingId: string,
   options?: BookingRequestOptions,
@@ -392,6 +557,63 @@ export function fetchGuestBookingDetail(
     "GET",
     bookingRequestResponseSchema,
     undefined,
+    options,
+  );
+}
+
+export function fetchHostBookings(
+  params?: { status?: BookingStatus },
+  options?: BookingRequestOptions,
+): Promise<BookingApiResult<HostBookingsResponse>> {
+  const query = params?.status
+    ? `?${new URLSearchParams({ status: params.status }).toString()}`
+    : "";
+
+  return requestBookingJson(
+    `/api/v1/host/bookings${query}`,
+    "GET",
+    hostBookingsResponseSchema,
+    undefined,
+    options,
+  );
+}
+
+export function fetchHostBookingDetail(
+  bookingId: string,
+  options?: BookingRequestOptions,
+): Promise<BookingApiResult<HostBookingResponse>> {
+  return requestBookingJson(
+    `/api/v1/host/bookings/${encodeURIComponent(bookingId)}`,
+    "GET",
+    hostBookingResponseSchema,
+    undefined,
+    options,
+  );
+}
+
+export function confirmHostBooking(
+  bookingId: string,
+  options?: BookingRequestOptions,
+): Promise<BookingApiResult<ConfirmHostBookingResponse>> {
+  return requestBookingJson(
+    `/api/v1/host/bookings/${encodeURIComponent(bookingId)}/confirm`,
+    "POST",
+    confirmHostBookingResponseSchema,
+    undefined,
+    options,
+  );
+}
+
+export function declineHostBooking(
+  bookingId: string,
+  input?: DeclineHostBookingInput,
+  options?: BookingRequestOptions,
+): Promise<BookingApiResult<HostBookingResponse>> {
+  return requestBookingJson(
+    `/api/v1/host/bookings/${encodeURIComponent(bookingId)}/decline`,
+    "POST",
+    hostBookingResponseSchema,
+    input,
     options,
   );
 }

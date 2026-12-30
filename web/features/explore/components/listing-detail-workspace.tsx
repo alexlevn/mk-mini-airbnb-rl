@@ -731,10 +731,44 @@ export function ListingDetailWorkspace({
           <p className="break-words text-sm font-medium text-ink-muted sm:text-base">
             {listing.neighborhood}, {listing.city}
           </p>
-          <p className="text-xs leading-relaxed text-ink-muted">
-            Exact street address and check-in instructions are shared after a
-            booking is confirmed.
-          </p>
+          {listing.full_address ? (
+            <section
+              aria-labelledby="listing-address-heading"
+              className="mt-3 space-y-3 rounded-2xl border border-success-border bg-success-surface p-4 sm:p-5"
+            >
+              <h2
+                id="listing-address-heading"
+                className="text-sm font-semibold text-success"
+              >
+                Address &amp; check-in details
+              </h2>
+              <dl className="grid gap-3 text-sm sm:grid-cols-2">
+                <div className="space-y-1">
+                  <dt className="text-xs font-semibold uppercase tracking-wider text-ink-muted">
+                    Exact street address
+                  </dt>
+                  <dd className="break-words font-semibold text-ink">
+                    {listing.full_address}
+                  </dd>
+                </div>
+                {listing.check_in_instructions?.trim() ? (
+                  <div className="space-y-1">
+                    <dt className="text-xs font-semibold uppercase tracking-wider text-ink-muted">
+                      Check-in instructions
+                    </dt>
+                    <dd className="whitespace-pre-line break-words leading-relaxed text-ink">
+                      {listing.check_in_instructions}
+                    </dd>
+                  </div>
+                ) : null}
+              </dl>
+            </section>
+          ) : (
+            <p className="text-xs leading-relaxed text-ink-muted">
+              Exact street address and check-in instructions are shared after a
+              booking is confirmed.
+            </p>
+          )}
         </div>
       </div>
 

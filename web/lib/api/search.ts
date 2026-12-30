@@ -130,7 +130,7 @@ export const publicListingHostSchema: z.ZodType<PublicListingHost> = z
   })
   .strict();
 
-// Strict detail schema rejects private full_address or check_in_instructions if ever leaked.
+// Strict detail schema allows unlocked address fields while rejecting unknown or host-private keys.
 export const publicListingDetailSchema: z.ZodType<PublicListingDetail> = z
   .object({
     id: z.string().uuid(),
@@ -166,6 +166,8 @@ export const publicListingDetailSchema: z.ZodType<PublicListingDetail> = z
     created_at: z.string().datetime(),
     updated_at: z.string().datetime(),
     host: publicListingHostSchema,
+    full_address: z.string().min(1).max(300).optional(),
+    check_in_instructions: z.string().max(1000).nullable().optional(),
   })
   .strict();
 

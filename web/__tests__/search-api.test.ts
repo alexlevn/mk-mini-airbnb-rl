@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { publicListingsResponseSchema } from "@/lib/api/listings";
 import {
   CANCELLATION_POLICY_DESCRIPTIONS,
   MAX_STAY_NIGHTS,
@@ -285,20 +286,49 @@ describe("search constants and pure helpers", () => {
 });
 
 describe("public listing detail privacy schema guards", () => {
-  it("accepts a clean PublicListingDetailResponse payload", () => {
-    const payload: PublicListingDetailResponse = {
+  it("accepts a clean PublicListingDetailResponse with or without unlocked address fields", () => {
+    const publicPayload: PublicListingDetailResponse = {
       listing: makePublicListingDetail(),
       calendar: {
         month: "2027-06",
         unavailable_dates: ["2027-06-15", "2027-06-16"],
       },
     };
+    expect(
+      publicListingDetailResponseSchema.safeParse(publicPayload).success,
+    ).toBe(true);
 
-    const parsed = publicListingDetailResponseSchema.safeParse(payload);
-    expect(parsed.success).toBe(true);
+    const unlockedPayload: PublicListingDetailResponse = {
+      listing: makePublicListingDetail({
+        full_address: "420 Bell St, Apt 702, Seattle, WA",
+        check_in_instructions: "Use keypad code 4812 at the main entrance.",
+      }),
+      calendar: {
+        month: "2027-06",
+        unavailable_dates: ["2027-06-15"],
+      },
+    };
+    expect(
+      publicListingDetailResponseSchema.safeParse(unlockedPayload).success,
+    ).toBe(true);
+
+    const unlockedNullInstructions: PublicListingDetailResponse = {
+      listing: makePublicListingDetail({
+        full_address: "420 Bell St, Apt 702, Seattle, WA",
+        check_in_instructions: null,
+      }),
+      calendar: {
+        month: "2027-06",
+        unavailable_dates: [],
+      },
+    };
+    expect(
+      publicListingDetailResponseSchema.safeParse(unlockedNullInstructions)
+        .success,
+    ).toBe(true);
   });
 
-  it("rejects payloads that leak private full_address, check_in_instructions, host email/phone, or block reasons", () => {
+  it("rejects host email/phone, block reasons, unknown detail keys, and address leaks in search summaries", () => {
     const basePayload = {
       listing: makePublicListingDetail(),
       calendar: {
@@ -306,26 +336,6 @@ describe("public listing detail privacy schema guards", () => {
         unavailable_dates: ["2027-06-15"],
       },
     };
-
-    expect(
-      publicListingDetailResponseSchema.safeParse({
-        ...basePayload,
-        listing: {
-          ...basePayload.listing,
-          full_address: "123 Secret St",
-        },
-      }).success,
-    ).toBe(false);
-
-    expect(
-      publicListingDetailResponseSchema.safeParse({
-        ...basePayload,
-        listing: {
-          ...basePayload.listing,
-          check_in_instructions: "Lockbox code 9999",
-        },
-      }).success,
-    ).toBe(false);
 
     expect(
       publicListingDetailResponseSchema.safeParse({
@@ -356,10 +366,43 @@ describe("public listing detail privacy schema guards", () => {
     expect(
       publicListingDetailResponseSchema.safeParse({
         ...basePayload,
+        listing: {
+          ...basePayload.listing,
+          internal_secret: "not-allowed",
+        },
+      }).success,
+    ).toBe(false);
+
+    expect(
+      publicListingDetailResponseSchema.safeParse({
+        ...basePayload,
         calendar: {
           ...basePayload.calendar,
           reasons: { "2027-06-15": "Private owner trip" },
         },
+      }).success,
+    ).toBe(false);
+
+    // Search list summaries (GET /api/v1/listings) must NEVER expose private address fields.
+    expect(
+      publicListingsResponseSchema.safeParse({
+        listings: [
+          {
+            ...makePublicListingSummary(),
+            full_address: "123 Secret St",
+          },
+        ],
+      }).success,
+    ).toBe(false);
+
+    expect(
+      publicListingsResponseSchema.safeParse({
+        listings: [
+          {
+            ...makePublicListingSummary(),
+            check_in_instructions: "Lockbox code 9999",
+          },
+        ],
       }).success,
     ).toBe(false);
   });
@@ -574,14 +617,50 @@ describe("public search, detail, and quote API functions", () => {
     ).rejects.toMatchObject({ name: "AbortError" });
   });
 
-  it("returns INVALID_RESPONSE when a 200 detail payload leaks private fields", async () => {
-    const { mockFetch } = createMockFetch(
+  it("accepts unlocked address fields on fetchPublicListingDetail with SSR Cookie forwarding and rejects leaked private fields", async () => {
+    const unlockedDetail: PublicListingDetailResponse = {
+      listing: makePublicListingDetail({
+        full_address: "456 Private Way, Seattle, WA",
+        check_in_instructions: "Door code 4411.",
+      }),
+      calendar: {
+        month: "2027-06",
+        unavailable_dates: [],
+      },
+    };
+
+    const { calls, mockFetch: unlockedFetch } = createMockFetch(
+      () =>
+        new Response(JSON.stringify(unlockedDetail), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+    );
+
+    const unlockedResult = await fetchPublicListingDetail(
+      LISTING_ID,
+      "2027-06",
+      {
+        baseUrl: "http://localhost:23313",
+        headers: { Cookie: "mini_airbnb_session=confirmed-guest-token" },
+        fetchImpl: unlockedFetch,
+      },
+    );
+    expect(unlockedResult).toEqual({ ok: true, data: unlockedDetail });
+    expect(new Headers(calls[0]?.init?.headers).get("Cookie")).toBe(
+      "mini_airbnb_session=confirmed-guest-token",
+    );
+
+    const { mockFetch: leakedHostFetch } = createMockFetch(
       () =>
         new Response(
           JSON.stringify({
             listing: {
               ...makePublicListingDetail(),
-              full_address: "456 Private Way",
+              host: {
+                ...makePublicListingDetail().host,
+                email: "host@example.com",
+              },
             },
             calendar: {
               month: "2027-06",
@@ -595,10 +674,43 @@ describe("public search, detail, and quote API functions", () => {
         ),
     );
 
-    const result = await fetchPublicListingDetail(LISTING_ID, "2027-06", {
-      fetchImpl: mockFetch,
+    const leakedHostResult = await fetchPublicListingDetail(
+      LISTING_ID,
+      "2027-06",
+      { fetchImpl: leakedHostFetch },
+    );
+    expect(leakedHostResult).toEqual({
+      ok: false,
+      kind: "api",
+      status: 200,
+      code: "INVALID_RESPONSE",
+      message: "The API returned an unexpected response.",
+      fieldErrors: {},
     });
-    expect(result).toEqual({
+
+    const { mockFetch: leakedSearchFetch } = createMockFetch(
+      () =>
+        new Response(
+          JSON.stringify({
+            listings: [
+              {
+                ...makePublicListingSummary(),
+                full_address: "456 Private Way",
+              },
+            ],
+          }),
+          {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          },
+        ),
+    );
+
+    const leakedSearchResult = await searchPublicListings(
+      {},
+      { fetchImpl: leakedSearchFetch },
+    );
+    expect(leakedSearchResult).toEqual({
       ok: false,
       kind: "api",
       status: 200,

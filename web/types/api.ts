@@ -273,6 +273,8 @@ export interface PublicListingHost {
 
 export interface PublicListingDetail extends PublicListingSummary {
   host: PublicListingHost;
+  full_address?: string;
+  check_in_instructions?: string | null;
 }
 
 export interface PublicListingCalendarMonth {
@@ -374,6 +376,8 @@ export interface GuestBookingDetail extends GuestBookingSummary {
   confirmed_at: string | null;
   cancelled_at: string | null;
   updated_at: string;
+  full_address?: string;
+  check_in_instructions?: string | null;
 }
 
 export interface CreateBookingInput {
@@ -390,4 +394,54 @@ export interface BookingRequestResponse {
 
 export interface GuestTripsResponse {
   trips: GuestBookingSummary[];
+}
+
+export interface BookingGuestSummary {
+  id: string;
+  full_name: string;
+  avatar_url: string | null;
+}
+
+export interface HostBookingDetail {
+  id: string;
+  listing_id: string;
+  guest_id: string;
+  check_in: string;
+  check_out: string;
+  nights: number;
+  guests_count: number;
+  nightly_price_snapshot_cents: number;
+  cleaning_fee_snapshot_cents: number;
+  total_price_cents: number;
+  cancellation_policy_snapshot: CancellationPolicy;
+  status: BookingStatus;
+  guest_note: string | null;
+  host_decline_reason: string | null;
+  cancel_reason: string | null;
+  cancel_penalty_type: CancelPenaltyType | null;
+  cancel_penalty_cents: number | null;
+  expires_at: string;
+  confirmed_at: string | null;
+  cancelled_at: string | null;
+  created_at: string;
+  updated_at: string;
+  listing: BookingListingSummary;
+  guest: BookingGuestSummary;
+}
+
+export interface HostBookingsResponse {
+  bookings: HostBookingDetail[];
+}
+
+export interface HostBookingResponse {
+  booking: HostBookingDetail;
+}
+
+export interface ConfirmHostBookingResponse {
+  booking: HostBookingDetail;
+  auto_declined_count: number;
+}
+
+export interface DeclineHostBookingInput {
+  host_decline_reason?: string | null;
 }
