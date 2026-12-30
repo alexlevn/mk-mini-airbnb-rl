@@ -55,6 +55,7 @@ interface ListingDetailWorkspaceProps {
 interface BookingSubmitErrorState {
   message: string;
   isNetwork: boolean;
+  isUnauthorized: boolean;
   unavailableDates: string[];
 }
 
@@ -610,6 +611,7 @@ export function ListingDetailWorkspace({
         setBookingSubmitError({
           message: result.message,
           isNetwork: true,
+          isUnauthorized: false,
           unavailableDates: [],
         });
         return;
@@ -627,6 +629,7 @@ export function ListingDetailWorkspace({
       setBookingSubmitError({
         message: result.message,
         isNetwork: false,
+        isUnauthorized: result.status === 401,
         unavailableDates,
       });
     } catch (error) {
@@ -637,6 +640,7 @@ export function ListingDetailWorkspace({
         setBookingSubmitError({
           message: BOOKING_SUBMIT_ERROR_MESSAGE,
           isNetwork: true,
+          isUnauthorized: false,
           unavailableDates: [],
         });
       }
@@ -1202,6 +1206,7 @@ export function ListingDetailWorkspace({
                   id="quote-check-in"
                   name="check_in"
                   type="date"
+                  disabled={isSubmittingBooking}
                   value={quoteDraft.checkIn}
                   onChange={(event) => {
                     handleQuoteFieldChange({
@@ -1215,7 +1220,7 @@ export function ListingDetailWorkspace({
                       ? "quote-dates-error"
                       : undefined
                   }
-                  className="mt-1.5 min-h-11 w-full min-w-0 rounded-xl border border-border bg-surface px-3 py-2 text-sm text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                  className="mt-1.5 min-h-11 w-full min-w-0 rounded-xl border border-border bg-surface px-3 py-2 text-sm text-ink disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
                 />
               </div>
 
@@ -1230,6 +1235,7 @@ export function ListingDetailWorkspace({
                   id="quote-check-out"
                   name="check_out"
                   type="date"
+                  disabled={isSubmittingBooking}
                   value={quoteDraft.checkOut}
                   min={quoteDraft.checkIn || undefined}
                   onChange={(event) => {
@@ -1244,7 +1250,7 @@ export function ListingDetailWorkspace({
                       ? "quote-dates-error"
                       : undefined
                   }
-                  className="mt-1.5 min-h-11 w-full min-w-0 rounded-xl border border-border bg-surface px-3 py-2 text-sm text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                  className="mt-1.5 min-h-11 w-full min-w-0 rounded-xl border border-border bg-surface px-3 py-2 text-sm text-ink disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
                 />
               </div>
             </div>
@@ -1274,6 +1280,7 @@ export function ListingDetailWorkspace({
                 min={1}
                 max={MAX_SEARCH_GUESTS}
                 step={1}
+                disabled={isSubmittingBooking}
                 value={quoteDraft.guests}
                 onChange={(event) => {
                   handleQuoteFieldChange({
@@ -1287,7 +1294,7 @@ export function ListingDetailWorkspace({
                     ? "quote-guests-error"
                     : undefined
                 }
-                className="mt-1.5 min-h-11 w-full rounded-xl border border-border bg-surface px-3.5 py-2 text-sm text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                className="mt-1.5 min-h-11 w-full rounded-xl border border-border bg-surface px-3.5 py-2 text-sm text-ink disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
               />
               {quoteValidationErrors.guests ? (
                 <p
@@ -1302,7 +1309,7 @@ export function ListingDetailWorkspace({
 
             <button
               type="submit"
-              disabled={isCalculatingQuote}
+              disabled={isCalculatingQuote || isSubmittingBooking}
               className="inline-flex min-h-11 w-full cursor-pointer items-center justify-center rounded-xl bg-accent px-4 py-2.5 text-sm font-semibold text-accent-ink transition-colors hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
             >
               {isCalculatingQuote ? "Calculating..." : "Calculate price"}
@@ -1447,7 +1454,7 @@ export function ListingDetailWorkspace({
                         : "text-xs text-ink-muted"
                     }
                   >
-                    {guestNote.length} / {MAX_GUEST_NOTE_LENGTH}
+                    {guestNote.trim().length} / {MAX_GUEST_NOTE_LENGTH}
                   </span>
                 </div>
                 <textarea
@@ -1514,6 +1521,15 @@ export function ListingDetailWorkspace({
                       >
                         Retry
                       </button>
+                    </div>
+                  ) : bookingSubmitError.isUnauthorized ? (
+                    <div className="pt-1">
+                      <Link
+                        href="/auth/login"
+                        className="inline-flex min-h-11 items-center justify-center rounded-xl border border-danger-border bg-surface-elevated px-3.5 py-2 text-xs font-semibold text-danger transition-colors hover:bg-danger-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                      >
+                        Sign in
+                      </Link>
                     </div>
                   ) : null}
                 </div>
