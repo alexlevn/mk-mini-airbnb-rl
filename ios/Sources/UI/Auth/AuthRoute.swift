@@ -8,17 +8,20 @@ struct AuthRoute: View {
     @State private var activeSheet: AuthSheet?
 
     private let profileRepository: any ProfileRepository
+    private let listingRepository: any ListingRepository
     private let healthRepository: any HealthRepository
     private let apiBaseURLDisplay: String
 
     init(
         authRepository: any AuthRepository,
         profileRepository: any ProfileRepository,
+        listingRepository: any ListingRepository,
         healthRepository: any HealthRepository,
         apiBaseURLDisplay: String
     ) {
         _viewModel = State(initialValue: AuthViewModel(repository: authRepository))
         self.profileRepository = profileRepository
+        self.listingRepository = listingRepository
         self.healthRepository = healthRepository
         self.apiBaseURLDisplay = apiBaseURLDisplay
     }
@@ -73,6 +76,7 @@ struct AuthRoute: View {
             MainShellView(
                 user: user,
                 profileRepository: profileRepository,
+                listingRepository: listingRepository,
                 isSigningOut: viewModel.isSubmitting,
                 authBannerError: viewModel.bannerError,
                 isAuthNetworkError: viewModel.isNetworkError,

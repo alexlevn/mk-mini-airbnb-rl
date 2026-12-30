@@ -19,14 +19,18 @@ struct MainShellView: View {
     let onRetryAuth: () -> Void
     let onOpenHealthStatus: () -> Void
 
+    private let listingRepository: any ListingRepository
+
     @State private var profileViewModel: ProfileViewModel
     @State private var selectedTab: MainShellTab
+    @State private var listingsPath: [HostListingsDestination] = []
     @State private var pendingAction: PendingShellAction?
     @State private var nextActionID = 0
 
     init(
         user: AuthUser,
         profileRepository: any ProfileRepository,
+        listingRepository: any ListingRepository,
         isSigningOut: Bool,
         authBannerError: String?,
         isAuthNetworkError: Bool,
@@ -36,6 +40,7 @@ struct MainShellView: View {
         onOpenHealthStatus: @escaping () -> Void
     ) {
         self.user = user
+        self.listingRepository = listingRepository
         self.isSigningOut = isSigningOut
         self.authBannerError = authBannerError
         self.isAuthNetworkError = isAuthNetworkError
@@ -158,28 +163,38 @@ struct MainShellView: View {
     }
 
     private var listingsTab: some View {
-        NavigationStack {
-            ShellHomeTabView(
-                navigationTitle: "Listings",
-                profileSubtitle:
-                    "Keep your host profile and photo up to date for incoming guests.",
-                sectionIconName: "house",
-                sectionHeading: "Your listings",
-                sectionDescription:
-                    "Create stays, upload property photos, set nightly prices, and manage calendar availability from this workspace.",
-                user: activeUser,
-                resolvedAvatarURL: profileViewModel.resolvedAvatarURL,
-                bannerError: profileViewModel.bannerError,
-                isNetworkError: profileViewModel.isNetworkError,
-                infoMessage: profileViewModel.infoMessage,
-                authBannerError: authBannerError,
-                isAuthNetworkError: isAuthNetworkError,
-                isRetrying: profileViewModel.isRefreshing || profileViewModel.isSwitchingMode,
-                isSigningOut: isSigningOut,
-                onRetry: { enqueue(.retryProfileAction) },
-                onRetryAuth: onRetryAuth,
-                onOpenProfile: { selectedTab = .profile },
-                onOpenHealthStatus: onOpenHealthStatus
+        NavigationStack(path: $listingsPath) {
+            HostListingsRoute(
+                listingRepository: listingRepository,
+                navigationPath: $listingsPath,
+                header: {
+                    ShellFeedbackSection(
+                        bannerError: profileViewModel.bannerError,
+                        isNetworkError: profileViewModel.isNetworkError,
+                        infoMessage: profileViewModel.infoMessage,
+                        authBannerError: authBannerError,
+                        isAuthNetworkError: isAuthNetworkError,
+                        isRetrying: profileViewModel.isRefreshing
+                            || profileViewModel.isSwitchingMode,
+                        isSigningOut: isSigningOut,
+                        onRetry: { enqueue(.retryProfileAction) },
+                        onRetryAuth: onRetryAuth
+                    )
+
+                    ShellProfileSummaryCard(
+                        user: activeUser,
+                        resolvedAvatarURL: profileViewModel.resolvedAvatarURL,
+                        subtitle:
+                            "Keep your host profile and photo up to date for incoming guests.",
+                        onOpenProfile: { selectedTab = .profile }
+                    )
+                },
+                footer: {
+                    ShellApiStatusCard(
+                        isDisabled: isSigningOut,
+                        onOpenHealthStatus: onOpenHealthStatus
+                    )
+                }
             )
             .toolbar {
                 modeSwitchToolbarItem
@@ -248,6 +263,7 @@ struct MainShellView: View {
     private func reconcileSelectedTab(for mode: UserMode) {
         switch mode {
         case .guest:
+            listingsPath = []
             if selectedTab == .listings || selectedTab == .bookings {
                 selectedTab = .explore
             }
@@ -637,6 +653,79 @@ private struct PreviewProfileRepository: ProfileRepository {
     }
 }
 
+private struct PreviewListingRepository: ListingRepository {
+    let listings: [HostListing]
+
+    var apiBaseURL: URL {
+        URL(filePath: "/")
+    }
+
+    func resolvePhotoURL(path: String?) -> URL? {
+        nil
+    }
+
+    func fetchHostListings() async throws -> [HostListing] {
+        listings
+    }
+
+    func fetchHostListing(id: String) async throws -> HostListing {
+        if let match = listings.first(where: { $0.id == id }) {
+            return match
+        }
+        throw ListingError.invalidResponse
+    }
+
+    func createHostListing(_ payload: CreateHostListingPayload) async throws -> HostListing {
+        throw ListingError.invalidResponse
+    }
+
+    func updateHostListing(
+        id: String,
+        payload: UpdateHostListingPayload
+    ) async throws -> HostListing {
+        throw ListingError.invalidResponse
+    }
+
+    func updateHostListingStatus(
+        id: String,
+        status: HostMutableListingStatus
+    ) async throws -> HostListing {
+        throw ListingError.invalidResponse
+    }
+
+    func uploadListingPhoto(
+        listingID: String,
+        photo: ListingPhotoUploadData
+    ) async throws -> ListingPhotoCreatedResponse {
+        throw ListingError.invalidResponse
+    }
+
+    func reorderListingPhotos(
+        listingID: String,
+        photoIDs: [String]
+    ) async throws -> HostListing {
+        throw ListingError.invalidResponse
+    }
+
+    func setListingCoverPhoto(
+        listingID: String,
+        photoID: String
+    ) async throws -> HostListing {
+        throw ListingError.invalidResponse
+    }
+
+    func deleteListingPhoto(
+        listingID: String,
+        photoID: String
+    ) async throws -> HostListing {
+        throw ListingError.invalidResponse
+    }
+
+    func fetchPublicListings() async throws -> [PublicListingSummary] {
+        []
+    }
+}
+
 #Preview("Guest Shell - Light") {
     let previewUser = AuthUser(
         id: "usr-1",
@@ -652,6 +741,7 @@ private struct PreviewProfileRepository: ProfileRepository {
     MainShellView(
         user: previewUser,
         profileRepository: PreviewProfileRepository(user: previewUser),
+        listingRepository: PreviewListingRepository(listings: []),
         isSigningOut: false,
         authBannerError: nil,
         isAuthNetworkError: false,
@@ -678,6 +768,7 @@ private struct PreviewProfileRepository: ProfileRepository {
     MainShellView(
         user: previewUser,
         profileRepository: PreviewProfileRepository(user: previewUser),
+        listingRepository: PreviewListingRepository(listings: []),
         isSigningOut: false,
         authBannerError: nil,
         isAuthNetworkError: false,
