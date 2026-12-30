@@ -1,0 +1,397 @@
+import { z } from "zod";
+import {
+  extractFieldErrors,
+  type AuthApiResult,
+  type AuthRequestOptions,
+} from "@/lib/api/auth";
+import {
+  DEFAULT_API_BASE_URL,
+  apiErrorEnvelopeSchema,
+  isAbortError,
+  normalizeApiBaseUrl,
+} from "@/lib/api/health";
+import {
+  CANCELLATION_POLICIES,
+  MAX_LISTING_PRICE_CENTS,
+  PROPERTY_TYPES,
+} from "@/lib/api/listings";
+import {
+  MAX_SEARCH_GUESTS,
+  MAX_STAY_NIGHTS,
+  calculateStayNights,
+  isValidIsoDate,
+  publicListingHostSchema,
+} from "@/lib/api/search";
+import type {
+  BookingListingSummary,
+  BookingRequestResponse,
+  BookingStatus,
+  CancelPenaltyType,
+  CreateBookingInput,
+  GuestBookingDetail,
+  GuestBookingSummary,
+  GuestTripsResponse,
+} from "@/types/api";
+
+export const BOOKING_STATUSES = [
+  "pending",
+  "confirmed",
+  "declined",
+  "cancelled_by_guest",
+  "cancelled_by_host",
+  "expired",
+  "completed",
+] as const;
+
+export const CANCEL_PENALTY_TYPES = ["free_cancel", "late_cancel"] as const;
+
+export const MAX_GUEST_NOTE_LENGTH = 500;
+
+export const BOOKING_STATUS_LABELS: Readonly<Record<BookingStatus, string>> = {
+  pending: "Pending approval",
+  confirmed: "Confirmed",
+  declined: "Declined",
+  cancelled_by_guest: "Cancelled by guest",
+  cancelled_by_host: "Cancelled by host",
+  expired: "Expired",
+  completed: "Completed",
+};
+
+const NETWORK_ERROR_MESSAGE =
+  "Unable to reach the local Mini-airbnb API. Check that the server is running and try again.";
+
+const UTC_DATE_FORMATTER = new Intl.DateTimeFormat("en-US", {
+  month: "short",
+  day: "numeric",
+  year: "numeric",
+  timeZone: "UTC",
+});
+
+// Mirror backend NUL-byte guard so client validation matches PostgreSQL-safe server schemas.
+const noNullByte = (value: string): boolean => !value.includes("\0");
+
+const isoDateStringSchema = z
+  .string()
+  .refine(isValidIsoDate, "Date must be a valid YYYY-MM-DD calendar date.");
+
+const safeNonNegativeIntSchema = z
+  .number()
+  .int()
+  .min(0)
+  .refine((value) => Number.isSafeInteger(value), "Value must be a safe integer.");
+
+const safePositiveIntSchema = z
+  .number()
+  .int()
+  .min(1)
+  .refine((value) => Number.isSafeInteger(value), "Value must be a safe integer.");
+
+export const bookingStatusSchema: z.ZodType<BookingStatus> =
+  z.enum(BOOKING_STATUSES);
+
+export const cancelPenaltyTypeSchema: z.ZodType<CancelPenaltyType> =
+  z.enum(CANCEL_PENALTY_TYPES);
+
+// Strict summary schema rejects private full_address or check_in_instructions if ever leaked.
+export const bookingListingSummarySchema: z.ZodType<BookingListingSummary> = z
+  .object({
+    id: z.string().uuid(),
+    title: z.string().min(1).max(120),
+    property_type: z.enum(PROPERTY_TYPES),
+    city: z.string().min(1).max(100),
+    neighborhood: z.string().min(1).max(100),
+    cover_photo_url: z.string().nullable(),
+  })
+  .strict();
+
+const guestBookingSummaryObjectSchema = z
+  .object({
+    id: z.string().uuid(),
+    listing_id: z.string().uuid(),
+    guest_id: z.string().uuid(),
+    check_in: isoDateStringSchema,
+    check_out: isoDateStringSchema,
+    nights: z.number().int().min(1).max(MAX_STAY_NIGHTS),
+    guests_count: z.number().int().min(1).max(MAX_SEARCH_GUESTS),
+    nightly_price_snapshot_cents: z
+      .number()
+      .int()
+      .min(1)
+      .max(MAX_LISTING_PRICE_CENTS),
+    cleaning_fee_snapshot_cents: z
+      .number()
+      .int()
+      .min(0)
+      .max(MAX_LISTING_PRICE_CENTS),
+    total_price_cents: safePositiveIntSchema,
+    cancellation_policy_snapshot: z.enum(CANCELLATION_POLICIES),
+    status: bookingStatusSchema,
+    expires_at: z.string().datetime(),
+    created_at: z.string().datetime(),
+    listing: bookingListingSummarySchema,
+    host: publicListingHostSchema,
+  })
+  .strict();
+
+export const guestBookingSummarySchema: z.ZodType<GuestBookingSummary> =
+  guestBookingSummaryObjectSchema;
+
+export const guestBookingDetailSchema: z.ZodType<GuestBookingDetail> =
+  guestBookingSummaryObjectSchema
+    .extend({
+      guest_note: z.string().max(MAX_GUEST_NOTE_LENGTH).nullable(),
+      host_decline_reason: z.string().max(MAX_GUEST_NOTE_LENGTH).nullable(),
+      cancel_reason: z.string().max(MAX_GUEST_NOTE_LENGTH).nullable(),
+      cancel_penalty_type: cancelPenaltyTypeSchema.nullable(),
+      cancel_penalty_cents: safeNonNegativeIntSchema.nullable(),
+      confirmed_at: z.string().datetime().nullable(),
+      cancelled_at: z.string().datetime().nullable(),
+      updated_at: z.string().datetime(),
+    })
+    .strict();
+
+export const bookingRequestResponseSchema: z.ZodType<BookingRequestResponse> = z
+  .object({
+    booking: guestBookingDetailSchema,
+  })
+  .strict();
+
+export const guestTripsResponseSchema: z.ZodType<GuestTripsResponse> = z
+  .object({
+    trips: z.array(guestBookingSummarySchema),
+  })
+  .strict();
+
+const guestNoteInputSchema = z
+  .string({ invalid_type_error: "Message for host must be text." })
+  .trim()
+  .max(
+    MAX_GUEST_NOTE_LENGTH,
+    `Message for host must be at most ${MAX_GUEST_NOTE_LENGTH} characters.`,
+  )
+  .refine(noNullByte, "Message for host contains invalid characters.")
+  .transform((value) => (value.length === 0 ? null : value))
+  .nullable()
+  .optional()
+  .transform((value) => value ?? null);
+
+export const createBookingInputSchema = z
+  .object({
+    listing_id: z.string().uuid("Invalid listing identifier."),
+    check_in: isoDateStringSchema,
+    check_out: isoDateStringSchema,
+    guests_count: z
+      .number({
+        required_error: "Guest count is required.",
+        invalid_type_error: "Guest count must be a number.",
+      })
+      .int("Guest count must be a whole number.")
+      .min(1, "Guest count must be at least 1.")
+      .max(
+        MAX_SEARCH_GUESTS,
+        `Guest count must be at most ${MAX_SEARCH_GUESTS}.`,
+      ),
+    guest_note: guestNoteInputSchema,
+  })
+  .superRefine((data, ctx) => {
+    if (!isValidIsoDate(data.check_in) || !isValidIsoDate(data.check_out)) {
+      return;
+    }
+
+    const nights = calculateStayNights(data.check_in, data.check_out);
+    if (nights === null) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["check_out"],
+        message: "Check-out date must be after check-in date.",
+      });
+      return;
+    }
+
+    if (nights > MAX_STAY_NIGHTS) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["check_out"],
+        message: `Stay length cannot exceed ${MAX_STAY_NIGHTS} nights.`,
+      });
+    }
+  });
+
+export type BookingApiResult<T> = AuthApiResult<T>;
+export type BookingRequestOptions = AuthRequestOptions;
+
+export function formatUtcDateTime(isoTimestamp: string): string {
+  const trimmed = isoTimestamp.trim();
+  if (trimmed.length === 0) {
+    throw new RangeError("Invalid ISO timestamp: empty string.");
+  }
+
+  const parsedDate = new Date(trimmed);
+  if (Number.isNaN(parsedDate.getTime())) {
+    throw new RangeError(`Invalid ISO timestamp: ${isoTimestamp}`);
+  }
+
+  // Format hours and minutes directly from UTC getters to avoid ICU 24:xx midnight quirks.
+  const datePart = UTC_DATE_FORMATTER.format(parsedDate);
+  const hours = String(parsedDate.getUTCHours()).padStart(2, "0");
+  const minutes = String(parsedDate.getUTCMinutes()).padStart(2, "0");
+  return `${datePart}, ${hours}:${minutes} UTC`;
+}
+
+export function extractUnavailableDates(
+  details?: Record<string, unknown>,
+): string[] {
+  if (!details || !Array.isArray(details.unavailable_dates)) {
+    return [];
+  }
+
+  const dates: string[] = [];
+  const seen = new Set<string>();
+  for (const entry of details.unavailable_dates) {
+    if (typeof entry === "string") {
+      const trimmed = entry.trim();
+      if (isValidIsoDate(trimmed) && !seen.has(trimmed)) {
+        seen.add(trimmed);
+        dates.push(trimmed);
+      }
+    }
+  }
+  return dates;
+}
+
+async function parseBookingResponse<T>(
+  response: Response,
+  responseSchema: z.ZodType<T>,
+): Promise<BookingApiResult<T>> {
+  let payload: unknown = null;
+  try {
+    payload = await response.json();
+  } catch {
+    payload = null;
+  }
+
+  if (response.ok) {
+    const parsedData = responseSchema.safeParse(payload);
+    if (parsedData.success) {
+      return {
+        ok: true,
+        data: parsedData.data,
+      };
+    }
+
+    return {
+      ok: false,
+      kind: "api",
+      status: response.status,
+      code: "INVALID_RESPONSE",
+      message: "The API returned an unexpected response.",
+      fieldErrors: {},
+    };
+  }
+
+  const parsedError = apiErrorEnvelopeSchema.safeParse(payload);
+  if (parsedError.success) {
+    return {
+      ok: false,
+      kind: "api",
+      status: response.status,
+      code: parsedError.data.error.code,
+      message: parsedError.data.error.message,
+      details: parsedError.data.error.details,
+      fieldErrors: extractFieldErrors(
+        parsedError.data.error.details,
+        parsedError.data.error.message,
+      ),
+    };
+  }
+
+  return {
+    ok: false,
+    kind: "api",
+    status: response.status,
+    code: "HTTP_ERROR",
+    message: `Request failed with HTTP ${response.status}.`,
+    fieldErrors: {},
+  };
+}
+
+async function requestBookingJson<T>(
+  path: string,
+  method: "GET" | "POST",
+  responseSchema: z.ZodType<T>,
+  body: unknown,
+  options: BookingRequestOptions = {},
+): Promise<BookingApiResult<T>> {
+  const fetchFn = options.fetchImpl ?? fetch;
+  const baseUrl = normalizeApiBaseUrl(options.baseUrl ?? DEFAULT_API_BASE_URL);
+  const endpoint = `${baseUrl}${path}`;
+
+  const headers = new Headers(options.headers);
+  headers.set("Accept", "application/json");
+  if (body !== undefined) {
+    headers.set("Content-Type", "application/json");
+  }
+
+  let response: Response;
+  try {
+    response = await fetchFn(endpoint, {
+      method,
+      headers,
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+      credentials: "include",
+      cache: "no-store",
+      signal: options.signal,
+    });
+  } catch (error) {
+    // Propagate intentional aborts so superseded requests never flash an offline error.
+    if (isAbortError(error, options.signal)) {
+      throw error;
+    }
+
+    return {
+      ok: false,
+      kind: "network",
+      message: NETWORK_ERROR_MESSAGE,
+    };
+  }
+
+  return parseBookingResponse(response, responseSchema);
+}
+
+export function createBookingRequest(
+  input: CreateBookingInput,
+  options?: BookingRequestOptions,
+): Promise<BookingApiResult<BookingRequestResponse>> {
+  return requestBookingJson(
+    "/api/v1/bookings",
+    "POST",
+    bookingRequestResponseSchema,
+    input,
+    options,
+  );
+}
+
+export function fetchGuestTrips(
+  options?: BookingRequestOptions,
+): Promise<BookingApiResult<GuestTripsResponse>> {
+  return requestBookingJson(
+    "/api/v1/bookings/trips",
+    "GET",
+    guestTripsResponseSchema,
+    undefined,
+    options,
+  );
+}
+
+export function fetchGuestBookingDetail(
+  bookingId: string,
+  options?: BookingRequestOptions,
+): Promise<BookingApiResult<BookingRequestResponse>> {
+  return requestBookingJson(
+    `/api/v1/bookings/${encodeURIComponent(bookingId)}`,
+    "GET",
+    bookingRequestResponseSchema,
+    undefined,
+    options,
+  );
+}

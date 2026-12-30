@@ -313,6 +313,9 @@ export default async function ListingDetailPage({
             initialGuests={parsedQuery.guests}
             initialQuote={loadState.initialQuote}
             initialQuoteError={loadState.initialQuoteError}
+            currentUser={
+              session.status === "authenticated" ? session.user : null
+            }
           />
         )}
       </main>

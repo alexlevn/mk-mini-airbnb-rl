@@ -325,3 +325,69 @@ export interface PublicListingSearchFilters {
   amenities?: ListingAmenity[];
   sort?: PublicListingSort;
 }
+
+export type BookingStatus =
+  | "pending"
+  | "confirmed"
+  | "declined"
+  | "cancelled_by_guest"
+  | "cancelled_by_host"
+  | "expired"
+  | "completed";
+
+export type CancelPenaltyType = "free_cancel" | "late_cancel";
+
+export interface BookingListingSummary {
+  id: string;
+  title: string;
+  property_type: PropertyType;
+  city: string;
+  neighborhood: string;
+  cover_photo_url: string | null;
+}
+
+export interface GuestBookingSummary {
+  id: string;
+  listing_id: string;
+  guest_id: string;
+  check_in: string;
+  check_out: string;
+  nights: number;
+  guests_count: number;
+  nightly_price_snapshot_cents: number;
+  cleaning_fee_snapshot_cents: number;
+  total_price_cents: number;
+  cancellation_policy_snapshot: CancellationPolicy;
+  status: BookingStatus;
+  expires_at: string;
+  created_at: string;
+  listing: BookingListingSummary;
+  host: PublicListingHost;
+}
+
+export interface GuestBookingDetail extends GuestBookingSummary {
+  guest_note: string | null;
+  host_decline_reason: string | null;
+  cancel_reason: string | null;
+  cancel_penalty_type: CancelPenaltyType | null;
+  cancel_penalty_cents: number | null;
+  confirmed_at: string | null;
+  cancelled_at: string | null;
+  updated_at: string;
+}
+
+export interface CreateBookingInput {
+  listing_id: string;
+  check_in: string;
+  check_out: string;
+  guests_count: number;
+  guest_note?: string | null;
+}
+
+export interface BookingRequestResponse {
+  booking: GuestBookingDetail;
+}
+
+export interface GuestTripsResponse {
+  trips: GuestBookingSummary[];
+}

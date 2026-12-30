@@ -2,8 +2,16 @@
 
 import Image from "next/image";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { UserAvatar } from "@/components/user-avatar";
+import { extractZodFieldErrors } from "@/lib/api/auth";
+import {
+  MAX_GUEST_NOTE_LENGTH,
+  createBookingInputSchema,
+  createBookingRequest,
+  extractUnavailableDates,
+} from "@/lib/api/bookings";
 import { CALENDAR_WEEKDAY_LABELS } from "@/lib/api/calendar";
 import { isAbortError } from "@/lib/api/health";
 import {
@@ -26,6 +34,7 @@ import {
 } from "@/lib/api/search";
 import { formatIsoDate, formatNightlyRate, formatUsdCents } from "@/lib/format";
 import type {
+  AuthUser,
   ListingQuote,
   PublicListingCalendarMonth,
   PublicListingDetail,
@@ -40,6 +49,13 @@ interface ListingDetailWorkspaceProps {
   initialGuests: number;
   initialQuote: ListingQuote | null;
   initialQuoteError: string | null;
+  currentUser?: AuthUser | null;
+}
+
+interface BookingSubmitErrorState {
+  message: string;
+  isNetwork: boolean;
+  unavailableDates: string[];
 }
 
 interface CalendarOverride {
@@ -80,6 +96,9 @@ const CALENDAR_ERROR_MESSAGE =
 
 const QUOTE_ERROR_MESSAGE =
   "Unable to calculate the stay price. Check that the local server is running and try again.";
+
+const BOOKING_SUBMIT_ERROR_MESSAGE =
+  "Unable to send your booking request. Check that the local server is running and try again.";
 
 function safeFormatIsoDate(isoDate: string): string {
   try {
@@ -161,7 +180,9 @@ export function ListingDetailWorkspace({
   initialGuests,
   initialQuote,
   initialQuoteError,
+  currentUser = null,
 }: ListingDetailWorkspaceProps) {
+  const router = useRouter();
   const sortedPhotos = useMemo(
     () =>
       [...listing.photos].sort(
@@ -253,10 +274,21 @@ export function ListingDetailWorkspace({
   const quoteRetryLockRef = useRef(false);
   const inFlightQuoteKeyRef = useRef<string | null>(null);
 
+  const [guestNote, setGuestNote] = useState("");
+  const [guestNoteError, setGuestNoteError] = useState<string | null>(null);
+  const [isSubmittingBooking, setIsSubmittingBooking] = useState(false);
+  const [bookingSubmitError, setBookingSubmitError] =
+    useState<BookingSubmitErrorState | null>(null);
+
+  const bookingAbortRef = useRef<AbortController | null>(null);
+  const bookingSeqRef = useRef(0);
+  const bookingSubmitLockRef = useRef(false);
+
   useEffect(() => {
     return () => {
       calendarAbortRef.current?.abort();
       quoteAbortRef.current?.abort();
+      bookingAbortRef.current?.abort();
     };
   }, []);
 
@@ -434,6 +466,7 @@ export function ListingDetailWorkspace({
   }
 
   function handleQuoteFieldChange(nextDraft: QuoteDraft): void {
+    setBookingSubmitError(null);
     setQuoteDraftOverride({
       baseKey: quoteBaseKey,
       draft: nextDraft,
@@ -462,6 +495,7 @@ export function ListingDetailWorkspace({
 
   function handleQuoteSubmit(event: React.FormEvent<HTMLFormElement>): void {
     event.preventDefault();
+    setBookingSubmitError(null);
     const { params, errors } = validateQuoteDraft(quoteDraft);
     setQuoteValidationErrors(errors);
     if (!params) {
@@ -492,6 +526,7 @@ export function ListingDetailWorkspace({
       return;
     }
 
+    setBookingSubmitError(null);
     const { params, errors } = validateQuoteDraft(quoteDraft);
     setQuoteValidationErrors(errors);
     if (!params) {
@@ -500,6 +535,135 @@ export function ListingDetailWorkspace({
 
     void requestQuote(params, true);
   }
+
+  async function submitBookingRequest(): Promise<void> {
+    if (
+      bookingSubmitLockRef.current ||
+      currentUser === null ||
+      currentUser.id === listing.host.id
+    ) {
+      return;
+    }
+
+    const { params, errors } = validateQuoteDraft(quoteDraft);
+    setQuoteValidationErrors(errors);
+    if (!params) {
+      return;
+    }
+
+    const parsedInput = createBookingInputSchema.safeParse({
+      listing_id: listing.id,
+      check_in: params.check_in,
+      check_out: params.check_out,
+      guests_count: params.guests,
+      guest_note: guestNote,
+    });
+
+    if (!parsedInput.success) {
+      const fieldErrors = extractZodFieldErrors(parsedInput.error);
+      if (fieldErrors.guest_note) {
+        setGuestNoteError(fieldErrors.guest_note);
+      }
+      if (fieldErrors.check_in || fieldErrors.check_out) {
+        setQuoteValidationErrors((prev) => ({
+          ...prev,
+          dates: fieldErrors.check_out ?? fieldErrors.check_in,
+        }));
+      }
+      if (fieldErrors.guests_count) {
+        setQuoteValidationErrors((prev) => ({
+          ...prev,
+          guests: fieldErrors.guests_count,
+        }));
+      }
+      return;
+    }
+
+    bookingSubmitLockRef.current = true;
+    bookingAbortRef.current?.abort();
+    const controller = new AbortController();
+    bookingAbortRef.current = controller;
+    const seq = ++bookingSeqRef.current;
+
+    setIsSubmittingBooking(true);
+    setGuestNoteError(null);
+    setBookingSubmitError(null);
+
+    let didNavigate = false;
+    try {
+      const result = await createBookingRequest(parsedInput.data, {
+        baseUrl: apiBaseUrl,
+        signal: controller.signal,
+      });
+
+      if (seq !== bookingSeqRef.current) {
+        return;
+      }
+
+      if (result.ok) {
+        didNavigate = true;
+        router.push(`/trips/${result.data.booking.id}?created=1`);
+        return;
+      }
+
+      if (result.kind === "network") {
+        setBookingSubmitError({
+          message: result.message,
+          isNetwork: true,
+          unavailableDates: [],
+        });
+        return;
+      }
+
+      if (result.fieldErrors.guest_note) {
+        setGuestNoteError(result.fieldErrors.guest_note);
+      }
+
+      const unavailableDates =
+        result.status === 409 && result.code === "BOOKING_DATES_UNAVAILABLE"
+          ? extractUnavailableDates(result.details)
+          : [];
+
+      setBookingSubmitError({
+        message: result.message,
+        isNetwork: false,
+        unavailableDates,
+      });
+    } catch (error) {
+      if (
+        !isAbortError(error, controller.signal) &&
+        seq === bookingSeqRef.current
+      ) {
+        setBookingSubmitError({
+          message: BOOKING_SUBMIT_ERROR_MESSAGE,
+          isNetwork: true,
+          unavailableDates: [],
+        });
+      }
+    } finally {
+      if (bookingAbortRef.current === controller) {
+        bookingAbortRef.current = null;
+      }
+      if (seq === bookingSeqRef.current && !didNavigate) {
+        bookingSubmitLockRef.current = false;
+        setIsSubmittingBooking(false);
+      }
+    }
+  }
+
+  const parsedQuoteDraft = validateQuoteDraft(quoteDraft);
+  const hasValidBookingInputs = parsedQuoteDraft.params !== null;
+  const noteOverLimit = guestNote.trim().length > MAX_GUEST_NOTE_LENGTH;
+  const displayedGuestNoteError = noteOverLimit
+    ? `Message for host must be at most ${MAX_GUEST_NOTE_LENGTH} characters.`
+    : guestNoteError;
+  const isBookingDisabled =
+    isSubmittingBooking ||
+    isCalculatingQuote ||
+    !hasValidBookingInputs ||
+    (quote !== null && !quote.available);
+  const isCurrentUserHost =
+    currentUser !== null && currentUser.id === listing.host.id;
 
   const displayedMonthHeading = useMemo(() => {
     try {
@@ -1245,10 +1409,133 @@ export function ListingDetailWorkspace({
             </p>
           )}
 
-          <p className="border-t border-border pt-3 text-xs leading-relaxed text-ink-muted">
-            Booking requests open in the next milestone — review availability
-            and total USD pricing here before reserving.
-          </p>
+          {currentUser === null ? (
+            <div className="space-y-3 border-t border-border pt-4">
+              <p className="text-xs leading-relaxed text-ink-muted">
+                Sign in to send a booking request to {listing.host.full_name}.
+                Your price and cancellation policy will be locked in once you
+                submit.
+              </p>
+              <Link
+                href="/auth/login"
+                className="inline-flex min-h-11 w-full items-center justify-center rounded-xl border border-border bg-surface px-4 py-2.5 text-sm font-semibold text-ink transition-colors hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+              >
+                Sign in to request booking
+              </Link>
+            </div>
+          ) : isCurrentUserHost ? (
+            <div className="border-t border-border pt-4">
+              <div className="rounded-xl border border-border bg-surface p-3.5 text-xs leading-relaxed text-ink-muted">
+                You are the host of this stay and cannot request a booking for
+                your own listing.
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-3.5 border-t border-border pt-4">
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <label
+                    htmlFor="booking-guest-note"
+                    className="block text-xs font-semibold text-ink"
+                  >
+                    Message for host (optional)
+                  </label>
+                  <span
+                    className={
+                      noteOverLimit
+                        ? "text-xs font-semibold text-danger"
+                        : "text-xs text-ink-muted"
+                    }
+                  >
+                    {guestNote.length} / {MAX_GUEST_NOTE_LENGTH}
+                  </span>
+                </div>
+                <textarea
+                  id="booking-guest-note"
+                  name="guest_note"
+                  rows={3}
+                  disabled={isSubmittingBooking}
+                  value={guestNote}
+                  onChange={(event) => {
+                    setGuestNote(event.target.value);
+                    setGuestNoteError(null);
+                    setBookingSubmitError(null);
+                  }}
+                  placeholder="Share your arrival window or any questions for the host"
+                  aria-invalid={Boolean(displayedGuestNoteError)}
+                  aria-describedby={
+                    displayedGuestNoteError
+                      ? "booking-guest-note-error"
+                      : undefined
+                  }
+                  className="w-full rounded-xl border border-border bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-muted disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                />
+                {displayedGuestNoteError ? (
+                  <p
+                    id="booking-guest-note-error"
+                    role="alert"
+                    className="text-xs font-medium text-danger"
+                  >
+                    {displayedGuestNoteError}
+                  </p>
+                ) : null}
+              </div>
+
+              {bookingSubmitError !== null ? (
+                <div
+                  role="alert"
+                  className="space-y-2 rounded-xl border border-danger-border bg-danger-surface p-3.5 text-danger"
+                >
+                  <p className="text-sm font-semibold">
+                    Unable to send booking request
+                  </p>
+                  <p className="text-xs leading-relaxed">
+                    {bookingSubmitError.message}
+                  </p>
+                  {bookingSubmitError.unavailableDates.length > 0 ? (
+                    <p className="text-xs leading-relaxed">
+                      <span className="font-semibold">
+                        Unavailable dates:{" "}
+                      </span>
+                      {bookingSubmitError.unavailableDates
+                        .map((isoDate) => safeFormatIsoDate(isoDate))
+                        .join(", ")}
+                    </p>
+                  ) : null}
+                  {bookingSubmitError.isNetwork ? (
+                    <div className="pt-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void submitBookingRequest();
+                        }}
+                        disabled={isBookingDisabled}
+                        className="inline-flex min-h-11 cursor-pointer items-center justify-center rounded-xl border border-danger-border bg-surface-elevated px-3.5 py-2 text-xs font-semibold text-danger transition-colors hover:bg-danger-surface disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                      >
+                        Retry
+                      </button>
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
+
+              <button
+                type="button"
+                onClick={() => {
+                  void submitBookingRequest();
+                }}
+                disabled={isBookingDisabled}
+                className="inline-flex min-h-11 w-full cursor-pointer items-center justify-center rounded-xl bg-accent px-4 py-2.5 text-sm font-semibold text-accent-ink transition-colors hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+              >
+                {isSubmittingBooking ? "Sending request..." : "Request to book"}
+              </button>
+
+              <p className="text-xs leading-relaxed text-ink-muted">
+                Your request stays pending until the host responds. Pricing and
+                cancellation policy are locked in when you submit.
+              </p>
+            </div>
+          )}
         </aside>
       </div>
     </article>
