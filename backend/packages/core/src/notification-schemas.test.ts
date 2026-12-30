@@ -162,10 +162,16 @@ describe("truncateNotificationText", () => {
     expect(truncatedBody).not.toContain("\n");
   });
 
-  it("handles very small maxLength and rejects invalid maxLength", () => {
+  it("handles very small maxLength, avoids splitting surrogate pairs, and rejects invalid maxLength", () => {
     expect(truncateNotificationText("Hello", 3)).toBe("Hel");
     expect(truncateNotificationText("Hello", 1)).toBe("H");
     expect(truncateNotificationText("   ", 160)).toBe("");
+
+    // Emoji occupies 2 UTF-16 code units; cutting mid-pair at index 3 must drop the lone high surrogate.
+    const emojiTruncated = truncateNotificationText("ab🏠cde", 6);
+    expect(emojiTruncated).toBe("ab...");
+    expect(emojiTruncated.length).toBeLessThanOrEqual(6);
+
     expect(() => truncateNotificationText("Hello", 0)).toThrow(RangeError);
     expect(() => truncateNotificationText("Hello", -5)).toThrow(RangeError);
   });

@@ -126,9 +126,20 @@ export function truncateNotificationText(
   }
 
   if (maxLength <= 3) {
-    return normalized.slice(0, maxLength);
+    let shortSlice = normalized.slice(0, maxLength);
+    const lastShortCode = shortSlice.charCodeAt(shortSlice.length - 1);
+    if (lastShortCode >= 0xd800 && lastShortCode <= 0xdbff) {
+      shortSlice = shortSlice.slice(0, -1);
+    }
+    return shortSlice;
   }
 
-  const sliced = normalized.slice(0, maxLength - 3).trimEnd();
+  // Avoid splitting a UTF-16 surrogate pair (e.g. emoji) at the truncation boundary.
+  let sliced = normalized.slice(0, maxLength - 3);
+  const lastCode = sliced.charCodeAt(sliced.length - 1);
+  if (lastCode >= 0xd800 && lastCode <= 0xdbff) {
+    sliced = sliced.slice(0, -1);
+  }
+  sliced = sliced.trimEnd();
   return `${sliced}...`;
 }
