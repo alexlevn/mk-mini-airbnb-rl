@@ -300,7 +300,7 @@ struct ListingDetailRoute: View {
             amenities: listing.amenities.map(makeAmenityItem),
             houseRules: normalizedHouseRules,
             cancellationPolicyTitle: listing.cancellationPolicy.displayLabel,
-            cancellationPolicyDescription: cancellationDescription(for: listing.cancellationPolicy),
+            cancellationPolicyDescription: listing.cancellationPolicy.policyDescription,
             unlockedFullAddress: unlockedFullAddress,
             unlockedCheckInInstructions: unlockedCheckInInstructions
         )
@@ -408,17 +408,6 @@ struct ListingDetailRoute: View {
             label: amenity.displayLabel,
             symbolName: symbolName
         )
-    }
-
-    private func cancellationDescription(for policy: CancellationPolicy) -> String {
-        switch policy {
-        case .flexible:
-            return "Full refund up to 24 hours before check-in."
-        case .moderate:
-            return "Full refund up to 5 days before check-in."
-        case .strict:
-            return "50% refund up to 7 days before check-in; non-refundable after."
-        }
     }
 
     private func makeInitials(from fullName: String) -> String {

@@ -8,12 +8,14 @@ struct TripDetailRoute: View {
     @State private var nextActionID = 0
 
     private let justCreated: Bool
+    private let onBookingUpdated: (GuestBookingDetail) -> Void
 
     init(
         bookingID: String,
         repository: any BookingRepository,
         initialBooking: GuestBookingDetail? = nil,
-        justCreated: Bool = false
+        justCreated: Bool = false,
+        onBookingUpdated: @escaping (GuestBookingDetail) -> Void = { _ in }
     ) {
         _viewModel = State(
             initialValue: TripDetailViewModel(
@@ -23,16 +25,33 @@ struct TripDetailRoute: View {
             )
         )
         self.justCreated = justCreated
+        self.onBookingUpdated = onBookingUpdated
     }
 
     var body: some View {
         TripDetailScreen(
             state: screenState,
+            cancelReasonInput: cancelReasonBinding,
             onRefresh: {
+                guard !viewModel.isSubmittingCancel else {
+                    return
+                }
                 await viewModel.refresh()
             },
             onRetry: {
                 enqueue(.retry)
+            },
+            onBeginCancel: {
+                enqueue(.beginCancel)
+            },
+            onDismissCancel: {
+                dismissCancel()
+            },
+            onSubmitCancel: {
+                enqueue(.submitCancel)
+            },
+            onRetryCancel: {
+                enqueue(.retryCancel)
             }
         )
         .task(id: viewModel.bookingID) {
@@ -42,8 +61,34 @@ struct TripDetailRoute: View {
             guard let action = pendingAction else {
                 return
             }
+            defer {
+                if pendingAction == action {
+                    pendingAction = nil
+                }
+            }
             await perform(action.kind)
         }
+        .onChange(of: viewModel.booking) { _, updatedBooking in
+            guard let updatedBooking else {
+                return
+            }
+            onBookingUpdated(updatedBooking)
+        }
+    }
+
+    private var cancelReasonBinding: Binding<String> {
+        Binding(
+            get: { viewModel.cancelReasonInput },
+            set: { newValue in
+                guard newValue != viewModel.cancelReasonInput else {
+                    return
+                }
+                viewModel.cancelReasonInput = newValue
+                if viewModel.cancelValidationError != nil {
+                    viewModel.clearCancelFeedback()
+                }
+            }
+        )
     }
 
     private var screenState: TripDetailScreenState {
@@ -56,7 +101,8 @@ struct TripDetailRoute: View {
             isForbidden: viewModel.isForbidden,
             bannerError: viewModel.bannerError,
             isNetworkError: viewModel.isNetworkError,
-            canRetry: viewModel.canRetry
+            canRetry: viewModel.canRetry,
+            cancel: makeCancelState()
         )
     }
 
@@ -86,6 +132,17 @@ struct TripDetailRoute: View {
             confirmedAtLabel = nil
         }
 
+        let cancelledAtLabel: String?
+        if let cancelledAt = booking.cancelledAt?.trimmingCharacters(in: .whitespacesAndNewlines),
+            !cancelledAt.isEmpty
+        {
+            let formattedCancelledAt =
+                BookingDateFormatter.formatUtcTimestamp(cancelledAt) ?? cancelledAt
+            cancelledAtLabel = "Cancelled \(formattedCancelledAt)"
+        } else {
+            cancelledAtLabel = nil
+        }
+
         let createdAtLabel =
             BookingDateFormatter.formatUtcTimestamp(booking.createdAt) ?? booking.createdAt
         let trimmedNote = booking.guestNote?.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -100,6 +157,8 @@ struct TripDetailRoute: View {
             .trimmingCharacters(in: .whitespacesAndNewlines)
         let normalizedCancelReason =
             (trimmedCancelReason?.isEmpty ?? true) ? nil : trimmedCancelReason
+
+        let cancellationOutcome = makeCancellationOutcome(for: booking)
 
         let isAddressHidden = booking.status != .confirmed && booking.status != .completed
         let unlockedFullAddress: String?
@@ -125,6 +184,7 @@ struct TripDetailRoute: View {
             status: booking.status,
             expiresLabel: expiresLabel,
             confirmedAtLabel: confirmedAtLabel,
+            cancelledAtLabel: cancelledAtLabel,
             requestedAtLabel: "Requested \(createdAtLabel)",
             listingTitle: booking.listing.title,
             locationSummary: "\(booking.listing.neighborhood), \(booking.listing.city)",
@@ -142,34 +202,178 @@ struct TripDetailRoute: View {
             guestNote: normalizedGuestNote,
             hostDeclineReason: normalizedDeclineReason,
             cancelReason: normalizedCancelReason,
+            cancellationOutcome: cancellationOutcome,
             nightsFormulaLabel:
                 "\(formatUsdCents(booking.nightlyPriceSnapshotCents)) × \(booking.nights) \(nightUnit)",
             subtotalLabel: formatUsdCents(booking.subtotalCents),
             cleaningFeeLabel: formatUsdCents(booking.cleaningFeeSnapshotCents),
             totalPriceLabel: formatUsdCents(booking.totalPriceCents),
             cancellationPolicyTitle: booking.cancellationPolicySnapshot.displayLabel,
-            cancellationPolicyDescription: cancellationDescription(
-                for: booking.cancellationPolicySnapshot
-            )
+            cancellationPolicyDescription: booking.cancellationPolicySnapshot.policyDescription
         )
     }
 
-    // Keep identical to ListingDetailRoute.cancellationDescription(for:) until both are updated.
-    private func cancellationDescription(for policy: CancellationPolicy) -> String {
-        switch policy {
-        case .flexible:
-            return "Full refund up to 24 hours before check-in."
-        case .moderate:
-            return "Full refund up to 5 days before check-in."
-        case .strict:
-            return "50% refund up to 7 days before check-in; non-refundable after."
+    private func makeCancellationOutcome(
+        for booking: GuestBookingDetail
+    ) -> TripCancellationOutcomeDisplay? {
+        guard let penaltyType = booking.cancelPenaltyType else {
+            return nil
+        }
+        let penaltyCents = booking.cancelPenaltyCents ?? 0
+        let formattedPenalty = formatUsdCents(penaltyCents)
+
+        switch penaltyType {
+        case .freeCancel:
+            return TripCancellationOutcomeDisplay(
+                penaltyType: penaltyType,
+                summaryLabel: "Free cancellation · \(formattedPenalty)",
+                detailNote:
+                    "Cancelled within the free cancellation window. No reference cancellation fee applies."
+            )
+        case .lateCancel:
+            return TripCancellationOutcomeDisplay(
+                penaltyType: penaltyType,
+                summaryLabel: "Late cancellation · \(formattedPenalty) reference fee",
+                detailNote:
+                    "Reference cancellation fee recorded under the locked-in \(booking.cancellationPolicySnapshot.displayLabel.lowercased()) policy."
+            )
         }
     }
 
-    private func enqueue(_ kind: PendingTripDetailAction.Kind) {
-        if kind == .retry, viewModel.isLoading {
+    private func makeCancelState() -> TripDetailCancelState {
+        let maxReasonLength = TripDetailViewModel.maxCancelReasonLength
+        let trimmedReason = viewModel.cancelReasonInput.trimmingCharacters(
+            in: .whitespacesAndNewlines
+        )
+        let reasonCharacterCount = trimmedReason.count
+        let isReasonOverLimit = reasonCharacterCount > maxReasonLength
+        let hasUnsupportedCharacter = trimmedReason.contains("\0")
+        let validationError: String?
+        if hasUnsupportedCharacter {
+            validationError = "Cancellation reason contains unsupported characters."
+        } else if isReasonOverLimit {
+            validationError =
+                "Cancellation reason must be \(maxReasonLength) characters or fewer."
+        } else {
+            validationError = viewModel.cancelValidationError
+        }
+
+        let canSubmit =
+            viewModel.canCancelBooking
+            && viewModel.isCancelFlowPresented
+            && viewModel.cancelPreview != nil
+            && !viewModel.isLoadingCancelPreview
+            && !viewModel.isSubmittingCancel
+            && !isReasonOverLimit
+            && !hasUnsupportedCharacter
+
+        return TripDetailCancelState(
+            canCancelBooking: viewModel.canCancelBooking,
+            isFlowPresented: viewModel.isCancelFlowPresented,
+            isLoadingPreview: viewModel.isLoadingCancelPreview,
+            preview: viewModel.cancelPreview.map(makeCancelPreviewDisplay),
+            reasonCharacterCount: reasonCharacterCount,
+            maxReasonLength: maxReasonLength,
+            isReasonOverLimit: isReasonOverLimit,
+            canSubmit: canSubmit,
+            validationError: validationError,
+            isSubmitting: viewModel.isSubmittingCancel,
+            bannerError: viewModel.cancelBannerError,
+            infoMessage: viewModel.cancelInfoMessage,
+            isNetworkError: viewModel.isCancelNetworkError,
+            canRetry: viewModel.canRetryCancel
+        )
+    }
+
+    private func makeCancelPreviewDisplay(
+        from preview: CancelBookingPreview
+    ) -> TripCancelPreviewDisplay {
+        let formattedPenalty = formatUsdCents(preview.cancelPenaltyCents)
+        let formattedTotal = formatUsdCents(preview.totalPriceCents)
+        let policyName = preview.cancellationPolicy.displayLabel.lowercased()
+
+        let feeSummary: String
+        switch preview.cancelPenaltyType {
+        case .freeCancel:
+            feeSummary = formattedPenalty
+        case .lateCancel:
+            feeSummary = "\(formattedPenalty) of \(formattedTotal)"
+        }
+
+        let feeExplanation: String
+        if preview.status == .pending {
+            feeExplanation =
+                "Pending requests can always be cancelled free of charge before the host confirms."
+        } else {
+            switch preview.cancelPenaltyType {
+            case .freeCancel:
+                feeExplanation =
+                    "You are within the free cancellation window under the locked-in \(policyName) policy."
+            case .lateCancel:
+                feeExplanation =
+                    "Cancelling now records a \(formattedPenalty) reference fee out of the \(formattedTotal) total stay under the locked-in \(policyName) policy."
+            }
+        }
+
+        let freeCancelDeadlineLabel: String?
+        if let deadline = preview.freeCancelDeadline?.trimmingCharacters(
+            in: .whitespacesAndNewlines
+        ), !deadline.isEmpty {
+            let formattedDeadline =
+                BookingDateFormatter.formatUtcTimestamp(deadline) ?? deadline
+            freeCancelDeadlineLabel = "Free cancellation until \(formattedDeadline)"
+        } else {
+            freeCancelDeadlineLabel = nil
+        }
+
+        let formattedEvaluatedAt =
+            BookingDateFormatter.formatUtcTimestamp(preview.evaluatedAt) ?? preview.evaluatedAt
+
+        return TripCancelPreviewDisplay(
+            penaltyType: preview.cancelPenaltyType,
+            badgeLabel: preview.cancelPenaltyType.displayLabel,
+            feeSummary: feeSummary,
+            feeExplanation: feeExplanation,
+            freeCancelDeadlineLabel: freeCancelDeadlineLabel,
+            policyTitle: preview.cancellationPolicy.displayLabel,
+            policyDescription: preview.cancellationPolicy.policyDescription,
+            evaluatedAtLabel: "Evaluated \(formattedEvaluatedAt)"
+        )
+    }
+
+    private func dismissCancel() {
+        guard !viewModel.isSubmittingCancel else {
             return
         }
+        if let kind = pendingAction?.kind, kind == .beginCancel || kind == .retryCancel {
+            pendingAction = nil
+        }
+        viewModel.dismissCancel()
+    }
+
+    private func enqueue(_ kind: PendingTripDetailAction.Kind) {
+        switch kind {
+        case .retry:
+            guard !viewModel.isLoading, !viewModel.isSubmittingCancel else {
+                return
+            }
+        case .beginCancel:
+            guard viewModel.canCancelBooking,
+                !viewModel.isLoadingCancelPreview,
+                !viewModel.isSubmittingCancel
+            else {
+                return
+            }
+        case .submitCancel:
+            guard !viewModel.isLoadingCancelPreview, !viewModel.isSubmittingCancel else {
+                return
+            }
+        case .retryCancel:
+            guard !viewModel.isLoadingCancelPreview, !viewModel.isSubmittingCancel else {
+                return
+            }
+        }
+
         nextActionID += 1
         pendingAction = PendingTripDetailAction(id: nextActionID, kind: kind)
     }
@@ -178,6 +382,12 @@ struct TripDetailRoute: View {
         switch kind {
         case .retry:
             await viewModel.retry()
+        case .beginCancel:
+            await viewModel.beginCancel()
+        case .submitCancel:
+            await viewModel.submitCancel()
+        case .retryCancel:
+            await viewModel.retryCancelAction()
         }
     }
 }
@@ -185,6 +395,9 @@ struct TripDetailRoute: View {
 private struct PendingTripDetailAction: Equatable {
     enum Kind: Equatable {
         case retry
+        case beginCancel
+        case submitCancel
+        case retryCancel
     }
 
     let id: Int

@@ -43,6 +43,9 @@ struct TripsRoute<Header: View>: View {
     var body: some View {
         TripsScreen(
             state: screenState,
+            onSelectFilter: { filter in
+                viewModel.selectedFilter = filter
+            },
             onSelectTrip: { bookingID in
                 navigationPath.append(
                     .tripDetail(
@@ -68,6 +71,11 @@ struct TripsRoute<Header: View>: View {
             guard let action = pendingAction else {
                 return
             }
+            defer {
+                if pendingAction == action {
+                    pendingAction = nil
+                }
+            }
             await perform(action.kind)
         }
         .onChange(of: createdBookingEvent, initial: true) { _, createdBooking in
@@ -84,7 +92,10 @@ struct TripsRoute<Header: View>: View {
                     bookingID: bookingID,
                     repository: bookingRepository,
                     initialBooking: initialBooking,
-                    justCreated: justCreated
+                    justCreated: justCreated,
+                    onBookingUpdated: { updatedBooking in
+                        viewModel.prependOrUpdate(from: updatedBooking)
+                    }
                 )
                 // Force a fresh TripDetailViewModel when tripsPath swaps to another booking ID.
                 .id(bookingID)
@@ -93,14 +104,36 @@ struct TripsRoute<Header: View>: View {
     }
 
     private var screenState: TripsScreenState {
-        TripsScreenState(
-            items: viewModel.trips.map(makeCardItem),
+        let filterOptions = TripsFilter.allCases.map { filter in
+            TripsFilterOption(filter: filter, count: count(for: filter))
+        }
+
+        return TripsScreenState(
+            items: viewModel.filteredTrips.map(makeCardItem),
+            totalTripsCount: viewModel.trips.count,
+            selectedFilter: viewModel.selectedFilter,
+            filterOptions: filterOptions,
             isLoading: viewModel.isLoading,
             hasLoaded: viewModel.hasLoaded,
             bannerError: viewModel.bannerError,
             isNetworkError: viewModel.isNetworkError,
             canRetry: viewModel.canRetry
         )
+    }
+
+    private func count(for filter: TripsFilter) -> Int {
+        switch filter {
+        case .all:
+            return viewModel.trips.count
+        case .pending:
+            return viewModel.pendingCount
+        case .upcoming:
+            return viewModel.upcomingCount
+        case .completed:
+            return viewModel.completedCount
+        case .cancelled:
+            return viewModel.cancelledCount
+        }
     }
 
     private func makeCardItem(from trip: GuestBookingSummary) -> TripCardItem {

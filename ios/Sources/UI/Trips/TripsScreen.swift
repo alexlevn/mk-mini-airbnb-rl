@@ -2,6 +2,13 @@ import Foundation
 import MiniAirbnbCore
 import SwiftUI
 
+struct TripsFilterOption: Equatable, Identifiable {
+    let filter: TripsFilter
+    let count: Int
+
+    var id: TripsFilter { filter }
+}
+
 struct TripCardItem: Equatable, Identifiable {
     let id: String
     let title: String
@@ -18,6 +25,9 @@ struct TripCardItem: Equatable, Identifiable {
 
 struct TripsScreenState: Equatable {
     let items: [TripCardItem]
+    let totalTripsCount: Int
+    let selectedFilter: TripsFilter
+    let filterOptions: [TripsFilterOption]
     let isLoading: Bool
     let hasLoaded: Bool
     let bannerError: String?
@@ -26,6 +36,9 @@ struct TripsScreenState: Equatable {
 
     init(
         items: [TripCardItem],
+        totalTripsCount: Int? = nil,
+        selectedFilter: TripsFilter = .all,
+        filterOptions: [TripsFilterOption] = [],
         isLoading: Bool = false,
         hasLoaded: Bool = true,
         bannerError: String? = nil,
@@ -33,6 +46,9 @@ struct TripsScreenState: Equatable {
         canRetry: Bool = false
     ) {
         self.items = items
+        self.totalTripsCount = totalTripsCount ?? items.count
+        self.selectedFilter = selectedFilter
+        self.filterOptions = filterOptions
         self.isLoading = isLoading
         self.hasLoaded = hasLoaded
         self.bannerError = bannerError
@@ -43,6 +59,7 @@ struct TripsScreenState: Equatable {
 
 struct TripsScreen<Header: View>: View {
     let state: TripsScreenState
+    let onSelectFilter: (TripsFilter) -> Void
     let onSelectTrip: (String) -> Void
     let onRefresh: () async -> Void
     let onRetry: () -> Void
@@ -54,6 +71,13 @@ struct TripsScreen<Header: View>: View {
             VStack(alignment: .leading, spacing: 16) {
                 header()
                 feedbackSection
+                if state.hasLoaded || state.totalTripsCount > 0, !state.filterOptions.isEmpty {
+                    TripsFilterBar(
+                        options: state.filterOptions,
+                        selectedFilter: state.selectedFilter,
+                        onSelectFilter: onSelectFilter
+                    )
+                }
                 tripsContent
             }
             .padding(16)
@@ -85,8 +109,13 @@ struct TripsScreen<Header: View>: View {
             TripsLoadingCard()
         } else if !state.hasLoaded, state.items.isEmpty, state.bannerError != nil {
             EmptyView()
-        } else if state.items.isEmpty {
+        } else if state.totalTripsCount == 0 {
             TripsEmptyCard(onExploreStays: onExploreStays)
+        } else if state.items.isEmpty {
+            TripsFilteredEmptyCard(
+                filter: state.selectedFilter,
+                onShowAll: { onSelectFilter(.all) }
+            )
         } else {
             TripsListSection(items: state.items, onSelectTrip: onSelectTrip)
         }
@@ -96,12 +125,14 @@ struct TripsScreen<Header: View>: View {
 extension TripsScreen where Header == EmptyView {
     init(
         state: TripsScreenState,
+        onSelectFilter: @escaping (TripsFilter) -> Void,
         onSelectTrip: @escaping (String) -> Void,
         onRefresh: @escaping () async -> Void,
         onRetry: @escaping () -> Void,
         onExploreStays: @escaping () -> Void
     ) {
         self.state = state
+        self.onSelectFilter = onSelectFilter
         self.onSelectTrip = onSelectTrip
         self.onRefresh = onRefresh
         self.onRetry = onRetry
@@ -183,6 +214,84 @@ private struct BookingStatusPresentation {
     }
 }
 
+// MARK: - Filter Bar
+
+private struct TripsFilterBar: View {
+    let options: [TripsFilterOption]
+    let selectedFilter: TripsFilter
+    let onSelectFilter: (TripsFilter) -> Void
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(options) { option in
+                    TripsFilterChip(
+                        option: option,
+                        isSelected: option.filter == selectedFilter,
+                        onTap: { onSelectFilter(option.filter) }
+                    )
+                }
+            }
+            .padding(.vertical, 2)
+        }
+    }
+}
+
+private struct TripsFilterChip: View {
+    let option: TripsFilterOption
+    let isSelected: Bool
+    let onTap: () -> Void
+
+    var body: some View {
+        Button(action: onTap) {
+            HStack(spacing: 6) {
+                if isSelected {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(AppTheme.Fonts.badge)
+                        .foregroundStyle(AppTheme.Colors.accent)
+                        .accessibilityHidden(true)
+                }
+
+                Text(option.filter.displayLabel)
+                    .font(AppTheme.Fonts.buttonLabel)
+                    .foregroundStyle(
+                        isSelected ? AppTheme.Colors.primaryText : AppTheme.Colors.secondaryText
+                    )
+
+                Text("\(option.count)")
+                    .font(AppTheme.Fonts.badge)
+                    .monospacedDigit()
+                    .foregroundStyle(
+                        isSelected ? AppTheme.Colors.accent : AppTheme.Colors.secondaryText
+                    )
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 2)
+                    .background(AppTheme.Colors.subtleSurface, in: AppTheme.Shapes.badge)
+            }
+            .padding(.horizontal, 12)
+            .frame(minHeight: 44)
+            .background(
+                isSelected ? AppTheme.Colors.successBackground : AppTheme.Colors.cardSurface,
+                in: AppTheme.Shapes.badge
+            )
+            .overlay(
+                AppTheme.Shapes.badge.stroke(
+                    isSelected ? AppTheme.Colors.accent : AppTheme.Colors.border,
+                    lineWidth: isSelected ? 1.5 : 0.5
+                )
+            )
+            .contentShape(AppTheme.Shapes.badge)
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(
+            "\(option.filter.displayLabel), \(option.count) \(option.count == 1 ? "trip" : "trips")"
+        )
+        .accessibilityValue(isSelected ? "Selected" : "Not selected")
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+}
+
 // MARK: - Subviews
 
 private struct TripsLoadingCard: View {
@@ -234,6 +343,38 @@ private struct TripsEmptyCard: View {
                 .frame(maxWidth: .infinity, minHeight: 44)
             }
             .buttonStyle(.borderedProminent)
+            .tint(AppTheme.Colors.accent)
+        }
+    }
+}
+
+private struct TripsFilteredEmptyCard: View {
+    let filter: TripsFilter
+    let onShowAll: () -> Void
+
+    var body: some View {
+        AuthCard {
+            Label {
+                Text("No \(filter.displayLabel.lowercased()) trips")
+                    .font(AppTheme.Fonts.cardTitle)
+                    .foregroundStyle(AppTheme.Colors.primaryText)
+            } icon: {
+                Image(systemName: "line.3.horizontal.decrease.circle")
+                    .foregroundStyle(AppTheme.Colors.accent)
+                    .accessibilityHidden(true)
+            }
+
+            Text("There are no trips matching the \(filter.displayLabel) filter right now.")
+                .font(AppTheme.Fonts.subheadline)
+                .foregroundStyle(AppTheme.Colors.secondaryText)
+                .fixedSize(horizontal: false, vertical: true)
+
+            Button(action: onShowAll) {
+                Text("Show all trips")
+                    .font(AppTheme.Fonts.buttonLabel)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+            }
+            .buttonStyle(.bordered)
             .tint(AppTheme.Colors.accent)
         }
     }
@@ -416,6 +557,14 @@ struct TripCoverPhotoView: View {
 
 // MARK: - Previews
 
+private let sampleTripFilterOptions: [TripsFilterOption] = [
+    TripsFilterOption(filter: .all, count: 2),
+    TripsFilterOption(filter: .pending, count: 1),
+    TripsFilterOption(filter: .upcoming, count: 1),
+    TripsFilterOption(filter: .completed, count: 0),
+    TripsFilterOption(filter: .cancelled, count: 0),
+]
+
 private let sampleTripItems: [TripCardItem] = [
     TripCardItem(
         id: "bkg-1",
@@ -448,7 +597,13 @@ private let sampleTripItems: [TripCardItem] = [
 #Preview("Trips - Light") {
     NavigationStack {
         TripsScreen(
-            state: TripsScreenState(items: sampleTripItems),
+            state: TripsScreenState(
+                items: sampleTripItems,
+                totalTripsCount: sampleTripItems.count,
+                selectedFilter: .all,
+                filterOptions: sampleTripFilterOptions
+            ),
+            onSelectFilter: { _ in },
             onSelectTrip: { _ in },
             onRefresh: {},
             onRetry: {},
@@ -458,10 +613,30 @@ private let sampleTripItems: [TripCardItem] = [
     .preferredColorScheme(.light)
 }
 
-#Preview("Trips - Dark") {
+#Preview("Trips Filtered Empty - Dark") {
     NavigationStack {
         TripsScreen(
-            state: TripsScreenState(items: []),
+            state: TripsScreenState(
+                items: [],
+                totalTripsCount: sampleTripItems.count,
+                selectedFilter: .completed,
+                filterOptions: sampleTripFilterOptions
+            ),
+            onSelectFilter: { _ in },
+            onSelectTrip: { _ in },
+            onRefresh: {},
+            onRetry: {},
+            onExploreStays: {}
+        )
+    }
+    .preferredColorScheme(.dark)
+}
+
+#Preview("Trips Empty - Dark") {
+    NavigationStack {
+        TripsScreen(
+            state: TripsScreenState(items: [], totalTripsCount: 0),
+            onSelectFilter: { _ in },
             onSelectTrip: { _ in },
             onRefresh: {},
             onRetry: {},

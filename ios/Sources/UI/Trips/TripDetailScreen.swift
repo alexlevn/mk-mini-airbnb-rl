@@ -2,11 +2,78 @@ import Foundation
 import MiniAirbnbCore
 import SwiftUI
 
+struct TripCancellationOutcomeDisplay: Equatable {
+    let penaltyType: CancelPenaltyType
+    let summaryLabel: String
+    let detailNote: String
+}
+
+struct TripCancelPreviewDisplay: Equatable {
+    let penaltyType: CancelPenaltyType
+    let badgeLabel: String
+    let feeSummary: String
+    let feeExplanation: String
+    let freeCancelDeadlineLabel: String?
+    let policyTitle: String
+    let policyDescription: String
+    let evaluatedAtLabel: String
+}
+
+struct TripDetailCancelState: Equatable {
+    let canCancelBooking: Bool
+    let isFlowPresented: Bool
+    let isLoadingPreview: Bool
+    let preview: TripCancelPreviewDisplay?
+    let reasonCharacterCount: Int
+    let maxReasonLength: Int
+    let isReasonOverLimit: Bool
+    let canSubmit: Bool
+    let validationError: String?
+    let isSubmitting: Bool
+    let bannerError: String?
+    let infoMessage: String?
+    let isNetworkError: Bool
+    let canRetry: Bool
+
+    init(
+        canCancelBooking: Bool = false,
+        isFlowPresented: Bool = false,
+        isLoadingPreview: Bool = false,
+        preview: TripCancelPreviewDisplay? = nil,
+        reasonCharacterCount: Int = 0,
+        maxReasonLength: Int = TripDetailViewModel.maxCancelReasonLength,
+        isReasonOverLimit: Bool = false,
+        canSubmit: Bool = false,
+        validationError: String? = nil,
+        isSubmitting: Bool = false,
+        bannerError: String? = nil,
+        infoMessage: String? = nil,
+        isNetworkError: Bool = false,
+        canRetry: Bool = false
+    ) {
+        self.canCancelBooking = canCancelBooking
+        self.isFlowPresented = isFlowPresented
+        self.isLoadingPreview = isLoadingPreview
+        self.preview = preview
+        self.reasonCharacterCount = reasonCharacterCount
+        self.maxReasonLength = maxReasonLength
+        self.isReasonOverLimit = isReasonOverLimit
+        self.canSubmit = canSubmit
+        self.validationError = validationError
+        self.isSubmitting = isSubmitting
+        self.bannerError = bannerError
+        self.infoMessage = infoMessage
+        self.isNetworkError = isNetworkError
+        self.canRetry = canRetry
+    }
+}
+
 struct TripDetailContent: Equatable {
     let id: String
     let status: BookingStatus
     let expiresLabel: String?
     let confirmedAtLabel: String?
+    let cancelledAtLabel: String?
     let requestedAtLabel: String
     let listingTitle: String
     let locationSummary: String
@@ -24,6 +91,7 @@ struct TripDetailContent: Equatable {
     let guestNote: String?
     let hostDeclineReason: String?
     let cancelReason: String?
+    let cancellationOutcome: TripCancellationOutcomeDisplay?
     let nightsFormulaLabel: String
     let subtotalLabel: String
     let cleaningFeeLabel: String
@@ -36,6 +104,7 @@ struct TripDetailContent: Equatable {
         status: BookingStatus,
         expiresLabel: String?,
         confirmedAtLabel: String? = nil,
+        cancelledAtLabel: String? = nil,
         requestedAtLabel: String,
         listingTitle: String,
         locationSummary: String,
@@ -53,6 +122,7 @@ struct TripDetailContent: Equatable {
         guestNote: String?,
         hostDeclineReason: String?,
         cancelReason: String?,
+        cancellationOutcome: TripCancellationOutcomeDisplay? = nil,
         nightsFormulaLabel: String,
         subtotalLabel: String,
         cleaningFeeLabel: String,
@@ -64,6 +134,7 @@ struct TripDetailContent: Equatable {
         self.status = status
         self.expiresLabel = expiresLabel
         self.confirmedAtLabel = confirmedAtLabel
+        self.cancelledAtLabel = cancelledAtLabel
         self.requestedAtLabel = requestedAtLabel
         self.listingTitle = listingTitle
         self.locationSummary = locationSummary
@@ -81,6 +152,7 @@ struct TripDetailContent: Equatable {
         self.guestNote = guestNote
         self.hostDeclineReason = hostDeclineReason
         self.cancelReason = cancelReason
+        self.cancellationOutcome = cancellationOutcome
         self.nightsFormulaLabel = nightsFormulaLabel
         self.subtotalLabel = subtotalLabel
         self.cleaningFeeLabel = cleaningFeeLabel
@@ -100,6 +172,7 @@ struct TripDetailScreenState: Equatable {
     let bannerError: String?
     let isNetworkError: Bool
     let canRetry: Bool
+    let cancel: TripDetailCancelState
 
     init(
         content: TripDetailContent?,
@@ -110,7 +183,8 @@ struct TripDetailScreenState: Equatable {
         isForbidden: Bool = false,
         bannerError: String? = nil,
         isNetworkError: Bool = false,
-        canRetry: Bool = false
+        canRetry: Bool = false,
+        cancel: TripDetailCancelState = TripDetailCancelState()
     ) {
         self.content = content
         self.justCreated = justCreated
@@ -121,13 +195,21 @@ struct TripDetailScreenState: Equatable {
         self.bannerError = bannerError
         self.isNetworkError = isNetworkError
         self.canRetry = canRetry
+        self.cancel = cancel
     }
 }
 
 struct TripDetailScreen: View {
     let state: TripDetailScreenState
+    @Binding var cancelReasonInput: String
     let onRefresh: () async -> Void
     let onRetry: () -> Void
+    let onBeginCancel: () -> Void
+    let onDismissCancel: () -> Void
+    let onSubmitCancel: () -> Void
+    let onRetryCancel: () -> Void
+
+    @FocusState private var isCancelReasonFocused: Bool
 
     var body: some View {
         ScrollView {
@@ -136,12 +218,26 @@ struct TripDetailScreen: View {
             }
             .padding(16)
         }
+        .scrollDismissesKeyboard(.interactively)
         .refreshable {
             await onRefresh()
         }
         .background(AppTheme.Colors.background)
         .navigationTitle("Trip details")
         .navigationBarTitleDisplayMode(.inline)
+        .onChange(of: state.cancel.isFlowPresented) { _, isPresented in
+            if !isPresented {
+                isCancelReasonFocused = false
+            }
+        }
+        .toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button("Done") {
+                    isCancelReasonFocused = false
+                }
+            }
+        }
     }
 
     @ViewBuilder
@@ -177,7 +273,9 @@ struct TripDetailScreen: View {
 
     @ViewBuilder
     private func loadedContent(for content: TripDetailContent) -> some View {
-        if state.justCreated {
+        if let cancelInfoMessage = state.cancel.infoMessage {
+            AuthInfoBanner(message: cancelInfoMessage)
+        } else if state.justCreated {
             AuthInfoBanner(
                 message:
                     "Booking request sent! Your request is waiting for the host's response."
@@ -194,12 +292,28 @@ struct TripDetailScreen: View {
             )
         }
 
+        if let cancelBannerError = state.cancel.bannerError, !state.cancel.isFlowPresented {
+            AuthErrorBanner(
+                message: cancelBannerError,
+                isNetworkError: state.cancel.isNetworkError,
+                showRetry: state.cancel.isNetworkError || state.cancel.canRetry,
+                isRetrying: state.cancel.isLoadingPreview || state.cancel.isSubmitting,
+                onRetry: onRetryCancel
+            )
+        }
+
         TripDetailStatusCard(
             status: content.status,
             expiresLabel: content.expiresLabel,
             confirmedAtLabel: content.confirmedAtLabel,
+            cancelledAtLabel: content.cancelledAtLabel,
             requestedAtLabel: content.requestedAtLabel
         )
+
+        if let cancellationOutcome = content.cancellationOutcome {
+            TripDetailCancellationOutcomeCard(outcome: cancellationOutcome)
+        }
+
         TripDetailStayCard(
             title: content.listingTitle,
             locationSummary: content.locationSummary,
@@ -239,6 +353,35 @@ struct TripDetailScreen: View {
             policyTitle: content.cancellationPolicyTitle,
             policyDescription: content.cancellationPolicyDescription
         )
+
+        if state.cancel.canCancelBooking {
+            cancelActionSection
+        }
+    }
+
+    @ViewBuilder
+    private var cancelActionSection: some View {
+        if state.cancel.isFlowPresented {
+            TripDetailCancelFlowCard(
+                cancelState: state.cancel,
+                cancelReasonInput: $cancelReasonInput,
+                isReasonFocused: $isCancelReasonFocused,
+                onDismiss: {
+                    isCancelReasonFocused = false
+                    onDismissCancel()
+                },
+                onSubmit: {
+                    isCancelReasonFocused = false
+                    onSubmitCancel()
+                },
+                onRetry: onRetryCancel
+            )
+        } else {
+            TripDetailCancelTriggerCard(
+                isDisabled: state.isLoading,
+                onBeginCancel: onBeginCancel
+            )
+        }
     }
 }
 
@@ -291,6 +434,7 @@ private struct TripDetailStatusCard: View {
     let status: BookingStatus
     let expiresLabel: String?
     let confirmedAtLabel: String?
+    let cancelledAtLabel: String?
     let requestedAtLabel: String
 
     var body: some View {
@@ -333,6 +477,19 @@ private struct TripDetailStatusCard: View {
                         .accessibilityHidden(true)
                 }
             }
+
+            if let cancelledAtLabel {
+                Label {
+                    Text(cancelledAtLabel)
+                        .font(AppTheme.Fonts.metricValue)
+                        .foregroundStyle(AppTheme.Colors.dangerForeground)
+                        .fixedSize(horizontal: false, vertical: true)
+                } icon: {
+                    Image(systemName: "xmark.circle")
+                        .foregroundStyle(AppTheme.Colors.dangerForeground)
+                        .accessibilityHidden(true)
+                }
+            }
         }
     }
 
@@ -341,6 +498,66 @@ private struct TripDetailStatusCard: View {
             .font(AppTheme.Fonts.metricLabel)
             .foregroundStyle(AppTheme.Colors.secondaryText)
             .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+private struct TripDetailCancellationOutcomeCard: View {
+    let outcome: TripCancellationOutcomeDisplay
+
+    private var badgeForeground: Color {
+        switch outcome.penaltyType {
+        case .freeCancel:
+            return AppTheme.Colors.successForeground
+        case .lateCancel:
+            return AppTheme.Colors.warningForeground
+        }
+    }
+
+    private var badgeBackground: Color {
+        switch outcome.penaltyType {
+        case .freeCancel:
+            return AppTheme.Colors.successBackground
+        case .lateCancel:
+            return AppTheme.Colors.warningBackground
+        }
+    }
+
+    private var symbolName: String {
+        switch outcome.penaltyType {
+        case .freeCancel:
+            return "checkmark.circle.fill"
+        case .lateCancel:
+            return "exclamationmark.triangle.fill"
+        }
+    }
+
+    var body: some View {
+        AuthCard {
+            Text("Cancellation outcome")
+                .font(AppTheme.Fonts.cardTitle)
+                .foregroundStyle(AppTheme.Colors.primaryText)
+                .accessibilityAddTraits(.isHeader)
+
+            Label {
+                Text(outcome.summaryLabel)
+                    .font(AppTheme.Fonts.metricValue)
+                    .fixedSize(horizontal: false, vertical: true)
+            } icon: {
+                Image(systemName: symbolName)
+                    .accessibilityHidden(true)
+            }
+            .foregroundStyle(badgeForeground)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(badgeBackground, in: AppTheme.Shapes.subtlePanel)
+            .accessibilityElement(children: .combine)
+
+            Text(outcome.detailNote)
+                .font(AppTheme.Fonts.subheadline)
+                .foregroundStyle(AppTheme.Colors.secondaryText)
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 }
 
@@ -705,6 +922,342 @@ private struct TripDetailCancellationCard: View {
     }
 }
 
+// MARK: - Cancellation Flow
+
+private struct TripDetailCancelTriggerCard: View {
+    let isDisabled: Bool
+    let onBeginCancel: () -> Void
+
+    var body: some View {
+        AuthCard {
+            Text("Need to cancel?")
+                .font(AppTheme.Fonts.cardTitle)
+                .foregroundStyle(AppTheme.Colors.primaryText)
+                .accessibilityAddTraits(.isHeader)
+
+            Text(
+                "Review your cancellation outcome under the locked-in policy before confirming."
+            )
+            .font(AppTheme.Fonts.subheadline)
+            .foregroundStyle(AppTheme.Colors.secondaryText)
+            .fixedSize(horizontal: false, vertical: true)
+
+            Button(action: onBeginCancel) {
+                Label {
+                    Text("Cancel booking")
+                        .font(AppTheme.Fonts.buttonLabel)
+                } icon: {
+                    Image(systemName: "xmark.circle")
+                        .accessibilityHidden(true)
+                }
+                .frame(maxWidth: .infinity, minHeight: 44)
+            }
+            .buttonStyle(.bordered)
+            .tint(AppTheme.Colors.dangerForeground)
+            .disabled(isDisabled)
+        }
+    }
+}
+
+private struct TripDetailCancelFlowCard: View {
+    let cancelState: TripDetailCancelState
+    @Binding var cancelReasonInput: String
+    let isReasonFocused: FocusState<Bool>.Binding
+    let onDismiss: () -> Void
+    let onSubmit: () -> Void
+    let onRetry: () -> Void
+
+    var body: some View {
+        AuthCard {
+            Text("Confirm cancellation")
+                .font(AppTheme.Fonts.cardTitle)
+                .foregroundStyle(AppTheme.Colors.primaryText)
+                .accessibilityAddTraits(.isHeader)
+
+            if cancelState.isLoadingPreview {
+                TripDetailCancelPreviewLoadingRow()
+            }
+
+            if let bannerError = cancelState.bannerError {
+                AuthErrorBanner(
+                    message: bannerError,
+                    isNetworkError: cancelState.isNetworkError,
+                    showRetry: cancelState.isNetworkError || cancelState.canRetry,
+                    isRetrying: cancelState.isLoadingPreview || cancelState.isSubmitting,
+                    onRetry: onRetry
+                )
+            }
+
+            if let preview = cancelState.preview {
+                TripDetailCancelPreviewSummary(preview: preview)
+                Divider()
+                TripDetailCancelReasonComposer(
+                    reasonInput: $cancelReasonInput,
+                    isFocused: isReasonFocused,
+                    characterCount: cancelState.reasonCharacterCount,
+                    maxLength: cancelState.maxReasonLength,
+                    isOverLimit: cancelState.isReasonOverLimit,
+                    canSubmit: cancelState.canSubmit,
+                    validationError: cancelState.validationError,
+                    isSubmitting: cancelState.isSubmitting,
+                    onSubmit: onSubmit,
+                    onDismiss: onDismiss
+                )
+            } else {
+                Button(action: onDismiss) {
+                    Text("Keep booking")
+                        .font(AppTheme.Fonts.buttonLabel)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                }
+                .buttonStyle(.bordered)
+                .tint(AppTheme.Colors.secondaryText)
+                .disabled(cancelState.isSubmitting)
+            }
+        }
+    }
+}
+
+private struct TripDetailCancelPreviewLoadingRow: View {
+    var body: some View {
+        HStack(spacing: 12) {
+            ProgressView()
+                .accessibilityHidden(true)
+            Text("Checking cancellation terms...")
+                .font(AppTheme.Fonts.subheadline)
+                .foregroundStyle(AppTheme.Colors.secondaryText)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .background(AppTheme.Colors.subtleSurface, in: AppTheme.Shapes.subtlePanel)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+private struct TripDetailCancelPreviewSummary: View {
+    let preview: TripCancelPreviewDisplay
+
+    private var badgeForeground: Color {
+        switch preview.penaltyType {
+        case .freeCancel:
+            return AppTheme.Colors.successForeground
+        case .lateCancel:
+            return AppTheme.Colors.warningForeground
+        }
+    }
+
+    private var badgeBackground: Color {
+        switch preview.penaltyType {
+        case .freeCancel:
+            return AppTheme.Colors.successBackground
+        case .lateCancel:
+            return AppTheme.Colors.warningBackground
+        }
+    }
+
+    private var badgeSymbolName: String {
+        switch preview.penaltyType {
+        case .freeCancel:
+            return "checkmark.circle.fill"
+        case .lateCancel:
+            return "exclamationmark.triangle.fill"
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .center, spacing: 8) {
+                    penaltyBadge
+                    Spacer(minLength: 8)
+                    feeSummaryText
+                }
+
+                VStack(alignment: .leading, spacing: 6) {
+                    penaltyBadge
+                    feeSummaryText
+                }
+            }
+
+            Text(preview.feeExplanation)
+                .font(AppTheme.Fonts.subheadline)
+                .foregroundStyle(AppTheme.Colors.primaryText)
+                .fixedSize(horizontal: false, vertical: true)
+
+            if let deadlineLabel = preview.freeCancelDeadlineLabel {
+                Label {
+                    Text(deadlineLabel)
+                        .font(AppTheme.Fonts.metricLabel)
+                        .foregroundStyle(AppTheme.Colors.secondaryText)
+                        .fixedSize(horizontal: false, vertical: true)
+                } icon: {
+                    Image(systemName: "clock")
+                        .foregroundStyle(AppTheme.Colors.secondaryText)
+                        .accessibilityHidden(true)
+                }
+            }
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Locked-in policy: \(preview.policyTitle)")
+                    .font(AppTheme.Fonts.metricLabel)
+                    .foregroundStyle(AppTheme.Colors.primaryText)
+
+                Text(preview.policyDescription)
+                    .font(AppTheme.Fonts.metricLabel)
+                    .foregroundStyle(AppTheme.Colors.secondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(10)
+            .background(AppTheme.Colors.subtleSurface, in: AppTheme.Shapes.subtlePanel)
+            .accessibilityElement(children: .combine)
+
+            Text(preview.evaluatedAtLabel)
+                .font(AppTheme.Fonts.metricLabel)
+                .foregroundStyle(AppTheme.Colors.secondaryText)
+        }
+    }
+
+    private var penaltyBadge: some View {
+        Label {
+            Text(preview.badgeLabel)
+                .font(AppTheme.Fonts.badge)
+                .lineLimit(1)
+        } icon: {
+            Image(systemName: badgeSymbolName)
+                .font(AppTheme.Fonts.badge)
+                .accessibilityHidden(true)
+        }
+        .foregroundStyle(badgeForeground)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 5)
+        .background(badgeBackground, in: AppTheme.Shapes.badge)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var feeSummaryText: some View {
+        Text(preview.feeSummary)
+            .font(AppTheme.Fonts.cardTitle)
+            .monospacedDigit()
+            .foregroundStyle(AppTheme.Colors.primaryText)
+    }
+}
+
+private struct TripDetailCancelReasonComposer: View {
+    @Binding var reasonInput: String
+    let isFocused: FocusState<Bool>.Binding
+    let characterCount: Int
+    let maxLength: Int
+    let isOverLimit: Bool
+    let canSubmit: Bool
+    let validationError: String?
+    let isSubmitting: Bool
+    let onSubmit: () -> Void
+    let onDismiss: () -> Void
+
+    private var fieldBorderColor: Color {
+        if validationError != nil {
+            return AppTheme.Colors.dangerForeground
+        }
+        return isFocused.wrappedValue ? AppTheme.Colors.accent : AppTheme.Colors.border
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text("Cancellation reason (optional)")
+                    .font(AppTheme.Fonts.metricLabel)
+                    .foregroundStyle(AppTheme.Colors.primaryText)
+
+                Spacer(minLength: 8)
+
+                Text("\(characterCount) / \(maxLength)")
+                    .font(AppTheme.Fonts.metricLabel)
+                    .monospacedDigit()
+                    .foregroundStyle(
+                        isOverLimit
+                            ? AppTheme.Colors.dangerForeground
+                            : AppTheme.Colors.secondaryText
+                    )
+                    .accessibilityLabel("\(characterCount) of \(maxLength) characters")
+            }
+
+            TextField(
+                "Share an optional reason with the host",
+                text: $reasonInput,
+                axis: .vertical
+            )
+            .font(AppTheme.Fonts.subheadline)
+            .lineLimit(3...5)
+            .focused(isFocused)
+            .disabled(isSubmitting)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .frame(minHeight: 44, alignment: .topLeading)
+            .background(AppTheme.Colors.subtleSurface, in: AppTheme.Shapes.subtlePanel)
+            .overlay(
+                AppTheme.Shapes.subtlePanel.stroke(
+                    fieldBorderColor,
+                    lineWidth: (isFocused.wrappedValue || validationError != nil) ? 1 : 0.5
+                )
+            )
+            .accessibilityLabel("Cancellation reason (optional)")
+
+            if let validationError {
+                Label {
+                    Text(validationError)
+                        .font(AppTheme.Fonts.metricLabel)
+                        .fixedSize(horizontal: false, vertical: true)
+                } icon: {
+                    Image(systemName: "exclamationmark.circle.fill")
+                        .accessibilityHidden(true)
+                }
+                .foregroundStyle(AppTheme.Colors.dangerForeground)
+                .accessibilityElement(children: .combine)
+            }
+
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) {
+                    keepBookingButton
+                    confirmCancellationButton
+                }
+
+                VStack(spacing: 10) {
+                    confirmCancellationButton
+                    keepBookingButton
+                }
+            }
+        }
+    }
+
+    private var confirmCancellationButton: some View {
+        Button(action: onSubmit) {
+            HStack(spacing: 8) {
+                if isSubmitting {
+                    ProgressView()
+                        .accessibilityHidden(true)
+                }
+                Text(isSubmitting ? "Cancelling..." : "Confirm cancellation")
+                    .font(AppTheme.Fonts.buttonLabel)
+            }
+            .frame(maxWidth: .infinity, minHeight: 44)
+        }
+        .buttonStyle(.borderedProminent)
+        .tint(AppTheme.Colors.dangerForeground)
+        .disabled(isSubmitting || !canSubmit)
+    }
+
+    private var keepBookingButton: some View {
+        Button(action: onDismiss) {
+            Text("Keep booking")
+                .font(AppTheme.Fonts.buttonLabel)
+                .frame(maxWidth: .infinity, minHeight: 44)
+        }
+        .buttonStyle(.bordered)
+        .tint(AppTheme.Colors.secondaryText)
+        .disabled(isSubmitting)
+    }
+}
+
 // MARK: - Previews
 
 private let sampleTripDetailContent = TripDetailContent(
@@ -712,6 +1265,7 @@ private let sampleTripDetailContent = TripDetailContent(
     status: .pending,
     expiresLabel: "Expires Apr 9, 2027, 15:30 UTC",
     confirmedAtLabel: nil,
+    cancelledAtLabel: nil,
     requestedAtLabel: "Requested Apr 8, 2027, 15:30 UTC",
     listingTitle: "Sunlit Courtyard Loft",
     locationSummary: "Silver Lake, Los Angeles",
@@ -729,12 +1283,13 @@ private let sampleTripDetailContent = TripDetailContent(
     guestNote: "Arriving around 4 PM with two carry-on bags. Looking forward to the stay!",
     hostDeclineReason: nil,
     cancelReason: nil,
+    cancellationOutcome: nil,
     nightsFormulaLabel: "$150 × 3 nights",
     subtotalLabel: "$450",
     cleaningFeeLabel: "$60",
     totalPriceLabel: "$510",
-    cancellationPolicyTitle: "Moderate",
-    cancellationPolicyDescription: "Full refund up to 5 days before check-in."
+    cancellationPolicyTitle: CancellationPolicy.moderate.displayLabel,
+    cancellationPolicyDescription: CancellationPolicy.moderate.policyDescription
 )
 
 private let sampleConfirmedTripDetailContent = TripDetailContent(
@@ -742,6 +1297,7 @@ private let sampleConfirmedTripDetailContent = TripDetailContent(
     status: .confirmed,
     expiresLabel: nil,
     confirmedAtLabel: "Confirmed Apr 8, 2027, 16:45 UTC",
+    cancelledAtLabel: nil,
     requestedAtLabel: "Requested Apr 8, 2027, 15:30 UTC",
     listingTitle: "Sunlit Courtyard Loft",
     locationSummary: "Silver Lake, Los Angeles",
@@ -760,12 +1316,62 @@ private let sampleConfirmedTripDetailContent = TripDetailContent(
     guestNote: "Arriving around 4 PM with two carry-on bags. Looking forward to the stay!",
     hostDeclineReason: nil,
     cancelReason: nil,
+    cancellationOutcome: nil,
     nightsFormulaLabel: "$150 × 3 nights",
     subtotalLabel: "$450",
     cleaningFeeLabel: "$60",
     totalPriceLabel: "$510",
-    cancellationPolicyTitle: "Moderate",
-    cancellationPolicyDescription: "Full refund up to 5 days before check-in."
+    cancellationPolicyTitle: CancellationPolicy.moderate.displayLabel,
+    cancellationPolicyDescription: CancellationPolicy.moderate.policyDescription
+)
+
+private let sampleCancelPreviewDisplay = TripCancelPreviewDisplay(
+    penaltyType: .lateCancel,
+    badgeLabel: CancelPenaltyType.lateCancel.displayLabel,
+    feeSummary: "$255 of $510",
+    feeExplanation:
+        "Cancelling now records a $255 reference fee out of the $510 total stay under the locked-in moderate policy.",
+    freeCancelDeadlineLabel: "Free cancellation until Apr 5, 2027, 00:00 UTC",
+    policyTitle: CancellationPolicy.moderate.displayLabel,
+    policyDescription: CancellationPolicy.moderate.policyDescription,
+    evaluatedAtLabel: "Evaluated Apr 8, 2027, 18:00 UTC"
+)
+
+private let sampleCancelledTripDetailContent = TripDetailContent(
+    id: "bkg-preview-3",
+    status: .cancelledByGuest,
+    expiresLabel: nil,
+    confirmedAtLabel: "Confirmed Apr 8, 2027, 16:45 UTC",
+    cancelledAtLabel: "Cancelled Apr 8, 2027, 18:05 UTC",
+    requestedAtLabel: "Requested Apr 8, 2027, 15:30 UTC",
+    listingTitle: "Sunlit Courtyard Loft",
+    locationSummary: "Silver Lake, Los Angeles",
+    propertyTypeLabel: "Apartment",
+    coverPhotoURL: nil,
+    isAddressHidden: true,
+    unlockedFullAddress: nil,
+    unlockedCheckInInstructions: nil,
+    hostName: "Jordan Rivera",
+    hostAvatarURL: nil,
+    checkInLabel: "Apr 10, 2027",
+    checkOutLabel: "Apr 13, 2027",
+    nightsSummary: "3 nights",
+    guestsSummary: "2 guests",
+    guestNote: "Arriving around 4 PM with two carry-on bags. Looking forward to the stay!",
+    hostDeclineReason: nil,
+    cancelReason: "Flight was rescheduled by the airline.",
+    cancellationOutcome: TripCancellationOutcomeDisplay(
+        penaltyType: .lateCancel,
+        summaryLabel: "Late cancellation · $255 reference fee",
+        detailNote:
+            "Reference cancellation fee recorded under the locked-in moderate policy."
+    ),
+    nightsFormulaLabel: "$150 × 3 nights",
+    subtotalLabel: "$450",
+    cleaningFeeLabel: "$60",
+    totalPriceLabel: "$510",
+    cancellationPolicyTitle: CancellationPolicy.moderate.displayLabel,
+    cancellationPolicyDescription: CancellationPolicy.moderate.policyDescription
 )
 
 #Preview("Trip Detail - Light") {
@@ -773,38 +1379,66 @@ private let sampleConfirmedTripDetailContent = TripDetailContent(
         TripDetailScreen(
             state: TripDetailScreenState(
                 content: sampleTripDetailContent,
-                justCreated: true
+                justCreated: true,
+                cancel: TripDetailCancelState(canCancelBooking: true)
             ),
+            cancelReasonInput: .constant(""),
             onRefresh: {},
-            onRetry: {}
+            onRetry: {},
+            onBeginCancel: {},
+            onDismissCancel: {},
+            onSubmitCancel: {},
+            onRetryCancel: {}
         )
     }
     .preferredColorScheme(.light)
 }
 
-#Preview("Trip Detail Confirmed - Light") {
+#Preview("Trip Detail Cancel Preview - Light") {
     NavigationStack {
         TripDetailScreen(
             state: TripDetailScreenState(
                 content: sampleConfirmedTripDetailContent,
-                justCreated: false
+                justCreated: false,
+                cancel: TripDetailCancelState(
+                    canCancelBooking: true,
+                    isFlowPresented: true,
+                    preview: sampleCancelPreviewDisplay,
+                    reasonCharacterCount: 22,
+                    canSubmit: true
+                )
             ),
+            cancelReasonInput: .constant("Travel plans changed."),
             onRefresh: {},
-            onRetry: {}
+            onRetry: {},
+            onBeginCancel: {},
+            onDismissCancel: {},
+            onSubmitCancel: {},
+            onRetryCancel: {}
         )
     }
     .preferredColorScheme(.light)
 }
 
-#Preview("Trip Detail - Dark") {
+#Preview("Trip Detail Cancelled - Dark") {
     NavigationStack {
         TripDetailScreen(
             state: TripDetailScreenState(
-                content: sampleTripDetailContent,
-                justCreated: false
+                content: sampleCancelledTripDetailContent,
+                justCreated: false,
+                cancel: TripDetailCancelState(
+                    canCancelBooking: false,
+                    infoMessage:
+                        "Booking cancelled. Late cancellation · $255 reference fee."
+                )
             ),
+            cancelReasonInput: .constant(""),
             onRefresh: {},
-            onRetry: {}
+            onRetry: {},
+            onBeginCancel: {},
+            onDismissCancel: {},
+            onSubmitCancel: {},
+            onRetryCancel: {}
         )
     }
     .preferredColorScheme(.dark)
