@@ -52,11 +52,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -94,6 +96,7 @@ fun HostBookingsScreen(
     onSubmitDecline: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val focusManager = LocalFocusManager.current
     val isAnyMutationInFlight = uiState.processingBookingId != null
     val isBusy = uiState.isLoading || uiState.isRefreshing || isAnyMutationInFlight
     val overlappingIds = remember(uiState.bookings) { uiState.overlappingPendingIds }
@@ -114,7 +117,10 @@ fun HostBookingsScreen(
                 HostBookingsHeader(
                     isBusy = isBusy,
                     isRefreshing = uiState.isRefreshing,
-                    onRefresh = onRefresh
+                    onRefresh = {
+                        focusManager.clearFocus()
+                        onRefresh()
+                    }
                 )
             }
 
@@ -131,7 +137,10 @@ fun HostBookingsScreen(
                         isNetworkError = uiState.isNetworkError,
                         showRetry = uiState.canRetry || uiState.isNetworkError,
                         isRetrying = isBusy,
-                        onRetry = onRetry
+                        onRetry = {
+                            focusManager.clearFocus()
+                            onRetry()
+                        }
                     )
                 }
             }
@@ -144,7 +153,10 @@ fun HostBookingsScreen(
                         confirmedCount = uiState.confirmedCount,
                         pastCount = uiState.pastCount,
                         isEnabled = !isAnyMutationInFlight,
-                        onSelectFilter = onSelectFilter
+                        onSelectFilter = { filter ->
+                            focusManager.clearFocus()
+                            onSelectFilter(filter)
+                        }
                     )
                 }
             }
@@ -197,11 +209,20 @@ fun HostBookingsScreen(
                         isAnyActionDisabled = isBusy,
                         declineReasonInput = if (isDecliningThisBooking) uiState.declineReasonInput else "",
                         declineValidationError = if (isDecliningThisBooking) uiState.declineValidationError else null,
-                        onConfirm = { onConfirmBooking(booking.id) },
+                        onConfirm = {
+                            focusManager.clearFocus()
+                            onConfirmBooking(booking.id)
+                        },
                         onBeginDecline = { onBeginDecline(booking.id) },
                         onDeclineReasonChange = onDeclineReasonChange,
-                        onCancelDecline = onCancelDecline,
-                        onSubmitDecline = onSubmitDecline
+                        onCancelDecline = {
+                            focusManager.clearFocus()
+                            onCancelDecline()
+                        },
+                        onSubmitDecline = {
+                            focusManager.clearFocus()
+                            onSubmitDecline()
+                        }
                     )
                 }
             }
@@ -595,7 +616,8 @@ private fun HostBookingCard(
                                     R.string.host_bookings_action_confirm
                                 }
                             ),
-                            maxLines = 1,
+                            textAlign = TextAlign.Center,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
@@ -609,7 +631,8 @@ private fun HostBookingCard(
                     ) {
                         Text(
                             text = stringResource(R.string.host_bookings_action_decline),
-                            maxLines = 1,
+                            textAlign = TextAlign.Center,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
@@ -728,7 +751,8 @@ private fun DeclineReasonComposer(
                             R.string.host_bookings_action_confirm_decline
                         }
                     ),
-                    maxLines = 1,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
             }
@@ -740,7 +764,8 @@ private fun DeclineReasonComposer(
             ) {
                 Text(
                     text = stringResource(R.string.host_bookings_action_cancel_decline),
-                    maxLines = 1,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
             }
