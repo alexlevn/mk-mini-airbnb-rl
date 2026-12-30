@@ -92,6 +92,9 @@ class HostCalendarViewModel(
     }
 
     fun clearSelection() {
+        if (_uiState.value.isMutating) {
+            return
+        }
         _uiState.update { state ->
             state.copy(
                 selectedStartDate = null,
@@ -103,7 +106,10 @@ class HostCalendarViewModel(
 
     fun onReasonChanged(value: String) {
         val current = _uiState.value
-        if (!current.isLoading && !current.isMutating) {
+        if (current.isMutating) {
+            return
+        }
+        if (!current.isLoading) {
             lastAction = null
         }
         _uiState.update { state ->
@@ -118,12 +124,12 @@ class HostCalendarViewModel(
     }
 
     fun onSelectDate(isoDate: String) {
-        if (!isValidIsoCalendarDate(isoDate)) {
+        val current = _uiState.value
+        if (current.isMutating || !isValidIsoCalendarDate(isoDate)) {
             return
         }
 
-        val current = _uiState.value
-        if (!current.isLoading && !current.isMutating) {
+        if (!current.isLoading) {
             lastAction = null
         }
 
@@ -396,16 +402,16 @@ class HostCalendarViewModel(
         val monthToRefresh = _uiState.value.currentMonth
         val refreshRequestId = ++latestLoadRequestId
 
-        when (
-            val refreshed = repository.fetchHostListingCalendar(
-                listingId = listingId,
-                month = monthToRefresh
-            )
-        ) {
+        val refreshed = repository.fetchHostListingCalendar(
+            listingId = listingId,
+            month = monthToRefresh
+        )
+        if (refreshRequestId != latestLoadRequestId) {
+            return
+        }
+
+        when (refreshed) {
             is CalendarResult.Success -> {
-                if (refreshRequestId != latestLoadRequestId) {
-                    return
-                }
                 lastAction = null
                 _uiState.update { state ->
                     state.copy(

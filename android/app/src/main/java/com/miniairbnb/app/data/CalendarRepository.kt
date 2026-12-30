@@ -269,7 +269,14 @@ class RemoteCalendarRepository(
         if (listingId.isBlank() || !isValidCalendarMonth(month) || days.isEmpty()) {
             return null
         }
-        val parsedDays = days.map { dto -> dto.toDomainOrNull() ?: return null }
+        val monthPrefix = "$month-"
+        val parsedDays = days.map { dto ->
+            val parsed = dto.toDomainOrNull() ?: return null
+            if (!parsed.date.startsWith(monthPrefix)) {
+                return null
+            }
+            parsed
+        }
         return HostCalendarMonth(
             listingId = listingId,
             month = month,

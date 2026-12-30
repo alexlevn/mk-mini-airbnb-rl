@@ -315,6 +315,17 @@ class CalendarDtoTest {
         )
         val invalidStatus = repository.fetchHostListingCalendar(sampleListingId, "2027-05")
         assertEquals("INVALID_RESPONSE", (invalidStatus as CalendarResult.ApiError).code)
+
+        // Day dates that do not match the declared month must also fail with INVALID_RESPONSE.
+        fakeApi.fetchResponse = Response.success(
+            HostCalendarMonthResponseDto(
+                listingId = sampleListingId,
+                month = "2027-05",
+                days = listOf(CalendarDayDto(date = "2027-06-01", status = "available", reason = null))
+            )
+        )
+        val mismatchedMonth = repository.fetchHostListingCalendar(sampleListingId, "2027-05")
+        assertEquals("INVALID_RESPONSE", (mismatchedMonth as CalendarResult.ApiError).code)
     }
 
     private class FakeCalendarApi : CalendarApi {

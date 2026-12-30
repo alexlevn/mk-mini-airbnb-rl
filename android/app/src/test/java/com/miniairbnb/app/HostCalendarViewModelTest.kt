@@ -15,9 +15,11 @@ import java.time.Clock
 import java.time.Instant
 import java.time.YearMonth
 import java.time.ZoneOffset
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -416,6 +418,53 @@ class HostCalendarViewModelTest {
         assertTrue(repository.blockCalls.isEmpty())
     }
 
+    @Test
+    fun `selection and reason edits are ignored while a mutation is in flight`() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val gate = CompletableDeferred<CalendarResult<BlockDatesResult>>()
+        val mayMonth = buildMonth("2027-05")
+        val repository = FakeCalendarRepository(
+            fetchResponses = ArrayDeque(listOf(CalendarResult.Success(mayMonth), CalendarResult.Success(mayMonth))),
+            pendingBlockResult = gate
+        )
+        val viewModel = HostCalendarViewModel(
+            listingId = listingId,
+            listingTitle = listingTitle,
+            repository = repository,
+            initialMonth = "2027-05",
+            dispatcher = dispatcher,
+            clock = fixedClock
+        )
+
+        viewModel.loadMonth()
+        advanceUntilIdle()
+
+        viewModel.onSelectDate("2027-05-10")
+        viewModel.onReasonChanged("Maintenance")
+        viewModel.blockSelectedDates()
+        runCurrent()
+        assertTrue(viewModel.uiState.value.isMutating)
+
+        viewModel.onSelectDate("2027-05-22")
+        viewModel.onReasonChanged("Edited mid-flight")
+        viewModel.clearSelection()
+        assertEquals("2027-05-10", viewModel.uiState.value.selectedStartDate)
+        assertEquals("Maintenance", viewModel.uiState.value.reasonInput)
+
+        gate.complete(
+            CalendarResult.ApiError(
+                statusCode = 409,
+                code = CALENDAR_DATE_CONFIRMED_CODE,
+                message = "Cannot block dates that already have a confirmed booking.",
+                conflictingDates = listOf("2027-05-10")
+            )
+        )
+        advanceUntilIdle()
+        assertFalse(viewModel.uiState.value.isMutating)
+        assertEquals("2027-05-10", viewModel.uiState.value.selectedStartDate)
+        assertEquals("Maintenance", viewModel.uiState.value.reasonInput)
+    }
+
     private fun buildMonth(
         month: String,
         blockedDates: Map<String, String?> = emptyMap(),
@@ -436,7 +485,8 @@ class HostCalendarViewModelTest {
     private class FakeCalendarRepository(
         private val fetchResponses: ArrayDeque<CalendarResult<HostCalendarMonth>> = ArrayDeque(),
         private val blockResponses: ArrayDeque<CalendarResult<BlockDatesResult>> = ArrayDeque(),
-        private val unblockResponses: ArrayDeque<CalendarResult<UnblockDatesResult>> = ArrayDeque()
+        private val unblockResponses: ArrayDeque<CalendarResult<UnblockDatesResult>> = ArrayDeque(),
+        private val pendingBlockResult: CompletableDeferred<CalendarResult<BlockDatesResult>>? = null
     ) : CalendarRepository {
         val requestedMonths = mutableListOf<String?>()
         val blockCalls = mutableListOf<Triple<String, String, String?>>()
@@ -457,6 +507,7 @@ class HostCalendarViewModelTest {
             reason: String?
         ): CalendarResult<BlockDatesResult> {
             blockCalls.add(Triple(startDate, endDate, reason))
+            pendingBlockResult?.let { return it.await() }
             return blockResponses.removeFirstOrNull() ?: CalendarResult.NetworkError
         }
 
