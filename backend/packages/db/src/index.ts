@@ -27,10 +27,22 @@ export {
   type CreateUserInput,
 } from "./queries/auth.js";
 export {
+  createBookingRequest,
+  findGuestBookingDetailById,
+  listGuestBookings,
+  type BookingHostSummaryRecord,
+  type BookingListingSummaryRecord,
+  type CreateBookingRequestDbInput,
+  type CreateBookingRequestResult,
+  type GuestBookingDetailRecord,
+  type GuestBookingSummaryRecord,
+} from "./queries/bookings.js";
+export {
   blockHostListingDates,
   defaultConfirmedDatesProvider,
   findListingHostId,
   getHostListingCalendarMonth,
+  queryConfirmedBookingDatesForListing,
   unblockHostListingDates,
   type BlockHostListingDatesInput,
   type BlockHostListingDatesResult,
@@ -81,6 +93,7 @@ export {
 export * as schema from "./schema.js";
 export {
   blockedDates,
+  bookings,
   listingPhotos,
   listings,
   passwordResetTokens,
@@ -88,9 +101,11 @@ export {
   timestamps,
   users,
   type BlockedDateRow,
+  type BookingRow,
   type ListingPhotoRow,
   type ListingRow,
   type NewBlockedDateRow,
+  type NewBookingRow,
   type NewListingPhotoRow,
   type NewListingRow,
   type NewPasswordResetTokenRow,

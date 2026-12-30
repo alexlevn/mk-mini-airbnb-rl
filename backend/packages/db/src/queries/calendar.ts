@@ -1,13 +1,15 @@
 import {
   buildCalendarMonthDays,
+  expandHalfOpenNights,
   expandInclusiveDateRange,
   getMonthDateBounds,
   type CalendarMonthDay,
 } from "@mini-airbnb/core";
-import { and, asc, eq, gte, lte, sql } from "drizzle-orm";
+import { and, asc, eq, gt, gte, lte, sql } from "drizzle-orm";
 import type { Database } from "../client.js";
 import {
   blockedDates,
+  bookings,
   listings,
   type BlockedDateRow,
   type ListingRow,
@@ -24,9 +26,40 @@ export type ConfirmedDatesProvider = (
   query: ConfirmedDatesQuery,
 ) => Promise<ReadonlySet<string>>;
 
-// There is no bookings table yet; this provider will later query confirmed bookings.
-export const defaultConfirmedDatesProvider: ConfirmedDatesProvider = () =>
-  Promise.resolve(new Set<string>());
+// Half-open [check_in, check_out) overlaps inclusive [startDate, endDate] iff check_in <= endDate AND check_out > startDate.
+export async function queryConfirmedBookingDatesForListing(
+  db: Database,
+  query: ConfirmedDatesQuery,
+): Promise<ReadonlySet<string>> {
+  const rows = await db
+    .select({
+      checkIn: bookings.checkIn,
+      checkOut: bookings.checkOut,
+    })
+    .from(bookings)
+    .where(
+      and(
+        eq(bookings.listingId, query.listingId),
+        eq(bookings.status, "confirmed"),
+        lte(bookings.checkIn, query.endDate),
+        gt(bookings.checkOut, query.startDate),
+      ),
+    );
+
+  const confirmedDates = new Set<string>();
+  for (const row of rows) {
+    for (const night of expandHalfOpenNights(row.checkIn, row.checkOut)) {
+      if (night >= query.startDate && night <= query.endDate) {
+        confirmedDates.add(night);
+      }
+    }
+  }
+
+  return confirmedDates;
+}
+
+export const defaultConfirmedDatesProvider: ConfirmedDatesProvider = (db, query) =>
+  queryConfirmedBookingDatesForListing(db, query);
 
 export interface BlockHostListingDatesInput {
   readonly listingId: string;

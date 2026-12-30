@@ -29,6 +29,13 @@
       "when": 1798609049417,
       "tag": "0003_add_blocked_dates_table",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798622662093,
+      "tag": "0004_add_bookings_table",
+      "breakpoints": true
     }
   ]
 }

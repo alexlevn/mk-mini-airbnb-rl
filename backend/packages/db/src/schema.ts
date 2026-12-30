@@ -1,4 +1,6 @@
 import type {
+  BookingStatus,
+  CancelPenaltyType,
   CancellationPolicy,
   ListingAmenity,
   ListingStatus,
@@ -6,6 +8,7 @@ import type {
 } from "@mini-airbnb/core";
 import { sql } from "drizzle-orm";
 import {
+  bigint,
   check,
   date,
   index,
@@ -203,6 +206,99 @@ export const blockedDates = pgTable(
   ],
 );
 
+export const bookings = pgTable(
+  "bookings",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    listingId: uuid("listing_id")
+      .notNull()
+      .references(() => listings.id, { onDelete: "cascade" }),
+    guestId: uuid("guest_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    checkIn: date("check_in", { mode: "string" }).notNull(),
+    checkOut: date("check_out", { mode: "string" }).notNull(),
+    nights: integer("nights").notNull(),
+    guestsCount: integer("guests_count").notNull(),
+    nightlyPriceSnapshotCents: integer("nightly_price_snapshot_cents").notNull(),
+    cleaningFeeSnapshotCents: integer("cleaning_fee_snapshot_cents").notNull().default(0),
+    // 64-bit integer required because 365 nights * MAX_LISTING_PRICE_CENTS exceeds int4 max.
+    totalPriceCents: bigint("total_price_cents", { mode: "number" }).notNull(),
+    cancellationPolicySnapshot: text("cancellation_policy_snapshot")
+      .$type<CancellationPolicy>()
+      .notNull(),
+    status: text("status").$type<BookingStatus>().notNull().default("pending"),
+    guestNote: text("guest_note"),
+    hostDeclineReason: text("host_decline_reason"),
+    cancelReason: text("cancel_reason"),
+    cancelPenaltyType: text("cancel_penalty_type").$type<CancelPenaltyType>(),
+    cancelPenaltyCents: bigint("cancel_penalty_cents", { mode: "number" }),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    confirmedAt: timestamp("confirmed_at", { withTimezone: true }),
+    cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (table) => [
+    check("bookings_dates_order_check", sql`${table.checkOut} > ${table.checkIn}`),
+    check(
+      "bookings_nights_check",
+      sql`${table.nights} >= 1 AND ${table.nights} <= 365 AND ${table.nights} = (${table.checkOut} - ${table.checkIn})`,
+    ),
+    check(
+      "bookings_guests_count_check",
+      sql`${table.guestsCount} >= 1 AND ${table.guestsCount} <= 50`,
+    ),
+    check(
+      "bookings_nightly_price_snapshot_check",
+      sql`${table.nightlyPriceSnapshotCents} > 0`,
+    ),
+    check(
+      "bookings_cleaning_fee_snapshot_check",
+      sql`${table.cleaningFeeSnapshotCents} >= 0`,
+    ),
+    check(
+      "bookings_total_price_check",
+      sql`${table.totalPriceCents} = (${table.nights}::bigint * ${table.nightlyPriceSnapshotCents}::bigint + ${table.cleaningFeeSnapshotCents}::bigint)`,
+    ),
+    check(
+      "bookings_cancellation_policy_snapshot_check",
+      sql`${table.cancellationPolicySnapshot} IN ('flexible', 'moderate', 'strict')`,
+    ),
+    check(
+      "bookings_status_check",
+      sql`${table.status} IN ('pending', 'confirmed', 'declined', 'cancelled_by_guest', 'cancelled_by_host', 'expired', 'completed')`,
+    ),
+    check(
+      "bookings_cancel_penalty_type_check",
+      sql`${table.cancelPenaltyType} IS NULL OR ${table.cancelPenaltyType} IN ('free_cancel', 'late_cancel')`,
+    ),
+    check(
+      "bookings_cancel_penalty_cents_check",
+      sql`${table.cancelPenaltyCents} IS NULL OR ${table.cancelPenaltyCents} >= 0`,
+    ),
+    check(
+      "bookings_guest_note_length_check",
+      sql`${table.guestNote} IS NULL OR length(${table.guestNote}) <= 500`,
+    ),
+    check(
+      "bookings_host_decline_reason_length_check",
+      sql`${table.hostDeclineReason} IS NULL OR length(${table.hostDeclineReason}) <= 500`,
+    ),
+    check(
+      "bookings_cancel_reason_length_check",
+      sql`${table.cancelReason} IS NULL OR length(${table.cancelReason}) <= 500`,
+    ),
+    index("bookings_listing_status_dates_idx").on(
+      table.listingId,
+      table.status,
+      table.checkIn,
+      table.checkOut,
+    ),
+    index("bookings_guest_created_idx").on(table.guestId, table.createdAt),
+    index("bookings_status_expires_idx").on(table.status, table.expiresAt),
+  ],
+);
+
 export type UserRow = typeof users.$inferSelect;
 export type NewUserRow = typeof users.$inferInsert;
 export type SessionRow = typeof sessions.$inferSelect;
@@ -215,3 +311,5 @@ export type ListingPhotoRow = typeof listingPhotos.$inferSelect;
 export type NewListingPhotoRow = typeof listingPhotos.$inferInsert;
 export type BlockedDateRow = typeof blockedDates.$inferSelect;
 export type NewBlockedDateRow = typeof blockedDates.$inferInsert;
+export type BookingRow = typeof bookings.$inferSelect;
+export type NewBookingRow = typeof bookings.$inferInsert;

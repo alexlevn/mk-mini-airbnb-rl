@@ -1218,6 +1218,128 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /api/v1/bookings:
+    post:
+      operationId: createBookingRequest
+      summary: Submit a pending booking request with snapshotted pricing and cancellation policy
+      tags:
+        - Bookings
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateBookingRequest"
+      responses:
+        "201":
+          description: Pending booking request created and host notification email dispatched.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BookingRequestResponse"
+        "400":
+          description: Validation error or listing/date/guest constraint violation (`VALIDATION_ERROR`, `LISTING_NOT_BOOKABLE`, `CHECK_IN_IN_THE_PAST`, `BELOW_MIN_NIGHTS`, `EXCEEDS_MAX_GUESTS`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Missing, invalid, or revoked session (`UNAUTHORIZED`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Host attempted to book their own listing (`SELF_BOOKING_NOT_ALLOWED`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Target listing was not found (`NOT_FOUND`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: One or more nights overlap blocked dates or a confirmed booking (`BOOKING_DATES_UNAVAILABLE`, `details.unavailable_dates`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /api/v1/bookings/trips:
+    get:
+      operationId: listGuestTrips
+      summary: List booking trips created by the authenticated guest ordered newest first
+      tags:
+        - Bookings
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      responses:
+        "200":
+          description: Guest trip summaries; private street address and check-in instructions are omitted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GuestTripsResponse"
+        "401":
+          description: Missing, invalid, or revoked session (`UNAUTHORIZED`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /api/v1/bookings/{bookingId}:
+    get:
+      operationId: getGuestBookingDetail
+      summary: Fetch detail for a booking owned by the authenticated guest
+      tags:
+        - Bookings
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      parameters:
+        - name: bookingId
+          in: path
+          required: true
+          description: Booking UUID.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Guest booking detail; omits private street address and check-in instructions while pending.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BookingRequestResponse"
+        "400":
+          description: Invalid booking UUID (`VALIDATION_ERROR`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Missing, invalid, or revoked session (`UNAUTHORIZED`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Authenticated user is not the booking guest (`FORBIDDEN`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Booking was not found (`NOT_FOUND`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 components:
   securitySchemes:
     bearerAuth:
@@ -2427,3 +2549,291 @@ components:
       properties:
         quote:
           $ref: "#/components/schemas/ListingQuote"
+    BookingStatus:
+      type: string
+      enum:
+        - pending
+        - confirmed
+        - declined
+        - cancelled_by_guest
+        - cancelled_by_host
+        - expired
+        - completed
+    CancelPenaltyType:
+      type: string
+      enum:
+        - free_cancel
+        - late_cancel
+    CreateBookingRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - listing_id
+        - check_in
+        - check_out
+        - guests_count
+      properties:
+        listing_id:
+          type: string
+          format: uuid
+        check_in:
+          type: string
+          format: date
+          description: Half-open check-in date in YYYY-MM-DD UTC format (must be strictly after current UTC time).
+          example: "2027-06-10"
+        check_out:
+          type: string
+          format: date
+          description: Half-open check-out date in YYYY-MM-DD UTC format (strictly after check_in, max 365 nights).
+          example: "2027-06-13"
+        guests_count:
+          type: integer
+          minimum: 1
+          maximum: 50
+          example: 2
+        guest_note:
+          type:
+            - string
+            - "null"
+          maxLength: 500
+          description: Optional note for the host (trimmed; empty string normalized to null).
+    BookingListingSummary:
+      type: object
+      additionalProperties: false
+      description: Public stay summary embedded in guest bookings; omits private full_address and check_in_instructions.
+      required:
+        - id
+        - title
+        - property_type
+        - city
+        - neighborhood
+        - cover_photo_url
+      properties:
+        id:
+          type: string
+          format: uuid
+        title:
+          type: string
+          minLength: 1
+          maxLength: 120
+        property_type:
+          $ref: "#/components/schemas/PropertyType"
+        city:
+          type: string
+          minLength: 1
+          maxLength: 100
+        neighborhood:
+          type: string
+          minLength: 1
+          maxLength: 100
+        cover_photo_url:
+          type:
+            - string
+            - "null"
+          description: Relative local upload path (/uploads/listings/...) or null.
+    GuestBookingSummary:
+      type: object
+      additionalProperties: false
+      description: Guest trip summary with snapshotted pricing and public stay/host info; omits private address and check-in details.
+      required:
+        - id
+        - listing_id
+        - guest_id
+        - check_in
+        - check_out
+        - nights
+        - guests_count
+        - nightly_price_snapshot_cents
+        - cleaning_fee_snapshot_cents
+        - total_price_cents
+        - cancellation_policy_snapshot
+        - status
+        - expires_at
+        - created_at
+        - listing
+        - host
+      properties:
+        id:
+          type: string
+          format: uuid
+        listing_id:
+          type: string
+          format: uuid
+        guest_id:
+          type: string
+          format: uuid
+        check_in:
+          type: string
+          format: date
+        check_out:
+          type: string
+          format: date
+        nights:
+          type: integer
+          minimum: 1
+          maximum: 365
+        guests_count:
+          type: integer
+          minimum: 1
+          maximum: 50
+        nightly_price_snapshot_cents:
+          type: integer
+          minimum: 1
+          maximum: 100000000
+        cleaning_fee_snapshot_cents:
+          type: integer
+          minimum: 0
+          maximum: 100000000
+        total_price_cents:
+          type: integer
+          format: int64
+          minimum: 1
+        cancellation_policy_snapshot:
+          $ref: "#/components/schemas/CancellationPolicy"
+        status:
+          $ref: "#/components/schemas/BookingStatus"
+        expires_at:
+          type: string
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+        listing:
+          $ref: "#/components/schemas/BookingListingSummary"
+        host:
+          $ref: "#/components/schemas/PublicListingHost"
+    GuestBookingDetail:
+      type: object
+      additionalProperties: false
+      description: Full guest booking detail with immutable pricing/policy snapshots; omits full_address and check_in_instructions while pending.
+      required:
+        - id
+        - listing_id
+        - guest_id
+        - check_in
+        - check_out
+        - nights
+        - guests_count
+        - nightly_price_snapshot_cents
+        - cleaning_fee_snapshot_cents
+        - total_price_cents
+        - cancellation_policy_snapshot
+        - status
+        - expires_at
+        - created_at
+        - listing
+        - host
+        - guest_note
+        - host_decline_reason
+        - cancel_reason
+        - cancel_penalty_type
+        - cancel_penalty_cents
+        - confirmed_at
+        - cancelled_at
+        - updated_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        listing_id:
+          type: string
+          format: uuid
+        guest_id:
+          type: string
+          format: uuid
+        check_in:
+          type: string
+          format: date
+        check_out:
+          type: string
+          format: date
+        nights:
+          type: integer
+          minimum: 1
+          maximum: 365
+        guests_count:
+          type: integer
+          minimum: 1
+          maximum: 50
+        nightly_price_snapshot_cents:
+          type: integer
+          minimum: 1
+          maximum: 100000000
+        cleaning_fee_snapshot_cents:
+          type: integer
+          minimum: 0
+          maximum: 100000000
+        total_price_cents:
+          type: integer
+          format: int64
+          minimum: 1
+        cancellation_policy_snapshot:
+          $ref: "#/components/schemas/CancellationPolicy"
+        status:
+          $ref: "#/components/schemas/BookingStatus"
+        expires_at:
+          type: string
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+        listing:
+          $ref: "#/components/schemas/BookingListingSummary"
+        host:
+          $ref: "#/components/schemas/PublicListingHost"
+        guest_note:
+          type:
+            - string
+            - "null"
+          maxLength: 500
+        host_decline_reason:
+          type:
+            - string
+            - "null"
+          maxLength: 500
+        cancel_reason:
+          type:
+            - string
+            - "null"
+          maxLength: 500
+        cancel_penalty_type:
+          oneOf:
+            - $ref: "#/components/schemas/CancelPenaltyType"
+            - type: "null"
+        cancel_penalty_cents:
+          type:
+            - integer
+            - "null"
+          format: int64
+          minimum: 0
+        confirmed_at:
+          type:
+            - string
+            - "null"
+          format: date-time
+        cancelled_at:
+          type:
+            - string
+            - "null"
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    BookingRequestResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - booking
+      properties:
+        booking:
+          $ref: "#/components/schemas/GuestBookingDetail"
+    GuestTripsResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - trips
+      properties:
+        trips:
+          type: array
+          items:
+            $ref: "#/components/schemas/GuestBookingSummary"

@@ -20,6 +20,22 @@ export {
   type ResetPasswordInput,
 } from "./auth-schemas.js";
 export {
+  BOOKING_EXPIRY_HOURS,
+  BOOKING_EXPIRY_MS,
+  BOOKING_STATUSES,
+  CANCEL_PENALTY_TYPES,
+  MAX_GUEST_NOTE_LENGTH,
+  bookingIdParamSchema,
+  bookingStatusSchema,
+  calculateBookingExpiresAt,
+  cancelPenaltyTypeSchema,
+  createBookingRequestSchema,
+  isCheckInInFutureUtc,
+  type BookingStatus,
+  type CancelPenaltyType,
+  type CreateBookingRequestInput,
+} from "./booking-schemas.js";
+export {
   CALENDAR_DAY_STATUSES,
   MAX_BLOCK_REASON_LENGTH,
   MAX_CALENDAR_RANGE_DAYS,
@@ -91,10 +107,14 @@ export {
 } from "./listing-schemas.js";
 export {
   DEFAULT_FROM_EMAIL,
+  buildBookingRequestEmail,
   buildPasswordResetEmail,
   createMailerTransport,
   getMailerStatus,
+  sendBookingRequestEmail,
   sendPasswordResetEmail,
+  type BookingRequestEmailMessage,
+  type BookingRequestEmailParams,
   type MailerConfig,
   type MailerStatus,
   type PasswordResetEmailMessage,
