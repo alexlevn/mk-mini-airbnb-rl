@@ -1,0 +1,157 @@
+import Foundation
+import MiniAirbnbCore
+import SwiftUI
+
+enum TripsDestination: Hashable {
+    case tripDetail(
+        bookingID: String,
+        initialBooking: GuestBookingDetail?,
+        justCreated: Bool
+    )
+}
+
+struct TripsRoute<Header: View>: View {
+    @State private var viewModel: TripsViewModel
+    @State private var pendingAction: PendingTripsAction?
+    @State private var nextActionID = 0
+
+    @Binding private var navigationPath: [TripsDestination]
+
+    private let bookingRepository: any BookingRepository
+    private let createdBookingEvent: GuestBookingDetail?
+    private let onConsumeCreatedBooking: () -> Void
+    private let onExploreStays: () -> Void
+    @ViewBuilder private let header: () -> Header
+
+    init(
+        bookingRepository: any BookingRepository,
+        navigationPath: Binding<[TripsDestination]>,
+        createdBookingEvent: GuestBookingDetail?,
+        onConsumeCreatedBooking: @escaping () -> Void,
+        onExploreStays: @escaping () -> Void,
+        @ViewBuilder header: @escaping () -> Header
+    ) {
+        _viewModel = State(initialValue: TripsViewModel(repository: bookingRepository))
+        _navigationPath = navigationPath
+        self.bookingRepository = bookingRepository
+        self.createdBookingEvent = createdBookingEvent
+        self.onConsumeCreatedBooking = onConsumeCreatedBooking
+        self.onExploreStays = onExploreStays
+        self.header = header
+    }
+
+    var body: some View {
+        TripsScreen(
+            state: screenState,
+            onSelectTrip: { bookingID in
+                navigationPath.append(
+                    .tripDetail(
+                        bookingID: bookingID,
+                        initialBooking: nil,
+                        justCreated: false
+                    )
+                )
+            },
+            onRefresh: {
+                await viewModel.refresh()
+            },
+            onRetry: {
+                enqueue(.retry)
+            },
+            onExploreStays: onExploreStays,
+            header: header
+        )
+        .task {
+            await viewModel.loadInitialIfNeeded()
+        }
+        .task(id: pendingAction) {
+            guard let action = pendingAction else {
+                return
+            }
+            await perform(action.kind)
+        }
+        .onChange(of: createdBookingEvent, initial: true) { _, createdBooking in
+            guard let createdBooking else {
+                return
+            }
+            viewModel.prependOrUpdate(from: createdBooking)
+            onConsumeCreatedBooking()
+        }
+        .navigationDestination(for: TripsDestination.self) { destination in
+            switch destination {
+            case .tripDetail(let bookingID, let initialBooking, let justCreated):
+                TripDetailRoute(
+                    bookingID: bookingID,
+                    repository: bookingRepository,
+                    initialBooking: initialBooking,
+                    justCreated: justCreated
+                )
+            }
+        }
+    }
+
+    private var screenState: TripsScreenState {
+        TripsScreenState(
+            items: viewModel.trips.map(makeCardItem),
+            isLoading: viewModel.isLoading,
+            hasLoaded: viewModel.hasLoaded,
+            bannerError: viewModel.bannerError,
+            isNetworkError: viewModel.isNetworkError,
+            canRetry: viewModel.canRetry
+        )
+    }
+
+    private func makeCardItem(from trip: GuestBookingSummary) -> TripCardItem {
+        let formattedCheckIn = formatIsoDate(trip.checkIn) ?? trip.checkIn
+        let formattedCheckOut = formatIsoDate(trip.checkOut) ?? trip.checkOut
+        let nightUnit = trip.nights == 1 ? "night" : "nights"
+        let guestUnit = trip.guestsCount == 1 ? "guest" : "guests"
+
+        let expiresLabel: String?
+        if trip.status == .pending {
+            let formattedExpiry =
+                BookingDateFormatter.formatUtcTimestamp(trip.expiresAt) ?? trip.expiresAt
+            expiresLabel = "Expires \(formattedExpiry)"
+        } else {
+            expiresLabel = nil
+        }
+
+        return TripCardItem(
+            id: trip.id,
+            title: trip.listing.title,
+            locationSummary: "\(trip.listing.neighborhood), \(trip.listing.city)",
+            propertyTypeLabel: trip.listing.propertyType.displayLabel,
+            coverPhotoURL: viewModel.resolveMediaURL(path: trip.listing.coverPhotoURL),
+            status: trip.status,
+            dateRangeSummary: "\(formattedCheckIn) – \(formattedCheckOut)",
+            staySummary: "\(trip.nights) \(nightUnit) · \(trip.guestsCount) \(guestUnit)",
+            expiresLabel: expiresLabel,
+            totalPriceLabel: formatUsdCents(trip.totalPriceCents),
+            cancellationPolicyLabel: "\(trip.cancellationPolicySnapshot.displayLabel) cancellation"
+        )
+    }
+
+    private func enqueue(_ kind: PendingTripsAction.Kind) {
+        if kind == .retry, viewModel.isLoading {
+            return
+        }
+        nextActionID += 1
+        pendingAction = PendingTripsAction(id: nextActionID, kind: kind)
+    }
+
+    private func perform(_ kind: PendingTripsAction.Kind) async {
+        switch kind {
+        case .retry:
+            await viewModel.retry()
+        }
+    }
+}
+
+private struct PendingTripsAction: Equatable {
+    enum Kind: Equatable {
+        case retry
+    }
+
+    let id: Int
+    let kind: Kind
+}

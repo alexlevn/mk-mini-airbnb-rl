@@ -27,9 +27,9 @@ struct MainShellView: View {
     @State private var profileViewModel: ProfileViewModel
     @State private var selectedTab: MainShellTab
     @State private var explorePath: [ExploreDestination] = []
+    @State private var tripsPath: [TripsDestination] = []
     @State private var listingsPath: [HostListingsDestination] = []
-    // Held until TripsRoute consumes it to open the newly submitted booking detail.
-    @State private var pendingCreatedBooking: GuestBookingDetail?
+    @State private var latestCreatedBooking: GuestBookingDetail?
     @State private var pendingAction: PendingShellAction?
     @State private var nextActionID = 0
 
@@ -129,8 +129,15 @@ struct MainShellView: View {
                 currentUserID: activeUser.id,
                 navigationPath: $explorePath,
                 onBookingCreated: { createdBooking in
-                    pendingCreatedBooking = createdBooking
+                    latestCreatedBooking = createdBooking
                     explorePath = []
+                    tripsPath = [
+                        .tripDetail(
+                            bookingID: createdBooking.id,
+                            initialBooking: createdBooking,
+                            justCreated: true
+                        )
+                    ]
                     selectedTab = .trips
                 },
                 header: {
@@ -161,22 +168,31 @@ struct MainShellView: View {
     }
 
     private var tripsTab: some View {
-        NavigationStack {
-            ShellPlaceholderTabView(
-                navigationTitle: "Trips",
-                iconName: "suitcase",
-                heading: "Your trips",
-                description:
-                    "Confirmed stays, pending booking requests, and past trip history will appear here.",
-                bannerError: profileViewModel.bannerError,
-                isNetworkError: profileViewModel.isNetworkError,
-                infoMessage: profileViewModel.infoMessage,
-                authBannerError: authBannerError,
-                isAuthNetworkError: isAuthNetworkError,
-                isRetrying: profileViewModel.isRefreshing || profileViewModel.isSwitchingMode,
-                isSigningOut: isSigningOut,
-                onRetry: { enqueue(.retryProfileAction) },
-                onRetryAuth: onRetryAuth
+        NavigationStack(path: $tripsPath) {
+            TripsRoute(
+                bookingRepository: bookingRepository,
+                navigationPath: $tripsPath,
+                createdBookingEvent: latestCreatedBooking,
+                onConsumeCreatedBooking: {
+                    latestCreatedBooking = nil
+                },
+                onExploreStays: {
+                    selectedTab = .explore
+                },
+                header: {
+                    ShellFeedbackSection(
+                        bannerError: profileViewModel.bannerError,
+                        isNetworkError: profileViewModel.isNetworkError,
+                        infoMessage: profileViewModel.infoMessage,
+                        authBannerError: authBannerError,
+                        isAuthNetworkError: isAuthNetworkError,
+                        isRetrying: profileViewModel.isRefreshing
+                            || profileViewModel.isSwitchingMode,
+                        isSigningOut: isSigningOut,
+                        onRetry: { enqueue(.retryProfileAction) },
+                        onRetryAuth: onRetryAuth
+                    )
+                }
             )
             .toolbar {
                 modeSwitchToolbarItem
@@ -292,7 +308,8 @@ struct MainShellView: View {
             }
         case .host:
             explorePath = []
-            pendingCreatedBooking = nil
+            tripsPath = []
+            latestCreatedBooking = nil
             if selectedTab == .explore || selectedTab == .trips {
                 selectedTab = .listings
             }
