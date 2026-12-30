@@ -1,5 +1,6 @@
 package com.miniairbnb.app.ui.hostbookings
 
+import androidx.annotation.PluralsRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -53,6 +54,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.pluralStringResource
@@ -545,63 +548,27 @@ private fun HostBookingCard(
             )
 
             if (formattedExpiry != null) {
-                Row(
-                    modifier = Modifier.semantics(mergeDescendants = true) {},
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Info,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Text(
-                        text = stringResource(R.string.trips_expires_at, formattedExpiry),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
+                HostBookingTimestampRow(
+                    icon = Icons.Outlined.Info,
+                    text = stringResource(R.string.trips_expires_at, formattedExpiry),
+                    color = MaterialTheme.colorScheme.primary
+                )
             }
 
             if (formattedConfirmedAt != null) {
-                Row(
-                    modifier = Modifier.semantics(mergeDescendants = true) {},
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Check,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.secondary,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Text(
-                        text = stringResource(R.string.host_bookings_confirmed_at, formattedConfirmedAt),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.secondary
-                    )
-                }
+                HostBookingTimestampRow(
+                    icon = Icons.Filled.Check,
+                    text = stringResource(R.string.host_bookings_confirmed_at, formattedConfirmedAt),
+                    color = MaterialTheme.colorScheme.secondary
+                )
             }
 
             if (formattedCancelledAt != null) {
-                Row(
-                    modifier = Modifier.semantics(mergeDescendants = true) {},
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Close,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Text(
-                        text = stringResource(R.string.host_bookings_cancelled_at, formattedCancelledAt),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.error
-                    )
-                }
+                HostBookingTimestampRow(
+                    icon = Icons.Filled.Close,
+                    text = stringResource(R.string.host_bookings_cancelled_at, formattedCancelledAt),
+                    color = MaterialTheme.colorScheme.error
+                )
             }
         }
 
@@ -621,7 +588,8 @@ private fun HostBookingCard(
                 Text(
                     text = stringResource(R.string.host_bookings_label_total_price),
                     style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(end = 12.dp)
                 )
                 Text(
                     text = totalPriceText,
@@ -784,6 +752,90 @@ private fun HostBookingCard(
 }
 
 @Composable
+private fun HostBookingTimestampRow(icon: ImageVector, text: String, color: Color) {
+    Row(
+        modifier = Modifier.semantics(mergeDescendants = true) {},
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = color,
+            modifier = Modifier.size(16.dp)
+        )
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelMedium,
+            color = color
+        )
+    }
+}
+
+@Composable
+private fun HostBookingReasonTextField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    isEnabled: Boolean,
+    maxLength: Int,
+    inlineError: String?,
+    @StringRes labelRes: Int,
+    @StringRes placeholderRes: Int,
+    @PluralsRes helperPluralsRes: Int
+) {
+    val trimmedLength = value.trim().length
+    val counterDescription = pluralStringResource(
+        id = R.plurals.booking_request_note_counter_desc,
+        count = trimmedLength,
+        trimmedLength,
+        maxLength
+    )
+
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        enabled = isEnabled,
+        modifier = Modifier.fillMaxWidth(),
+        label = {
+            Text(text = stringResource(labelRes))
+        },
+        placeholder = {
+            Text(text = stringResource(placeholderRes))
+        },
+        isError = inlineError != null,
+        minLines = 2,
+        maxLines = 4,
+        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+        supportingText = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Top
+            ) {
+                Text(
+                    text = inlineError ?: pluralStringResource(
+                        id = helperPluralsRes,
+                        count = maxLength,
+                        maxLength
+                    ),
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = stringResource(
+                        R.string.booking_request_note_counter,
+                        trimmedLength,
+                        maxLength
+                    ),
+                    modifier = Modifier.semantics { contentDescription = counterDescription },
+                    maxLines = 1
+                )
+            }
+        }
+    )
+}
+
+@Composable
 private fun HostBookingCancelPenaltyBadge(penaltyType: CancelPenaltyType, penaltyCents: Long) {
     val formattedPenalty = remember(penaltyCents) { formatUsdCents(penaltyCents) }
     val isFree = penaltyType == CancelPenaltyType.FREE_CANCEL
@@ -854,12 +906,6 @@ private fun CancelConfirmedBookingComposer(
         )
         else -> null
     }
-    val counterDescription = pluralStringResource(
-        id = R.plurals.booking_request_note_counter_desc,
-        count = trimmedLength,
-        trimmedLength,
-        MAX_CANCEL_REASON_LENGTH
-    )
 
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -871,57 +917,25 @@ private fun CancelConfirmedBookingComposer(
         ) {
             Text(
                 text = stringResource(R.string.host_bookings_cancel_title),
-                style = MaterialTheme.typography.titleSmall,
+                style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurface
             )
             Text(
                 text = stringResource(R.string.host_bookings_cancel_warning),
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
 
-        OutlinedTextField(
+        HostBookingReasonTextField(
             value = cancelReasonInput,
             onValueChange = onCancelReasonChange,
-            enabled = !isDisabled,
-            modifier = Modifier.fillMaxWidth(),
-            label = {
-                Text(text = stringResource(R.string.host_bookings_cancel_reason_label))
-            },
-            placeholder = {
-                Text(text = stringResource(R.string.host_bookings_cancel_reason_placeholder))
-            },
-            isError = inlineError != null,
-            minLines = 2,
-            maxLines = 4,
-            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-            supportingText = {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.Top
-                ) {
-                    Text(
-                        text = inlineError ?: pluralStringResource(
-                            id = R.plurals.host_bookings_cancel_reason_helper,
-                            count = MAX_CANCEL_REASON_LENGTH,
-                            MAX_CANCEL_REASON_LENGTH
-                        ),
-                        modifier = Modifier.weight(1f)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = stringResource(
-                            R.string.booking_request_note_counter,
-                            trimmedLength,
-                            MAX_CANCEL_REASON_LENGTH
-                        ),
-                        modifier = Modifier.semantics { contentDescription = counterDescription },
-                        maxLines = 1
-                    )
-                }
-            }
+            isEnabled = !isDisabled,
+            maxLength = MAX_CANCEL_REASON_LENGTH,
+            inlineError = inlineError,
+            labelRes = R.string.host_bookings_cancel_reason_label,
+            placeholderRes = R.string.host_bookings_cancel_reason_placeholder,
+            helperPluralsRes = R.plurals.host_bookings_cancel_reason_helper
         )
 
         Column(
@@ -1002,58 +1016,20 @@ private fun DeclineReasonComposer(
         )
         else -> null
     }
-    val counterDescription = pluralStringResource(
-        id = R.plurals.booking_request_note_counter_desc,
-        count = trimmedLength,
-        trimmedLength,
-        MAX_DECLINE_REASON_LENGTH
-    )
 
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        OutlinedTextField(
+        HostBookingReasonTextField(
             value = declineReasonInput,
             onValueChange = onDeclineReasonChange,
-            enabled = !isDisabled,
-            modifier = Modifier.fillMaxWidth(),
-            label = {
-                Text(text = stringResource(R.string.host_bookings_decline_reason_label))
-            },
-            placeholder = {
-                Text(text = stringResource(R.string.host_bookings_decline_reason_placeholder))
-            },
-            isError = inlineError != null,
-            minLines = 2,
-            maxLines = 4,
-            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-            supportingText = {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.Top
-                ) {
-                    Text(
-                        text = inlineError ?: pluralStringResource(
-                            id = R.plurals.host_bookings_decline_reason_helper,
-                            count = MAX_DECLINE_REASON_LENGTH,
-                            MAX_DECLINE_REASON_LENGTH
-                        ),
-                        modifier = Modifier.weight(1f)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = stringResource(
-                            R.string.booking_request_note_counter,
-                            trimmedLength,
-                            MAX_DECLINE_REASON_LENGTH
-                        ),
-                        modifier = Modifier.semantics { contentDescription = counterDescription },
-                        maxLines = 1
-                    )
-                }
-            }
+            isEnabled = !isDisabled,
+            maxLength = MAX_DECLINE_REASON_LENGTH,
+            inlineError = inlineError,
+            labelRes = R.string.host_bookings_decline_reason_label,
+            placeholderRes = R.string.host_bookings_decline_reason_placeholder,
+            helperPluralsRes = R.plurals.host_bookings_decline_reason_helper
         )
 
         Row(
