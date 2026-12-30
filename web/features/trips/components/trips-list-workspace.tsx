@@ -118,6 +118,7 @@ export function TripsListWorkspace({
   const refreshLockRef = useRef(false);
   const refreshAbortRef = useRef<AbortController | null>(null);
   const refreshSeqRef = useRef(0);
+  const allTabButtonRef = useRef<HTMLButtonElement | null>(null);
 
   const hasMatchingOverride =
     override !== null &&
@@ -235,6 +236,7 @@ export function TripsListWorkspace({
             return (
               <button
                 key={tab.id}
+                ref={tab.id === "all" ? allTabButtonRef : undefined}
                 type="button"
                 aria-pressed={isActive}
                 disabled={!isHydrated}
@@ -318,6 +320,10 @@ export function TripsListWorkspace({
                 disabled={!isHydrated}
                 onClick={() => {
                   setActiveFilter("all");
+                  // Move focus explicitly because the empty-state button unmounts when switching back to All.
+                  requestAnimationFrame(() => {
+                    allTabButtonRef.current?.focus();
+                  });
                 }}
                 className="inline-flex min-h-11 cursor-pointer items-center justify-center rounded-xl border border-border bg-surface px-4 py-2.5 text-sm font-semibold text-ink transition-colors hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
               >

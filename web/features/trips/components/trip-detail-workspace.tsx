@@ -113,6 +113,7 @@ export function TripDetailWorkspace({
   );
   const [statusFocusCount, setStatusFocusCount] = useState(0);
   const [alertFocusCount, setAlertFocusCount] = useState(0);
+  const [cancelPanelFocusCount, setCancelPanelFocusCount] = useState(0);
 
   // Ref locks prevent same-render double clicks; sequence counters drop superseded responses.
   const refreshLockRef = useRef(false);
@@ -122,6 +123,7 @@ export function TripDetailWorkspace({
   const cancelAbortRef = useRef<AbortController | null>(null);
   const cancelSeqRef = useRef(0);
   const cancelTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const cancelPanelRef = useRef<HTMLElement | null>(null);
   const statusBannerRef = useRef<HTMLDivElement | null>(null);
   const cancelAlertRef = useRef<HTMLDivElement | null>(null);
 
@@ -141,6 +143,12 @@ export function TripDetailWorkspace({
       setIsRefreshing(false);
       setIsLoadingPreview(false);
       setIsCancelling(false);
+      setCancelPreview(null);
+      setPreviewError(null);
+      setCancelReason("");
+      setCancelValidationError(null);
+      setCancelSubmitError(null);
+      setCancelStatusMessage(null);
     };
   }, [initialBooking.id]);
 
@@ -157,7 +165,16 @@ export function TripDetailWorkspace({
     }
   }, [alertFocusCount]);
 
-  async function handleRefreshStatus() {
+  useEffect(() => {
+    // Move focus to the inline confirmation section when the Cancel booking trigger unmounts.
+    if (cancelPanelFocusCount > 0) {
+      cancelPanelRef.current?.focus();
+    }
+  }, [cancelPanelFocusCount]);
+
+  async function syncBookingDetail(options: {
+    clearCancelFeedback: boolean;
+  }): Promise<void> {
     if (refreshLockRef.current) {
       return;
     }
@@ -186,13 +203,12 @@ export function TripDetailWorkspace({
           booking: result.data.booking,
           error: null,
         });
-        if (
-          result.data.booking.status !== "pending" &&
-          result.data.booking.status !== "confirmed"
-        ) {
-          setCancelPreview(null);
-          setCancelSubmitError(null);
-          setCancelValidationError(null);
+        // Clear any open cancel preview after refreshing so fee terms are always re-evaluated against fresh status and UTC time.
+        setCancelPreview(null);
+        setCancelSubmitError(null);
+        setCancelValidationError(null);
+        if (options.clearCancelFeedback) {
+          setPreviewError(null);
         }
         return;
       }
@@ -225,8 +241,16 @@ export function TripDetailWorkspace({
     }
   }
 
+  async function handleRefreshStatus() {
+    if (refreshLockRef.current || cancelLockRef.current) {
+      return;
+    }
+
+    await syncBookingDetail({ clearCancelFeedback: true });
+  }
+
   async function handleRequestCancelPreview() {
-    if (cancelLockRef.current) {
+    if (cancelLockRef.current || refreshLockRef.current) {
       return;
     }
 
@@ -257,6 +281,7 @@ export function TripDetailWorkspace({
         setCancelReason("");
         setCancelValidationError(null);
         setCancelSubmitError(null);
+        setCancelPanelFocusCount((count) => count + 1);
         return;
       }
 
@@ -286,7 +311,7 @@ export function TripDetailWorkspace({
           canRetry: false,
         });
         setAlertFocusCount((count) => count + 1);
-        void handleRefreshStatus();
+        void syncBookingDetail({ clearCancelFeedback: false });
         return;
       }
 
@@ -414,7 +439,7 @@ export function TripDetailWorkspace({
           canRetry: false,
         });
         setAlertFocusCount((count) => count + 1);
-        void handleRefreshStatus();
+        void syncBookingDetail({ clearCancelFeedback: false });
         return;
       }
 
@@ -468,7 +493,11 @@ export function TripDetailWorkspace({
   const isCancellable =
     booking.status === "pending" || booking.status === "confirmed";
   const isCancelBusy = isLoadingPreview || isCancelling;
-  const showCancelPanel = isCancellable && cancelPreview !== null;
+  const showCancelPanel =
+    isCancellable &&
+    cancelPreview !== null &&
+    cancelPreview.booking_id === booking.id &&
+    cancelPreview.status === booking.status;
   const activeStatusBanner =
     cancelStatusMessage ??
     (justCreated
@@ -648,8 +677,10 @@ export function TripDetailWorkspace({
 
       {showCancelPanel ? (
         <section
+          ref={cancelPanelRef}
+          tabIndex={-1}
           aria-labelledby="trip-confirm-cancel-heading"
-          className="space-y-4 rounded-2xl border border-danger-border bg-surface-elevated p-5 shadow-2xs sm:p-6"
+          className="space-y-4 rounded-2xl border border-danger-border bg-surface-elevated p-5 shadow-2xs focus:outline-none sm:p-6"
         >
           <div className="space-y-1">
             <h2
