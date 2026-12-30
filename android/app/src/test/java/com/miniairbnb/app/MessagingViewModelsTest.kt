@@ -496,6 +496,11 @@ class MessagingViewModelsTest {
         assertEquals("You do not have access to this conversation.", state.bannerError)
         assertEquals(1, repository.detailCalls.size)
 
+        // Dismissing transient errors must not wipe terminal 403 state.
+        viewModel.clearError()
+        assertEquals("You do not have access to this conversation.", viewModel.uiState.value.bannerError)
+        assertTrue(viewModel.uiState.value.isForbidden)
+
         // Polling exits automatically after 403 without scheduling more ticks.
         advanceTimeBy(CONVERSATION_POLL_INTERVAL_MS * 3)
         runCurrent()

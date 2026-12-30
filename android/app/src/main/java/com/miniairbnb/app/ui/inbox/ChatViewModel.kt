@@ -70,7 +70,13 @@ class ChatViewModel(
 
     fun clearError() {
         val current = _uiState.value
-        if (current.isLoading || current.isRefreshing || current.isSending) {
+        if (
+            current.isLoading ||
+            current.isRefreshing ||
+            current.isSending ||
+            current.isForbidden ||
+            current.isNotFound
+        ) {
             return
         }
         lastRetryAction = null
