@@ -1,5 +1,6 @@
 import nodemailer, { type Transporter } from "nodemailer";
 import type { CancelPenaltyType } from "./booking-schemas.js";
+import type { ConversationRole } from "./conversation-schemas.js";
 import { formatDisplayDateUtc, formatUsdCents } from "./format.js";
 
 export const DEFAULT_FROM_EMAIL = "no-reply@mini-airbnb.local";
@@ -142,6 +143,22 @@ export interface BookingCompletedEmailParams {
 }
 
 export type BookingCompletedEmailMessage = BookingRequestEmailMessage;
+
+export const MAX_NEW_MESSAGE_EMAIL_PREVIEW_LENGTH = 300;
+
+export interface NewMessageEmailParams {
+  readonly to: string;
+  readonly recipientName: string;
+  readonly senderName: string;
+  readonly senderRole: ConversationRole;
+  readonly listingTitle: string;
+  readonly conversationId: string;
+  readonly messageBody: string;
+  readonly sentAt: Date | string;
+  readonly webBaseUrl: string;
+}
+
+export type NewMessageEmailMessage = BookingRequestEmailMessage;
 
 function formatUtcTimestampForEmail(value: Date | string): string {
   const date = value instanceof Date ? value : new Date(value);
@@ -712,6 +729,75 @@ export async function sendBookingCompletedEmail(
   params: BookingCompletedEmailParams,
 ): Promise<void> {
   const message = buildBookingCompletedEmail(params);
+  await transport.sendMail({
+    from: message.from,
+    to: message.to,
+    subject: message.subject,
+    text: message.text,
+    html: message.html,
+  });
+}
+
+function buildMessagePreviewExcerpt(body: string): string {
+  const trimmed = body.trim();
+  if (trimmed.length <= MAX_NEW_MESSAGE_EMAIL_PREVIEW_LENGTH) {
+    return trimmed;
+  }
+  const truncated = trimmed
+    .slice(0, MAX_NEW_MESSAGE_EMAIL_PREVIEW_LENGTH - 3)
+    .trimEnd();
+  return `${truncated}...`;
+}
+
+export function buildNewMessageEmail(
+  params: NewMessageEmailParams,
+): NewMessageEmailMessage {
+  const normalizedBaseUrl = params.webBaseUrl.replace(/\/+$/, "");
+  const conversationUrl = `${normalizedBaseUrl}/inbox/${encodeURIComponent(params.conversationId)}`;
+  const recipientFallback = params.senderRole === "guest" ? "Host" : "Guest";
+  const senderFallback = params.senderRole === "guest" ? "Guest" : "Host";
+  const recipientGreeting = params.recipientName.trim() || recipientFallback;
+  const senderDisplayName = sanitizeHeaderText(params.senderName) || senderFallback;
+  const senderRoleLabel = params.senderRole === "guest" ? "Guest" : "Host";
+  const listingTitle = sanitizeHeaderText(params.listingTitle) || "your stay";
+  const sentAtDisplay = formatUtcTimestampForEmail(params.sentAt);
+  const preview = buildMessagePreviewExcerpt(params.messageBody);
+
+  const subject = `New message from ${senderDisplayName}: ${listingTitle}`;
+
+  const textLines = [
+    `Hi ${recipientGreeting},`,
+    "",
+    `You received a new message from ${senderDisplayName} (${senderRoleLabel}) about "${listingTitle}".`,
+    "",
+    `Sent: ${sentAtDisplay}`,
+    `Message: "${preview}"`,
+    "",
+    `Reply in Inbox: ${conversationUrl}`,
+  ];
+
+  const htmlParts = [
+    `<p>Hi ${escapeHtml(recipientGreeting)},</p>`,
+    `<p>You received a new message from <strong>${escapeHtml(senderDisplayName)}</strong> (${escapeHtml(senderRoleLabel)}) about <strong>${escapeHtml(listingTitle)}</strong>.</p>`,
+    `<p><strong>Sent:</strong> ${escapeHtml(sentAtDisplay)}</p>`,
+    `<blockquote>${escapeHtml(preview)}</blockquote>`,
+    `<p><a href="${escapeHtml(conversationUrl)}">Reply in Inbox</a></p>`,
+  ];
+
+  return {
+    from: DEFAULT_FROM_EMAIL,
+    to: params.to,
+    subject,
+    text: textLines.join("\n"),
+    html: htmlParts.join(""),
+  };
+}
+
+export async function sendNewMessageEmail(
+  transport: Pick<Transporter, "sendMail">,
+  params: NewMessageEmailParams,
+): Promise<void> {
+  const message = buildNewMessageEmail(params);
   await transport.sendMail({
     from: message.from,
     to: message.to,

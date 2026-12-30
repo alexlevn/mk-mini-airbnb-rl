@@ -1740,6 +1740,231 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /api/v1/conversations:
+    post:
+      operationId: createOrOpenConversation
+      summary: Create or reopen a unique guest-host conversation for a listing or booking
+      description: "Creates a new conversation (201) or reopens the existing unique `(listing_id, guest_id)` conversation (200) and attaches the latest booking reference. Requires authentication via Bearer token or session cookie (`Cache-Control: no-store`)."
+      tags:
+        - Conversations
+      security:
+        - bearerAuth: []
+        - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateOrOpenConversationRequest"
+      responses:
+        "200":
+          description: Existing conversation reopened.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConversationResponse"
+        "201":
+          description: New conversation created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConversationResponse"
+        "400":
+          description: Validation error (`VALIDATION_ERROR`) or listing is not published and no prior conversation exists (`LISTING_NOT_MESSAGEABLE`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Missing or invalid session (`UNAUTHORIZED`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Caller is not a booking participant (`FORBIDDEN`) or host tried to message their own listing (`SELF_CONVERSATION_NOT_ALLOWED`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Listing (`LISTING_NOT_FOUND`) or booking (`BOOKING_NOT_FOUND`) not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    get:
+      operationId: listConversations
+      summary: List all conversations where the authenticated user is guest or host
+      description: Returns all conversations involving the authenticated user regardless of `active_mode`, sorted by `COALESCE(last_message_at, created_at) DESC, created_at DESC, id DESC`. Omits private address, check-in instructions, email, and phone.
+      tags:
+        - Conversations
+      security:
+        - bearerAuth: []
+        - sessionCookie: []
+      responses:
+        "200":
+          description: User conversation summaries ordered by most recent activity.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConversationsListResponse"
+        "401":
+          description: Missing or invalid session (`UNAUTHORIZED`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /api/v1/conversations/{conversationId}:
+    get:
+      operationId: getConversationDetail
+      summary: Get a conversation summary and chronologically ordered messages
+      description: Returns the conversation summary and all messages ordered by `created_at ASC, id ASC`. Accessible only to the conversation's guest or host (`403 FORBIDDEN` for third parties).
+      tags:
+        - Conversations
+      security:
+        - bearerAuth: []
+        - sessionCookie: []
+      parameters:
+        - name: conversationId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Conversation summary and message history.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConversationDetailResponse"
+        "400":
+          description: Invalid conversation UUID (`VALIDATION_ERROR`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Missing or invalid session (`UNAUTHORIZED`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Authenticated user is not a participant in this conversation (`FORBIDDEN`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Conversation not found (`CONVERSATION_NOT_FOUND`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /api/v1/conversations/{conversationId}/messages:
+    post:
+      operationId: sendConversationMessage
+      summary: Send a text message in a conversation and notify the counterpart via local email
+      description: Appends a trimmed text message (1-2000 characters), updates `last_message_at`, and dispatches a local Mailpit email notification to the other participant.
+      tags:
+        - Conversations
+      security:
+        - bearerAuth: []
+        - sessionCookie: []
+      parameters:
+        - name: conversationId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SendConversationMessageRequest"
+      responses:
+        "201":
+          description: Message created and local email notification dispatched.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SendConversationMessageResponse"
+        "400":
+          description: Invalid conversation UUID or invalid message body (`VALIDATION_ERROR`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Missing or invalid session (`UNAUTHORIZED`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Authenticated user is not a participant in this conversation (`FORBIDDEN`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Conversation not found (`CONVERSATION_NOT_FOUND`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /api/v1/conversations/{conversationId}/read:
+    post:
+      operationId: markConversationRead
+      summary: Mark all unread counterpart messages in a conversation as read
+      description: Idempotently sets `read_at` on unread messages sent by the other participant (`sender_id <> current_user_id AND read_at IS NULL`).
+      tags:
+        - Conversations
+      security:
+        - bearerAuth: []
+        - sessionCookie: []
+      parameters:
+        - name: conversationId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Unread counterpart messages marked as read.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MarkConversationReadResponse"
+        "400":
+          description: Invalid conversation UUID (`VALIDATION_ERROR`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Missing or invalid session (`UNAUTHORIZED`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Authenticated user is not a participant in this conversation (`FORBIDDEN`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Conversation not found (`CONVERSATION_NOT_FOUND`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /api/v1/internal/run-maintenance:
     post:
       operationId: runInternalMaintenance
@@ -3580,5 +3805,255 @@ components:
           type: integer
           minimum: 0
         ran_at:
+          type: string
+          format: date-time
+    ConversationRole:
+      type: string
+      enum:
+        - guest
+        - host
+      description: Role of the authenticated viewer in the conversation.
+    ConversationParticipant:
+      type: object
+      additionalProperties: false
+      description: Public profile summary for the other conversation participant; omits email and phone.
+      required:
+        - id
+        - full_name
+        - avatar_url
+      properties:
+        id:
+          type: string
+          format: uuid
+        full_name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        avatar_url:
+          type:
+            - string
+            - "null"
+          description: Relative local upload path (/uploads/avatars/...) or null.
+    ConversationBookingSummary:
+      type: object
+      additionalProperties: false
+      description: Lightweight summary of the latest booking linked to a conversation.
+      required:
+        - id
+        - check_in
+        - check_out
+        - status
+      properties:
+        id:
+          type: string
+          format: uuid
+        check_in:
+          type: string
+          format: date
+        check_out:
+          type: string
+          format: date
+        status:
+          $ref: "#/components/schemas/BookingStatus"
+    ConversationLastMessage:
+      type: object
+      additionalProperties: false
+      description: Latest message preview embedded in a conversation summary.
+      required:
+        - id
+        - sender_id
+        - body
+        - created_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        sender_id:
+          type: string
+          format: uuid
+        body:
+          type: string
+          minLength: 1
+          maxLength: 2000
+        created_at:
+          type: string
+          format: date-time
+    ConversationSummary:
+      type: object
+      additionalProperties: false
+      description: Privacy-safe summary of a guest-host conversation; omits full_address, check_in_instructions, email, and phone.
+      required:
+        - id
+        - listing_id
+        - booking_id
+        - guest_id
+        - host_id
+        - viewer_role
+        - listing
+        - booking
+        - counterpart
+        - last_message
+        - unread_count
+        - last_message_at
+        - created_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        listing_id:
+          type: string
+          format: uuid
+        booking_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+        guest_id:
+          type: string
+          format: uuid
+        host_id:
+          type: string
+          format: uuid
+        viewer_role:
+          $ref: "#/components/schemas/ConversationRole"
+        listing:
+          $ref: "#/components/schemas/BookingListingSummary"
+        booking:
+          oneOf:
+            - $ref: "#/components/schemas/ConversationBookingSummary"
+            - type: "null"
+        counterpart:
+          $ref: "#/components/schemas/ConversationParticipant"
+        last_message:
+          oneOf:
+            - $ref: "#/components/schemas/ConversationLastMessage"
+            - type: "null"
+        unread_count:
+          type: integer
+          minimum: 0
+        last_message_at:
+          type:
+            - string
+            - "null"
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+    ConversationMessage:
+      type: object
+      additionalProperties: false
+      description: Individual text message within a guest-host conversation.
+      required:
+        - id
+        - conversation_id
+        - sender_id
+        - body
+        - read_at
+        - created_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        conversation_id:
+          type: string
+          format: uuid
+        sender_id:
+          type: string
+          format: uuid
+        body:
+          type: string
+          minLength: 1
+          maxLength: 2000
+        read_at:
+          type:
+            - string
+            - "null"
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+    CreateOrOpenConversationRequest:
+      type: object
+      additionalProperties: false
+      description: Target listing and/or booking to start or reopen a conversation. At least one valid UUID must be provided.
+      properties:
+        listing_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+        booking_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+    SendConversationMessageRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - body
+      properties:
+        body:
+          type: string
+          minLength: 1
+          maxLength: 2000
+          description: Trimmed text message body (1-2000 characters, no NUL bytes).
+    ConversationResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - conversation
+      properties:
+        conversation:
+          $ref: "#/components/schemas/ConversationSummary"
+    ConversationsListResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - conversations
+      properties:
+        conversations:
+          type: array
+          items:
+            $ref: "#/components/schemas/ConversationSummary"
+    ConversationDetailResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - conversation
+        - messages
+      properties:
+        conversation:
+          $ref: "#/components/schemas/ConversationSummary"
+        messages:
+          type: array
+          items:
+            $ref: "#/components/schemas/ConversationMessage"
+    SendConversationMessageResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - message
+        - conversation
+      properties:
+        message:
+          $ref: "#/components/schemas/ConversationMessage"
+        conversation:
+          $ref: "#/components/schemas/ConversationSummary"
+    MarkConversationReadResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - conversation_id
+        - marked_count
+        - read_at
+      properties:
+        conversation_id:
+          type: string
+          format: uuid
+        marked_count:
+          type: integer
+          minimum: 0
+        read_at:
           type: string
           format: date-time

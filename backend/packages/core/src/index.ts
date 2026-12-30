@@ -92,6 +92,18 @@ export {
 } from "./calendar-schemas.js";
 export { DEFAULT_CONFIG, parseConfig, type AppConfig } from "./config.js";
 export {
+  CONVERSATION_POLL_INTERVAL_MS,
+  CONVERSATION_ROLES,
+  MAX_MESSAGE_BODY_LENGTH,
+  conversationIdParamSchema,
+  conversationRoleSchema,
+  createOrOpenConversationSchema,
+  sendConversationMessageSchema,
+  type ConversationRole,
+  type CreateOrOpenConversationInput,
+  type SendConversationMessageInput,
+} from "./conversation-schemas.js";
+export {
   AppError,
   isAppError,
   toErrorEnvelope,
@@ -140,12 +152,14 @@ export {
 } from "./listing-schemas.js";
 export {
   DEFAULT_FROM_EMAIL,
+  MAX_NEW_MESSAGE_EMAIL_PREVIEW_LENGTH,
   buildBookingCancelledEmail,
   buildBookingCompletedEmail,
   buildBookingConfirmedEmail,
   buildBookingDeclinedEmail,
   buildBookingExpiredEmail,
   buildBookingRequestEmail,
+  buildNewMessageEmail,
   buildPasswordResetEmail,
   createMailerTransport,
   getMailerStatus,
@@ -155,6 +169,7 @@ export {
   sendBookingDeclinedEmail,
   sendBookingExpiredEmail,
   sendBookingRequestEmail,
+  sendNewMessageEmail,
   sendPasswordResetEmail,
   type BookingCancelledEmailMessage,
   type BookingCancelledEmailParams,
@@ -170,6 +185,8 @@ export {
   type BookingRequestEmailParams,
   type MailerConfig,
   type MailerStatus,
+  type NewMessageEmailMessage,
+  type NewMessageEmailParams,
   type PasswordResetEmailMessage,
   type PasswordResetEmailParams,
 } from "./mailer.js";

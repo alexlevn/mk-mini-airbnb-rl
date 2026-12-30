@@ -22,6 +22,7 @@ import { extractPgErrorCode, type Database } from "../client.js";
 import {
   blockedDates,
   bookings,
+  conversations,
   listingPhotos,
   listings,
   users,
@@ -565,6 +566,17 @@ export async function createBookingRequest(
     if (!created) {
       throw new Error("Failed to insert booking row.");
     }
+
+    // Sync any existing conversation for this (listing, guest) pair to link the latest booking.
+    await tx
+      .update(conversations)
+      .set({ bookingId: created.id })
+      .where(
+        and(
+          eq(conversations.listingId, listing.id),
+          eq(conversations.guestId, input.guestId),
+        ),
+      );
 
     const coverPhotoUrl = await fetchCoverPhotoUrl(tx, listing.id);
 

@@ -299,6 +299,82 @@ export const bookings = pgTable(
   ],
 );
 
+export const conversations = pgTable(
+  "conversations",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    listingId: uuid("listing_id")
+      .notNull()
+      .references(() => listings.id, { onDelete: "cascade" }),
+    bookingId: uuid("booking_id").references(() => bookings.id, {
+      onDelete: "set null",
+    }),
+    guestId: uuid("guest_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    hostId: uuid("host_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    lastMessageAt: timestamp("last_message_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    unique("conversations_listing_guest_unique").on(
+      table.listingId,
+      table.guestId,
+    ),
+    check(
+      "conversations_distinct_participants_check",
+      sql`${table.guestId} <> ${table.hostId}`,
+    ),
+    index("conversations_guest_last_message_idx").on(
+      table.guestId,
+      table.lastMessageAt,
+    ),
+    index("conversations_host_last_message_idx").on(
+      table.hostId,
+      table.lastMessageAt,
+    ),
+    index("conversations_booking_idx").on(table.bookingId),
+  ],
+);
+
+export const messages = pgTable(
+  "messages",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    conversationId: uuid("conversation_id")
+      .notNull()
+      .references(() => conversations.id, { onDelete: "cascade" }),
+    senderId: uuid("sender_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    body: text("body").notNull(),
+    readAt: timestamp("read_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    check(
+      "messages_body_length_check",
+      sql`length(btrim(${table.body})) >= 1 AND length(${table.body}) <= 2000`,
+    ),
+    index("messages_conversation_created_id_idx").on(
+      table.conversationId,
+      table.createdAt,
+      table.id,
+    ),
+    index("messages_conversation_sender_read_idx").on(
+      table.conversationId,
+      table.senderId,
+      table.readAt,
+    ),
+  ],
+);
+
 export type UserRow = typeof users.$inferSelect;
 export type NewUserRow = typeof users.$inferInsert;
 export type SessionRow = typeof sessions.$inferSelect;
@@ -313,3 +389,7 @@ export type BlockedDateRow = typeof blockedDates.$inferSelect;
 export type NewBlockedDateRow = typeof blockedDates.$inferInsert;
 export type BookingRow = typeof bookings.$inferSelect;
 export type NewBookingRow = typeof bookings.$inferInsert;
+export type ConversationRow = typeof conversations.$inferSelect;
+export type NewConversationRow = typeof conversations.$inferInsert;
+export type MessageRow = typeof messages.$inferSelect;
+export type NewMessageRow = typeof messages.$inferInsert;
