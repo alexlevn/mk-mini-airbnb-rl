@@ -1,8 +1,5 @@
 "use client";
 
-import Image from "next/image";
-import Link from "next/link";
-import { useRouter } from "next/navigation";
 import {
   type FormEvent,
   type KeyboardEvent,
@@ -11,6 +8,9 @@ import {
   useRef,
   useState,
 } from "react";
+import Image from "next/image";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { UserAvatar } from "@/components/user-avatar";
 import { BOOKING_STATUS_LABELS, formatUtcDateTime } from "@/lib/api/bookings";
 import {
@@ -46,6 +46,7 @@ interface ConversationOverride {
   baseMessages: ConversationMessage[];
   conversation: ConversationSummary;
   messages: ConversationMessage[];
+  loadError: string | null;
 }
 
 const BOOKING_STATUS_BADGE_CLASSES: Readonly<Record<BookingStatus, string>> = {
@@ -107,7 +108,6 @@ export function ConversationDetailWorkspace({
   const router = useRouter();
   const isHydrated = useHydrated();
   const [override, setOverride] = useState<ConversationOverride | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [draftBody, setDraftBody] = useState("");
   const [isSending, setIsSending] = useState(false);
@@ -139,6 +139,7 @@ export function ConversationDetailWorkspace({
     ? override.conversation
     : initialConversation;
   const messages = hasMatchingOverride ? override.messages : initialMessages;
+  const loadError = hasMatchingOverride ? override.loadError : null;
 
   const conversationId = initialConversation.id;
 
@@ -147,9 +148,11 @@ export function ConversationDetailWorkspace({
       updater: (current: {
         conversation: ConversationSummary;
         messages: ConversationMessage[];
+        loadError: string | null;
       }) => {
         conversation: ConversationSummary;
         messages: ConversationMessage[];
+        loadError: string | null;
       },
     ) => {
       setOverride((prev) => {
@@ -160,10 +163,12 @@ export function ConversationDetailWorkspace({
             ? {
                 conversation: prev.conversation,
                 messages: prev.messages,
+                loadError: prev.loadError,
               }
             : {
                 conversation: initialConversation,
                 messages: initialMessages,
+                loadError: null,
               };
         const next = updater(current);
         return {
@@ -171,11 +176,22 @@ export function ConversationDetailWorkspace({
           baseMessages: initialMessages,
           conversation: next.conversation,
           messages: next.messages,
+          loadError: next.loadError,
         };
       });
     },
     [initialConversation, initialMessages],
   );
+
+  // Drop any in-flight background poll so older snapshots cannot overwrite a mutation.
+  const invalidateBackgroundPoll = useCallback(() => {
+    if (!manualRefreshLockRef.current && pollInFlightRef.current) {
+      pollSeqRef.current += 1;
+      pollAbortRef.current?.abort();
+      pollAbortRef.current = null;
+      pollInFlightRef.current = false;
+    }
+  }, []);
 
   const triggerMarkRead = useCallback(
     async (targetConversationId: string) => {
@@ -198,6 +214,7 @@ export function ConversationDetailWorkspace({
         }
 
         if (result.ok) {
+          invalidateBackgroundPoll();
           const readTimestamp = result.data.read_at;
           applyConversationUpdate((current) => ({
             conversation: {
@@ -209,6 +226,7 @@ export function ConversationDetailWorkspace({
                 ? { ...message, read_at: readTimestamp }
                 : message,
             ),
+            loadError: current.loadError,
           }));
           return;
         }
@@ -232,7 +250,13 @@ export function ConversationDetailWorkspace({
         markReadLockRef.current = false;
       }
     },
-    [apiBaseUrl, applyConversationUpdate, currentUserId, router],
+    [
+      apiBaseUrl,
+      applyConversationUpdate,
+      currentUserId,
+      invalidateBackgroundPoll,
+      router,
+    ],
   );
 
   const loadConversation = useCallback(
@@ -279,8 +303,8 @@ export function ConversationDetailWorkspace({
               current.messages,
               incomingMessages,
             ),
+            loadError: null,
           }));
-          setLoadError(null);
 
           if (
             hasUnreadCounterpartMessages(
@@ -304,7 +328,10 @@ export function ConversationDetailWorkspace({
           return;
         }
 
-        setLoadError(result.message);
+        applyConversationUpdate((current) => ({
+          ...current,
+          loadError: result.message,
+        }));
       } catch (error) {
         if (
           !mountedRef.current ||
@@ -314,7 +341,10 @@ export function ConversationDetailWorkspace({
           return;
         }
 
-        setLoadError(CONVERSATION_REFRESH_ERROR_MESSAGE);
+        applyConversationUpdate((current) => ({
+          ...current,
+          loadError: CONVERSATION_REFRESH_ERROR_MESSAGE,
+        }));
       } finally {
         if (seq === pollSeqRef.current) {
           pollInFlightRef.current = false;
@@ -369,13 +399,16 @@ export function ConversationDetailWorkspace({
       return;
     }
 
-    // Schedule asynchronously so StrictMode cleanup cancels duplicate mount calls.
-    const timeoutId = window.setTimeout(() => {
-      void triggerMarkRead(initialConversation.id);
-    }, 0);
+    // Defer to a microtask so StrictMode cleanup cancels duplicate mount calls.
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (!cancelled) {
+        void triggerMarkRead(initialConversation.id);
+      }
+    });
 
     return () => {
-      window.clearTimeout(timeoutId);
+      cancelled = true;
     };
   }, [currentUserId, initialConversation, initialMessages, triggerMarkRead]);
 
@@ -432,11 +465,13 @@ export function ConversationDetailWorkspace({
       }
 
       if (result.ok) {
+        invalidateBackgroundPoll();
         applyConversationUpdate((current) => ({
           conversation: result.data.conversation,
           messages: mergeConversationMessages(current.messages, [
             result.data.message,
           ]),
+          loadError: current.loadError,
         }));
         setDraftBody("");
         setSendFieldError(null);
@@ -484,7 +519,14 @@ export function ConversationDetailWorkspace({
         setIsSending(false);
       }
     }
-  }, [apiBaseUrl, applyConversationUpdate, conversationId, draftBody, router]);
+  }, [
+    apiBaseUrl,
+    applyConversationUpdate,
+    conversationId,
+    draftBody,
+    invalidateBackgroundPoll,
+    router,
+  ]);
 
   function handleFormSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -513,10 +555,7 @@ export function ConversationDetailWorkspace({
         : "/host/bookings";
   const bookingLinkLabel =
     conversation.viewer_role === "guest" ? "View trip" : "View host bookings";
-  const trimmedLength = draftBody.trim().length;
-  const isOverLimit =
-    draftBody.length > MAX_MESSAGE_BODY_LENGTH ||
-    trimmedLength > MAX_MESSAGE_BODY_LENGTH;
+  const isOverLimit = draftBody.length > MAX_MESSAGE_BODY_LENGTH;
 
   return (
     <div className="space-y-6">
@@ -595,7 +634,7 @@ export function ConversationDetailWorkspace({
                 >
                   <Link
                     href={`/listings/${conversation.listing_id}`}
-                    className="rounded-md underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                    className="inline-block rounded-md py-1.5 underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
                   >
                     {conversation.listing.title}
                   </Link>
@@ -679,13 +718,13 @@ export function ConversationDetailWorkspace({
               return (
                 <li
                   key={message.id}
-                  className={`flex flex-col ${isOwn ? "items-end" : "items-start"}`}
+                  className={`flex min-w-0 flex-col ${isOwn ? "items-end" : "items-start"}`}
                 >
                   <div
                     className={
                       isOwn
-                        ? "max-w-[85%] rounded-2xl rounded-br-sm bg-accent px-4 py-3 text-sm leading-relaxed text-accent-ink shadow-2xs sm:max-w-[75%]"
-                        : "max-w-[85%] rounded-2xl rounded-bl-sm border border-border bg-surface px-4 py-3 text-sm leading-relaxed text-ink shadow-2xs sm:max-w-[75%]"
+                        ? "max-w-[85%] min-w-0 rounded-2xl rounded-br-sm bg-accent px-4 py-3 text-sm leading-relaxed text-accent-ink shadow-2xs sm:max-w-[75%]"
+                        : "max-w-[85%] min-w-0 rounded-2xl rounded-bl-sm border border-border bg-surface px-4 py-3 text-sm leading-relaxed text-ink shadow-2xs sm:max-w-[75%]"
                     }
                   >
                     <p className="break-words whitespace-pre-wrap">

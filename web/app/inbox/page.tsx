@@ -19,6 +19,8 @@ export const metadata: Metadata = {
     "View and manage your Mini-airbnb guest and host conversations in one shared inbox.",
 };
 
+const SERVER_FETCH_TIMEOUT_MS = 5_000;
+
 const INBOX_LOAD_ERROR_MESSAGE =
   "Unable to load your inbox from the local Mini-airbnb API. Check that the server is running and try again.";
 
@@ -45,7 +47,7 @@ export default async function InboxPage() {
           headers: {
             Cookie: cookieHeader,
           },
-          signal: AbortSignal.timeout(5_000),
+          signal: AbortSignal.timeout(SERVER_FETCH_TIMEOUT_MS),
         });
 
         if (result.ok) {

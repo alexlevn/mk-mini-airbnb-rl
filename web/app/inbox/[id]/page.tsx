@@ -35,6 +35,8 @@ type ConversationLoadState =
   | { status: "forbidden" }
   | { status: "error"; message: string };
 
+const SERVER_FETCH_TIMEOUT_MS = 5_000;
+
 const CONVERSATION_LOAD_ERROR_MESSAGE =
   "Unable to load this conversation from the local Mini-airbnb API. Check that the server is running and try again.";
 
@@ -63,7 +65,7 @@ export default async function ConversationDetailPage({
           headers: {
             Cookie: cookieHeader,
           },
-          signal: AbortSignal.timeout(5_000),
+          signal: AbortSignal.timeout(SERVER_FETCH_TIMEOUT_MS),
         });
 
         if (result.ok) {

@@ -1,9 +1,9 @@
 "use client";
 
+import { useCallback, useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState } from "react";
 import { UserAvatar } from "@/components/user-avatar";
 import { BOOKING_STATUS_LABELS, formatUtcDateTime } from "@/lib/api/bookings";
 import {
@@ -388,7 +388,7 @@ export function InboxWorkspace({
                           </div>
                         </div>
 
-                        <div className="space-y-1">
+                        <div className="min-w-0 space-y-1">
                           <h2 className="break-words text-base font-semibold text-ink">
                             {conversation.listing.title}
                           </h2>
@@ -414,7 +414,7 @@ export function InboxWorkspace({
                         ) : null}
                       </div>
 
-                      <div className="border-t border-border pt-2.5">
+                      <div className="min-w-0 border-t border-border pt-2.5">
                         {conversation.last_message ? (
                           <p className="line-clamp-2 break-words text-sm leading-relaxed text-ink">
                             {lastMessagePrefix ? (
