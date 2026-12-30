@@ -814,9 +814,22 @@ public final class APIClient: Sendable {
         )
     }
 
-    public func fetchGuestTrips(bearerToken: String) async throws -> GuestTripsResponse {
-        try await sendBookingRequest(
+    public func fetchGuestTrips(
+        bearerToken: String,
+        status: BookingStatus? = nil,
+        group: BookingStatusGroup? = nil
+    ) async throws -> GuestTripsResponse {
+        var queryItems: [URLQueryItem] = []
+        if let status {
+            queryItems.append(URLQueryItem(name: "status", value: status.rawValue))
+        }
+        if let group {
+            queryItems.append(URLQueryItem(name: "group", value: group.rawValue))
+        }
+
+        return try await sendBookingRequest(
             path: "/api/v1/bookings/trips",
+            queryItems: queryItems,
             method: "GET",
             bearerToken: bearerToken,
             expectedStatusCodes: [200]
@@ -839,15 +852,63 @@ public final class APIClient: Sendable {
         )
     }
 
+    public func fetchGuestBookingCancelPreview(
+        bearerToken: String,
+        id: String
+    ) async throws -> CancelBookingPreviewResponse {
+        guard let safeBookingID = Self.sanitizePathIdentifier(id) else {
+            throw BookingError.invalidResponse
+        }
+
+        return try await sendBookingRequest(
+            path: "/api/v1/bookings/\(safeBookingID)/cancel-preview",
+            method: "GET",
+            bearerToken: bearerToken,
+            expectedStatusCodes: [200]
+        )
+    }
+
+    public func cancelGuestBooking(
+        bearerToken: String,
+        id: String,
+        payload: GuestCancelBookingPayload? = nil
+    ) async throws -> BookingRequestResponse {
+        guard let safeBookingID = Self.sanitizePathIdentifier(id) else {
+            throw BookingError.invalidResponse
+        }
+
+        let path = "/api/v1/bookings/\(safeBookingID)/cancel"
+        if let payload {
+            return try await sendBookingRequest(
+                path: path,
+                method: "POST",
+                body: payload,
+                bearerToken: bearerToken,
+                expectedStatusCodes: [200]
+            )
+        }
+
+        return try await sendBookingRequest(
+            path: path,
+            method: "POST",
+            bearerToken: bearerToken,
+            expectedStatusCodes: [200]
+        )
+    }
+
     // MARK: - Host Bookings
 
     public func fetchHostBookings(
         bearerToken: String,
-        status: BookingStatus? = nil
+        status: BookingStatus? = nil,
+        group: BookingStatusGroup? = nil
     ) async throws -> HostBookingsResponse {
         var queryItems: [URLQueryItem] = []
         if let status {
             queryItems.append(URLQueryItem(name: "status", value: status.rawValue))
+        }
+        if let group {
+            queryItems.append(URLQueryItem(name: "group", value: group.rawValue))
         }
 
         return try await sendBookingRequest(
@@ -914,6 +975,24 @@ public final class APIClient: Sendable {
         return try await sendBookingRequest(
             path: path,
             method: "POST",
+            bearerToken: bearerToken,
+            expectedStatusCodes: [200]
+        )
+    }
+
+    public func cancelHostBooking(
+        bearerToken: String,
+        id: String,
+        payload: HostCancelBookingPayload
+    ) async throws -> HostBookingResponse {
+        guard let safeBookingID = Self.sanitizePathIdentifier(id) else {
+            throw BookingError.invalidResponse
+        }
+
+        return try await sendBookingRequest(
+            path: "/api/v1/host/bookings/\(safeBookingID)/cancel",
+            method: "POST",
+            body: payload,
             bearerToken: bearerToken,
             expectedStatusCodes: [200]
         )

@@ -102,12 +102,14 @@ private actor FakeHostBookingRepository: HostBookingRepository {
     var detailResponses: [Result<HostBookingDetail, Error>] = []
     var confirmResponses: [Result<ConfirmHostBookingResponse, Error>] = []
     var declineResponses: [Result<HostBookingDetail, Error>] = []
+    var cancelResponses: [Result<HostBookingDetail, Error>] = []
     var confirmHandler: (@Sendable (String) async throws -> ConfirmHostBookingResponse)?
 
     private(set) var listCalls: [BookingStatus?] = []
     private(set) var detailCalls: [String] = []
     private(set) var confirmCalls: [String] = []
     private(set) var declineCalls: [(id: String, reason: String?)] = []
+    private(set) var cancelCalls: [(id: String, reason: String)] = []
 
     init(baseURL: URL) {
         self.apiBaseURL = baseURL
@@ -155,6 +157,14 @@ private actor FakeHostBookingRepository: HostBookingRepository {
         return try declineResponses.removeFirst().get()
     }
 
+    func cancelHostBooking(id: String, reason: String) async throws -> HostBookingDetail {
+        cancelCalls.append((id: id, reason: reason))
+        guard !cancelResponses.isEmpty else {
+            throw BookingError.invalidResponse
+        }
+        return try cancelResponses.removeFirst().get()
+    }
+
     func enqueueList(_ result: Result<[HostBookingDetail], Error>) {
         listResponses.append(result)
     }
@@ -165,6 +175,10 @@ private actor FakeHostBookingRepository: HostBookingRepository {
 
     func enqueueDecline(_ result: Result<HostBookingDetail, Error>) {
         declineResponses.append(result)
+    }
+
+    func enqueueCancel(_ result: Result<HostBookingDetail, Error>) {
+        cancelResponses.append(result)
     }
 
     func setConfirmHandler(
@@ -297,6 +311,81 @@ struct HostBookingModelsTests {
             confirmedSameDates,
         ])
         #expect(detected == Set([hostTestBookingID1, hostTestBookingID2, hostTestBookingID3]))
+    }
+
+    @Test(
+        "HostBookingDetail decodes guest-cancelled penalty fields and host-cancelled null penalties"
+    )
+    func decodeCancelledHostBookingDetails() throws {
+        let guestCancelledJSON = """
+            {
+              "booking": {
+                "id": "44444444-4444-4444-8444-444444444441",
+                "listing_id": "22222222-2222-4222-8222-222222222221",
+                "guest_id": "11111111-1111-4111-8111-111111111111",
+                "check_in": "2027-07-10",
+                "check_out": "2027-07-13",
+                "nights": 3,
+                "guests_count": 2,
+                "nightly_price_snapshot_cents": 15000,
+                "cleaning_fee_snapshot_cents": 3000,
+                "total_price_cents": 48000,
+                "cancellation_policy_snapshot": "moderate",
+                "status": "cancelled_by_guest",
+                "guest_note": null,
+                "host_decline_reason": null,
+                "cancel_reason": "Flight was rescheduled.",
+                "cancel_penalty_type": "late_cancel",
+                "cancel_penalty_cents": 24000,
+                "expires_at": "2027-07-09T12:00:00.000Z",
+                "confirmed_at": "2027-07-01T15:00:00.000Z",
+                "cancelled_at": "2027-07-08T10:00:00.000Z",
+                "created_at": "2027-07-01T12:00:00.000Z",
+                "updated_at": "2027-07-08T10:00:00.000Z",
+                "listing": {
+                  "id": "22222222-2222-4222-8222-222222222221",
+                  "title": "Garden Bungalow",
+                  "property_type": "house",
+                  "city": "Portland",
+                  "neighborhood": "Hawthorne",
+                  "cover_photo_url": null
+                },
+                "guest": {
+                  "id": "11111111-1111-4111-8111-111111111111",
+                  "full_name": "Alex Guest",
+                  "avatar_url": null
+                }
+              }
+            }
+            """
+        let guestCancelled = try JSONDecoder().decode(
+            HostBookingResponse.self,
+            from: Data(guestCancelledJSON.utf8)
+        ).booking
+        #expect(guestCancelled.status == .cancelledByGuest)
+        #expect(guestCancelled.cancelReason == "Flight was rescheduled.")
+        #expect(guestCancelled.cancelPenaltyType == .lateCancel)
+        #expect(guestCancelled.cancelPenaltyCents == 24_000)
+        #expect(guestCancelled.cancelledAt == "2027-07-08T10:00:00.000Z")
+
+        let hostCancelledJSON =
+            guestCancelledJSON
+            .replacingOccurrences(of: "\"cancelled_by_guest\"", with: "\"cancelled_by_host\"")
+            .replacingOccurrences(of: "\"late_cancel\"", with: "null")
+            .replacingOccurrences(of: "24000", with: "null")
+            .replacingOccurrences(
+                of: "\"Flight was rescheduled.\"",
+                with: "\"Emergency roof repair.\""
+            )
+        let hostCancelled = try JSONDecoder().decode(
+            HostBookingResponse.self,
+            from: Data(hostCancelledJSON.utf8)
+        ).booking
+        #expect(hostCancelled.status == .cancelledByHost)
+        #expect(hostCancelled.cancelReason == "Emergency roof repair.")
+        #expect(hostCancelled.cancelPenaltyType == nil)
+        #expect(hostCancelled.cancelPenaltyCents == nil)
+        #expect(hostCancelled.cancelledAt == "2027-07-08T10:00:00.000Z")
     }
 }
 
@@ -461,6 +550,192 @@ struct HostBookingNetworkingTests {
             _ = try await noCallClient.declineHostBooking(
                 bearerToken: "host-token",
                 id: "bad/id"
+            )
+        }
+        await #expect(throws: BookingError.invalidResponse) {
+            _ = try await noCallClient.cancelHostBooking(
+                bearerToken: "host-token",
+                id: "../cancel",
+                payload: HostCancelBookingPayload(cancelReason: "Repair")
+            )
+        }
+    }
+
+    @Test(
+        "APIClient.fetchHostBookings supports group query and RemoteHostBookingRepository cancels confirmed bookings"
+    )
+    func hostBookingsGroupQueryAndCancelBooking() async throws {
+        let baseURL = try makeHostTestBaseURL()
+        let captured = CapturedHostRequestBox()
+        let cancelled = HostBookingDetail(
+            id: hostTestBookingID1,
+            listingID: hostTestListingID1,
+            guestID: hostTestGuestID,
+            checkIn: "2027-07-10",
+            checkOut: "2027-07-12",
+            nights: 2,
+            guestsCount: 2,
+            nightlyPriceSnapshotCents: 15_000,
+            cleaningFeeSnapshotCents: 3_000,
+            totalPriceCents: 33_000,
+            cancellationPolicySnapshot: .flexible,
+            status: .cancelledByHost,
+            guestNote: "Looking forward to staying!",
+            hostDeclineReason: nil,
+            cancelReason: "Emergency water pipe repair.",
+            cancelPenaltyType: nil,
+            cancelPenaltyCents: nil,
+            expiresAt: "2027-07-09T12:00:00.000Z",
+            confirmedAt: "2027-07-08T15:00:00.000Z",
+            cancelledAt: "2027-07-09T08:00:00.000Z",
+            createdAt: "2027-07-08T12:00:00.000Z",
+            updatedAt: "2027-07-09T08:00:00.000Z",
+            listing: BookingListingSummary(
+                id: hostTestListingID1,
+                title: "Garden Bungalow",
+                propertyType: .house,
+                city: "Portland",
+                neighborhood: "Hawthorne",
+                coverPhotoURL: "/uploads/listings/bungalow.jpg"
+            ),
+            guest: PublicListingHost(
+                id: hostTestGuestID,
+                fullName: "Alex Guest",
+                avatarURL: "/uploads/avatars/alex.jpg"
+            )
+        )
+        let listData = try JSONEncoder().encode(HostBookingsResponse(bookings: [cancelled]))
+        let cancelData = try JSONEncoder().encode(HostBookingResponse(booking: cancelled))
+
+        let client = APIClient(baseURL: baseURL) { request in
+            await captured.append(request)
+            let url = try #require(request.url)
+            let response = try makeHostTestHTTPResponse(url: url, statusCode: 200)
+            if url.path.hasSuffix("/cancel") {
+                return (cancelData, response)
+            }
+            return (listData, response)
+        }
+
+        let grouped = try await client.fetchHostBookings(
+            bearerToken: "host-token-123",
+            group: .cancelled
+        )
+        #expect(grouped.bookings == [cancelled])
+        let groupReq = try #require(await captured.lastRequest)
+        #expect(groupReq.httpMethod == "GET")
+        #expect(groupReq.url?.path == "/api/v1/host/bookings")
+        #expect(groupReq.url?.query == "group=cancelled")
+
+        let repo = RemoteHostBookingRepository(
+            apiClient: client,
+            tokenStore: HostTestTokenStore(token: "host-token-123")
+        )
+        let result = try await repo.cancelHostBooking(
+            id: hostTestBookingID1,
+            reason: "  Emergency water pipe repair.  "
+        )
+        #expect(result.status == .cancelledByHost)
+        #expect(result.cancelReason == "Emergency water pipe repair.")
+        #expect(result.cancelPenaltyType == nil)
+        #expect(result.cancelPenaltyCents == nil)
+
+        let cancelReq = try #require(await captured.lastRequest)
+        #expect(cancelReq.httpMethod == "POST")
+        #expect(cancelReq.url?.path == "/api/v1/host/bookings/\(hostTestBookingID1)/cancel")
+        #expect(cancelReq.value(forHTTPHeaderField: "Authorization") == "Bearer host-token-123")
+        #expect(cancelReq.httpShouldHandleCookies == false)
+        let body = try #require(cancelReq.httpBody)
+        let payload = try JSONDecoder().decode(HostCancelBookingPayload.self, from: body)
+        #expect(payload.cancelReason == "Emergency water pipe repair.")
+    }
+
+    @Test("cancelHostBooking maps 400 validation, 409 invalid state, 401 unauthorized, and offline")
+    func cancelHostBookingErrorMapping() async throws {
+        let baseURL = try makeHostTestBaseURL()
+        let validationJSON = """
+            {
+              "error": {
+                "code": "VALIDATION_ERROR",
+                "message": "Please provide a reason for cancelling this confirmed booking.",
+                "details": {
+                  "issues": [
+                    { "path": "cancel_reason", "message": "Cancellation reason is required." }
+                  ]
+                }
+              }
+            }
+            """
+        let validationClient = APIClient(baseURL: baseURL) { request in
+            let url = try #require(request.url)
+            return (
+                Data(validationJSON.utf8),
+                try makeHostTestHTTPResponse(url: url, statusCode: 400)
+            )
+        }
+
+        do {
+            _ = try await validationClient.cancelHostBooking(
+                bearerToken: "host-token",
+                id: hostTestBookingID1,
+                payload: HostCancelBookingPayload(cancelReason: "")
+            )
+            Issue.record("Expected BookingError.serverError")
+        } catch let error as BookingError {
+            #expect(error.statusCode == 400)
+            #expect(error.errorCode == "VALIDATION_ERROR")
+            #expect(error.fieldErrors["cancel_reason"] == "Cancellation reason is required.")
+        }
+
+        let invalidStateJSON = """
+            {
+              "error": {
+                "code": "BOOKING_INVALID_STATE",
+                "message": "Only confirmed bookings can be cancelled by the host.",
+                "details": { "status": "pending" }
+              }
+            }
+            """
+        let invalidStateClient = APIClient(baseURL: baseURL) { request in
+            let url = try #require(request.url)
+            return (
+                Data(invalidStateJSON.utf8),
+                try makeHostTestHTTPResponse(url: url, statusCode: 409)
+            )
+        }
+
+        do {
+            _ = try await invalidStateClient.cancelHostBooking(
+                bearerToken: "host-token",
+                id: hostTestBookingID1,
+                payload: HostCancelBookingPayload(cancelReason: "Schedule conflict")
+            )
+            Issue.record("Expected BookingError.conflict")
+        } catch let error as BookingError {
+            #expect(error.statusCode == 409)
+            #expect(error.errorCode == "BOOKING_INVALID_STATE")
+            #expect(error.userMessage == "Only confirmed bookings can be cancelled by the host.")
+        }
+
+        let missingTokenRepo = RemoteHostBookingRepository(
+            apiClient: invalidStateClient,
+            tokenStore: HostTestTokenStore(token: nil)
+        )
+        await #expect(throws: BookingError.unauthorized) {
+            _ = try await missingTokenRepo.cancelHostBooking(
+                id: hostTestBookingID1,
+                reason: "Schedule conflict"
+            )
+        }
+
+        let offlineClient = APIClient(baseURL: baseURL) { _ in
+            throw URLError(.cannotConnectToHost)
+        }
+        await #expect(throws: BookingError.networkUnavailable) {
+            _ = try await offlineClient.cancelHostBooking(
+                bearerToken: "host-token",
+                id: hostTestBookingID1,
+                payload: HostCancelBookingPayload(cancelReason: "Schedule conflict")
             )
         }
     }

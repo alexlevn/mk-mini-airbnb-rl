@@ -130,10 +130,14 @@ private actor FakeBookingRepository: BookingRepository {
     var createResponses: [Result<GuestBookingDetail, Error>] = []
     var tripsResponses: [Result<[GuestBookingSummary], Error>] = []
     var detailResponses: [Result<GuestBookingDetail, Error>] = []
+    var cancelPreviewResponses: [Result<CancelBookingPreview, Error>] = []
+    var cancelResponses: [Result<GuestBookingDetail, Error>] = []
 
     private(set) var createCalls: [CreateBookingPayload] = []
     private(set) var tripsCallCount = 0
     private(set) var detailCalls: [String] = []
+    private(set) var cancelPreviewCalls: [String] = []
+    private(set) var cancelCalls: [(id: String, reason: String?)] = []
 
     init(baseURL: URL) {
         self.apiBaseURL = baseURL
@@ -175,6 +179,22 @@ private actor FakeBookingRepository: BookingRepository {
         return try detailResponses.removeFirst().get()
     }
 
+    func fetchGuestBookingCancelPreview(id: String) async throws -> CancelBookingPreview {
+        cancelPreviewCalls.append(id)
+        guard !cancelPreviewResponses.isEmpty else {
+            throw BookingError.invalidResponse
+        }
+        return try cancelPreviewResponses.removeFirst().get()
+    }
+
+    func cancelGuestBooking(id: String, reason: String?) async throws -> GuestBookingDetail {
+        cancelCalls.append((id: id, reason: reason))
+        guard !cancelResponses.isEmpty else {
+            throw BookingError.invalidResponse
+        }
+        return try cancelResponses.removeFirst().get()
+    }
+
     func enqueueCreate(_ result: Result<GuestBookingDetail, Error>) {
         createResponses.append(result)
     }
@@ -185,6 +205,14 @@ private actor FakeBookingRepository: BookingRepository {
 
     func enqueueDetail(_ result: Result<GuestBookingDetail, Error>) {
         detailResponses.append(result)
+    }
+
+    func enqueueCancelPreview(_ result: Result<CancelBookingPreview, Error>) {
+        cancelPreviewResponses.append(result)
+    }
+
+    func enqueueCancel(_ result: Result<GuestBookingDetail, Error>) {
+        cancelResponses.append(result)
     }
 
     func setCreateHandler(
@@ -509,7 +537,7 @@ struct BookingModelsTests {
 
         let invalidState = BookingError.conflict(message: "", code: "BOOKING_INVALID_STATE")
         #expect(invalidState.errorCode == "BOOKING_INVALID_STATE")
-        #expect(invalidState.userMessage.contains("no longer pending"))
+        #expect(invalidState.userMessage == "This booking can no longer be updated.")
 
         let defaultUnavailable = BookingError.conflict(
             message: "Dates blocked.",
@@ -518,6 +546,123 @@ struct BookingModelsTests {
         #expect(defaultUnavailable.errorCode == "BOOKING_DATES_UNAVAILABLE")
         #expect(defaultUnavailable.unavailableDates == ["2027-06-10"])
         #expect(defaultUnavailable.userMessage == "Dates blocked.")
+    }
+
+    @Test("CancellationPolicy.policyDescription matches UTC rules for all three tiers")
+    func cancellationPolicyDescriptionsMatchD6() {
+        #expect(
+            CancellationPolicy.flexible.policyDescription
+                == "Free cancellation up to 24 hours before check-in (UTC); late cancellation is 100% of the first night."
+        )
+        #expect(
+            CancellationPolicy.moderate.policyDescription
+                == "Free cancellation up to 5 days before check-in (UTC); late cancellation is 50% of the total stay."
+        )
+        #expect(
+            CancellationPolicy.strict.policyDescription
+                == "Free cancellation within 48 hours of booking and at least 14 days before check-in (UTC); otherwise 100% of the total stay."
+        )
+    }
+
+    @Test("BookingStatusGroup matches OpenAPI raw values and partitions all BookingStatus values")
+    func bookingStatusGroupMatchesAllStatuses() {
+        #expect(
+            BookingStatusGroup.allCases.map(\.rawValue) == [
+                "pending",
+                "upcoming",
+                "completed",
+                "cancelled",
+            ]
+        )
+        #expect(BookingStatusGroup.pending.displayLabel == "Pending")
+        #expect(BookingStatusGroup.upcoming.displayLabel == "Upcoming")
+        #expect(BookingStatusGroup.completed.displayLabel == "Completed")
+        #expect(BookingStatusGroup.cancelled.displayLabel == "Cancelled")
+
+        #expect(BookingStatusGroup.pending.matches(.pending) == true)
+        #expect(BookingStatusGroup.upcoming.matches(.confirmed) == true)
+        #expect(BookingStatusGroup.completed.matches(.completed) == true)
+        #expect(BookingStatusGroup.cancelled.matches(.cancelledByGuest) == true)
+        #expect(BookingStatusGroup.cancelled.matches(.cancelledByHost) == true)
+        #expect(BookingStatusGroup.cancelled.matches(.declined) == true)
+        #expect(BookingStatusGroup.cancelled.matches(.expired) == true)
+
+        // Every BookingStatus belongs to exactly one BookingStatusGroup.
+        for status in BookingStatus.allCases {
+            let matchingGroups = BookingStatusGroup.allCases.filter { $0.matches(status) }
+            #expect(matchingGroups.count == 1)
+        }
+    }
+
+    @Test("CancelBookingPreview and cancel payloads match OpenAPI schemas")
+    func cancelBookingPreviewAndPayloadsMatchOpenAPI() throws {
+        let confirmedPreviewJSON = """
+            {
+              "preview": {
+                "booking_id": "44444444-4444-4444-8444-444444444444",
+                "status": "confirmed",
+                "cancellation_policy": "moderate",
+                "cancel_penalty_type": "late_cancel",
+                "cancel_penalty_cents": 19250,
+                "total_price_cents": 38500,
+                "nightly_price_snapshot_cents": 12000,
+                "free_cancel_deadline": "2027-06-05T00:00:00.000Z",
+                "evaluated_at": "2027-06-07T12:00:00.000Z"
+              }
+            }
+            """
+        let confirmedPreview = try JSONDecoder().decode(
+            CancelBookingPreviewResponse.self,
+            from: Data(confirmedPreviewJSON.utf8)
+        ).preview
+        #expect(confirmedPreview.bookingID == sampleBookingID)
+        #expect(confirmedPreview.status == .confirmed)
+        #expect(confirmedPreview.cancellationPolicy == .moderate)
+        #expect(confirmedPreview.cancelPenaltyType == .lateCancel)
+        #expect(confirmedPreview.cancelPenaltyCents == 19_250)
+        #expect(confirmedPreview.totalPriceCents == 38_500)
+        #expect(confirmedPreview.nightlyPriceSnapshotCents == 12_000)
+        #expect(confirmedPreview.freeCancelDeadline == "2027-06-05T00:00:00.000Z")
+        #expect(confirmedPreview.evaluatedAt == "2027-06-07T12:00:00.000Z")
+
+        let pendingPreviewJSON = """
+            {
+              "preview": {
+                "booking_id": "44444444-4444-4444-8444-444444444444",
+                "status": "pending",
+                "cancellation_policy": "strict",
+                "cancel_penalty_type": "free_cancel",
+                "cancel_penalty_cents": 0,
+                "total_price_cents": 38500,
+                "nightly_price_snapshot_cents": 12000,
+                "free_cancel_deadline": null,
+                "evaluated_at": "2027-06-08T15:00:00.000Z"
+              }
+            }
+            """
+        let pendingPreview = try JSONDecoder().decode(
+            CancelBookingPreviewResponse.self,
+            from: Data(pendingPreviewJSON.utf8)
+        ).preview
+        #expect(pendingPreview.status == .pending)
+        #expect(pendingPreview.cancelPenaltyType == .freeCancel)
+        #expect(pendingPreview.cancelPenaltyCents == 0)
+        #expect(pendingPreview.freeCancelDeadline == nil)
+
+        #expect(GuestCancelBookingPayload.maxCancelReasonLength == 500)
+        #expect(HostCancelBookingPayload.maxCancelReasonLength == 500)
+
+        let guestPayloadData = try JSONEncoder().encode(
+            GuestCancelBookingPayload(cancelReason: "Change of travel plans")
+        )
+        let guestPayloadText = try #require(String(data: guestPayloadData, encoding: .utf8))
+        #expect(guestPayloadText.contains("\"cancel_reason\":\"Change of travel plans\""))
+
+        let hostPayloadData = try JSONEncoder().encode(
+            HostCancelBookingPayload(cancelReason: "Emergency plumbing maintenance")
+        )
+        let hostPayloadText = try #require(String(data: hostPayloadData, encoding: .utf8))
+        #expect(hostPayloadText.contains("\"cancel_reason\":\"Emergency plumbing maintenance\""))
     }
 }
 
@@ -663,6 +808,233 @@ struct BookingAPIClientTests {
             _ = try await client.fetchGuestBookingDetail(
                 bearerToken: "token",
                 id: "../trips"
+            )
+        }
+        await #expect(throws: BookingError.invalidResponse) {
+            _ = try await client.fetchGuestBookingCancelPreview(
+                bearerToken: "token",
+                id: "../cancel-preview"
+            )
+        }
+        await #expect(throws: BookingError.invalidResponse) {
+            _ = try await client.cancelGuestBooking(
+                bearerToken: "token",
+                id: "bad/id"
+            )
+        }
+    }
+
+    @Test("fetchGuestTrips supports optional group query parameter")
+    func fetchGuestTripsSendsOptionalGroupQuery() async throws {
+        let baseURL = try makeBookingBaseURL()
+        let captured = CapturedBookingRequestBox()
+        let trip = makeSampleGuestBookingSummary(status: .confirmed)
+        let responseBody = try JSONEncoder().encode(GuestTripsResponse(trips: [trip]))
+
+        let client = APIClient(baseURL: baseURL) { request in
+            await captured.store(request)
+            let url = try #require(request.url)
+            let response = try makeBookingHTTPResponse(url: url, statusCode: 200)
+            return (responseBody, response)
+        }
+
+        let grouped = try await client.fetchGuestTrips(bearerToken: "guest-token", group: .upcoming)
+        #expect(grouped.trips == [trip])
+        let groupedReq = try #require(await captured.request)
+        #expect(groupedReq.httpMethod == "GET")
+        #expect(groupedReq.url?.path == "/api/v1/bookings/trips")
+        #expect(groupedReq.url?.query == "group=upcoming")
+        #expect(groupedReq.value(forHTTPHeaderField: "Authorization") == "Bearer guest-token")
+        #expect(groupedReq.httpShouldHandleCookies == false)
+
+        _ = try await client.fetchGuestTrips(bearerToken: "guest-token")
+        let allReq = try #require(await captured.request)
+        #expect(allReq.url?.path == "/api/v1/bookings/trips")
+        #expect(allReq.url?.query == nil)
+    }
+
+    @Test(
+        "RemoteBookingRepository fetches cancel preview and cancels guest booking with optional trimmed reason"
+    )
+    func remoteBookingRepositoryCancelPreviewAndCancel() async throws {
+        let baseURL = try makeBookingBaseURL()
+        let captured = CapturedBookingRequestBox()
+        let expectedPreview = CancelBookingPreview(
+            bookingID: sampleBookingID,
+            status: .confirmed,
+            cancellationPolicy: .flexible,
+            cancelPenaltyType: .freeCancel,
+            cancelPenaltyCents: 0,
+            totalPriceCents: 38_500,
+            nightlyPriceSnapshotCents: 12_000,
+            freeCancelDeadline: "2027-06-09T00:00:00.000Z",
+            evaluatedAt: "2027-06-07T10:00:00.000Z"
+        )
+        let previewData = try JSONEncoder().encode(
+            CancelBookingPreviewResponse(preview: expectedPreview)
+        )
+        let cancelledBooking = GuestBookingDetail(
+            id: sampleBookingID,
+            listingID: sampleBookingListingID,
+            guestID: sampleBookingGuestID,
+            checkIn: "2027-06-10",
+            checkOut: "2027-06-13",
+            nights: 3,
+            guestsCount: 2,
+            nightlyPriceSnapshotCents: 12_000,
+            cleaningFeeSnapshotCents: 2_500,
+            totalPriceCents: 38_500,
+            cancellationPolicySnapshot: .flexible,
+            status: .cancelledByGuest,
+            expiresAt: "2027-06-09T14:30:00.000Z",
+            createdAt: "2027-06-08T14:30:00.000Z",
+            listing: makeSampleBookingListingSummary(),
+            host: makeSampleBookingHost(),
+            cancelReason: "Plans changed.",
+            cancelPenaltyType: .freeCancel,
+            cancelPenaltyCents: 0,
+            cancelledAt: "2027-06-07T10:05:00.000Z",
+            updatedAt: "2027-06-07T10:05:00.000Z"
+        )
+        let cancelData = try JSONEncoder().encode(
+            BookingRequestResponse(booking: cancelledBooking)
+        )
+
+        let client = APIClient(baseURL: baseURL) { request in
+            await captured.store(request)
+            let url = try #require(request.url)
+            let response = try makeBookingHTTPResponse(url: url, statusCode: 200)
+            if url.path.hasSuffix("/cancel-preview") {
+                return (previewData, response)
+            }
+            return (cancelData, response)
+        }
+        let repo = RemoteBookingRepository(
+            apiClient: client,
+            tokenStore: StaticTokenStore(token: "guest-token")
+        )
+
+        let preview = try await repo.fetchGuestBookingCancelPreview(id: sampleBookingID)
+        #expect(preview == expectedPreview)
+        let previewReq = try #require(await captured.request)
+        #expect(previewReq.httpMethod == "GET")
+        #expect(previewReq.url?.path == "/api/v1/bookings/\(sampleBookingID)/cancel-preview")
+        #expect(previewReq.value(forHTTPHeaderField: "Authorization") == "Bearer guest-token")
+        #expect(previewReq.httpShouldHandleCookies == false)
+
+        let cancelledWithReason = try await repo.cancelGuestBooking(
+            id: sampleBookingID,
+            reason: "  Plans changed.  "
+        )
+        #expect(cancelledWithReason.status == .cancelledByGuest)
+        #expect(cancelledWithReason.cancelPenaltyType == .freeCancel)
+        #expect(cancelledWithReason.cancelPenaltyCents == 0)
+        #expect(cancelledWithReason.hasUnlockedAddress == false)
+        let cancelReq = try #require(await captured.request)
+        #expect(cancelReq.httpMethod == "POST")
+        #expect(cancelReq.url?.path == "/api/v1/bookings/\(sampleBookingID)/cancel")
+        let sentBody = try #require(cancelReq.httpBody)
+        let decodedPayload = try JSONDecoder().decode(
+            GuestCancelBookingPayload.self,
+            from: sentBody
+        )
+        #expect(decodedPayload.cancelReason == "Plans changed.")
+
+        // Blank or omitted reason omits the request body cleanly.
+        _ = try await repo.cancelGuestBooking(id: sampleBookingID, reason: "   ")
+        let blankReq = try #require(await captured.request)
+        #expect(blankReq.httpBody == nil)
+
+        let anyRepo: any BookingRepository = repo
+        _ = try await anyRepo.cancelGuestBooking(id: sampleBookingID)
+        let defaultReq = try #require(await captured.request)
+        #expect(defaultReq.httpBody == nil)
+    }
+
+    @Test("Guest cancel preview and cancel map 400, 409, 401, and offline network errors")
+    func guestCancelMapsErrorResponses() async throws {
+        let baseURL = try makeBookingBaseURL()
+        let invalidStateJSON = """
+            {
+              "error": {
+                "code": "BOOKING_INVALID_STATE",
+                "message": "Completed bookings cannot be cancelled.",
+                "details": { "status": "completed" }
+              }
+            }
+            """
+        let conflictClient = APIClient(baseURL: baseURL) { request in
+            let url = try #require(request.url)
+            return (
+                Data(invalidStateJSON.utf8),
+                try makeBookingHTTPResponse(url: url, statusCode: 409)
+            )
+        }
+
+        do {
+            _ = try await conflictClient.fetchGuestBookingCancelPreview(
+                bearerToken: "guest-token",
+                id: sampleBookingID
+            )
+            Issue.record("Expected BookingError.conflict")
+        } catch let error as BookingError {
+            #expect(error.errorCode == "BOOKING_INVALID_STATE")
+            #expect(error.statusCode == 409)
+            #expect(error.userMessage == "Completed bookings cannot be cancelled.")
+        }
+
+        let validationJSON = """
+            {
+              "error": {
+                "code": "VALIDATION_ERROR",
+                "message": "Validation failed.",
+                "details": {
+                  "issues": [
+                    { "path": "cancel_reason", "message": "Reason must be 500 characters or fewer." }
+                  ]
+                }
+              }
+            }
+            """
+        let validationClient = APIClient(baseURL: baseURL) { request in
+            let url = try #require(request.url)
+            return (
+                Data(validationJSON.utf8),
+                try makeBookingHTTPResponse(url: url, statusCode: 400)
+            )
+        }
+
+        do {
+            _ = try await validationClient.cancelGuestBooking(
+                bearerToken: "guest-token",
+                id: sampleBookingID,
+                payload: GuestCancelBookingPayload(cancelReason: String(repeating: "a", count: 501))
+            )
+            Issue.record("Expected BookingError.serverError")
+        } catch let error as BookingError {
+            #expect(error.statusCode == 400)
+            #expect(error.errorCode == "VALIDATION_ERROR")
+            #expect(error.fieldErrors["cancel_reason"] == "Reason must be 500 characters or fewer.")
+        }
+
+        let missingTokenRepo = RemoteBookingRepository(
+            apiClient: conflictClient,
+            tokenStore: StaticTokenStore(token: nil)
+        )
+        await #expect(throws: BookingError.unauthorized) {
+            _ = try await missingTokenRepo.fetchGuestBookingCancelPreview(id: sampleBookingID)
+        }
+        await #expect(throws: BookingError.unauthorized) {
+            _ = try await missingTokenRepo.cancelGuestBooking(id: sampleBookingID)
+        }
+
+        let offlineClient = APIClient(baseURL: baseURL) { _ in
+            throw URLError(.notConnectedToInternet)
+        }
+        await #expect(throws: BookingError.networkUnavailable) {
+            _ = try await offlineClient.cancelGuestBooking(
+                bearerToken: "guest-token",
+                id: sampleBookingID
             )
         }
     }

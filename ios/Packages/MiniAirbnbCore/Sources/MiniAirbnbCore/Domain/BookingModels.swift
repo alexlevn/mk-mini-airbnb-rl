@@ -35,6 +35,48 @@ public enum BookingStatus: String, Codable, CaseIterable, Equatable, Hashable, S
     }
 }
 
+public enum BookingStatusGroup: String, Codable, CaseIterable, Equatable, Hashable, Sendable,
+    Identifiable
+{
+    case pending
+    case upcoming
+    case completed
+    case cancelled
+
+    public var id: String { rawValue }
+
+    public var displayLabel: String {
+        switch self {
+        case .pending:
+            return "Pending"
+        case .upcoming:
+            return "Upcoming"
+        case .completed:
+            return "Completed"
+        case .cancelled:
+            return "Cancelled"
+        }
+    }
+
+    public func matches(_ status: BookingStatus) -> Bool {
+        switch self {
+        case .pending:
+            return status == .pending
+        case .upcoming:
+            return status == .confirmed
+        case .completed:
+            return status == .completed
+        case .cancelled:
+            switch status {
+            case .cancelledByGuest, .cancelledByHost, .declined, .expired:
+                return true
+            case .pending, .confirmed, .completed:
+                return false
+            }
+        }
+    }
+}
+
 public enum CancelPenaltyType: String, Codable, CaseIterable, Equatable, Hashable, Sendable,
     Identifiable
 {
@@ -471,6 +513,88 @@ public struct DeclineHostBookingPayload: Codable, Equatable, Hashable, Sendable 
     }
 }
 
+public struct CancelBookingPreview: Codable, Equatable, Hashable, Sendable {
+    public let bookingID: String
+    public let status: BookingStatus
+    public let cancellationPolicy: CancellationPolicy
+    public let cancelPenaltyType: CancelPenaltyType
+    public let cancelPenaltyCents: Int
+    public let totalPriceCents: Int
+    public let nightlyPriceSnapshotCents: Int
+    public let freeCancelDeadline: String?
+    public let evaluatedAt: String
+
+    enum CodingKeys: String, CodingKey {
+        case bookingID = "booking_id"
+        case status
+        case cancellationPolicy = "cancellation_policy"
+        case cancelPenaltyType = "cancel_penalty_type"
+        case cancelPenaltyCents = "cancel_penalty_cents"
+        case totalPriceCents = "total_price_cents"
+        case nightlyPriceSnapshotCents = "nightly_price_snapshot_cents"
+        case freeCancelDeadline = "free_cancel_deadline"
+        case evaluatedAt = "evaluated_at"
+    }
+
+    public init(
+        bookingID: String,
+        status: BookingStatus,
+        cancellationPolicy: CancellationPolicy,
+        cancelPenaltyType: CancelPenaltyType,
+        cancelPenaltyCents: Int,
+        totalPriceCents: Int,
+        nightlyPriceSnapshotCents: Int,
+        freeCancelDeadline: String? = nil,
+        evaluatedAt: String
+    ) {
+        self.bookingID = bookingID
+        self.status = status
+        self.cancellationPolicy = cancellationPolicy
+        self.cancelPenaltyType = cancelPenaltyType
+        self.cancelPenaltyCents = cancelPenaltyCents
+        self.totalPriceCents = totalPriceCents
+        self.nightlyPriceSnapshotCents = nightlyPriceSnapshotCents
+        self.freeCancelDeadline = freeCancelDeadline
+        self.evaluatedAt = evaluatedAt
+    }
+}
+
+public struct CancelBookingPreviewResponse: Codable, Equatable, Hashable, Sendable {
+    public let preview: CancelBookingPreview
+
+    public init(preview: CancelBookingPreview) {
+        self.preview = preview
+    }
+}
+
+public struct GuestCancelBookingPayload: Codable, Equatable, Hashable, Sendable {
+    public static let maxCancelReasonLength = 500
+
+    public let cancelReason: String?
+
+    enum CodingKeys: String, CodingKey {
+        case cancelReason = "cancel_reason"
+    }
+
+    public init(cancelReason: String? = nil) {
+        self.cancelReason = cancelReason
+    }
+}
+
+public struct HostCancelBookingPayload: Codable, Equatable, Hashable, Sendable {
+    public static let maxCancelReasonLength = 500
+
+    public let cancelReason: String
+
+    enum CodingKeys: String, CodingKey {
+        case cancelReason = "cancel_reason"
+    }
+
+    public init(cancelReason: String) {
+        self.cancelReason = cancelReason
+    }
+}
+
 public struct CreateBookingPayload: Codable, Equatable, Hashable, Sendable {
     public static let maxGuestNoteLength = 500
 
@@ -562,7 +686,7 @@ public enum BookingError: Error, Equatable, Sendable {
             case "BOOKING_EXPIRED":
                 return "This booking request has expired and can no longer be updated."
             case "BOOKING_INVALID_STATE":
-                return "This booking request is no longer pending."
+                return "This booking can no longer be updated."
             default:
                 return "Selected dates are no longer available."
             }

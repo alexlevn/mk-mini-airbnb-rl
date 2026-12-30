@@ -90,6 +90,20 @@ public enum CancellationPolicy: String, Codable, CaseIterable, Equatable, Hashab
             return "Strict"
         }
     }
+
+    public var policyDescription: String {
+        switch self {
+        case .flexible:
+            return
+                "Free cancellation up to 24 hours before check-in (UTC); late cancellation is 100% of the first night."
+        case .moderate:
+            return
+                "Free cancellation up to 5 days before check-in (UTC); late cancellation is 50% of the total stay."
+        case .strict:
+            return
+                "Free cancellation within 48 hours of booking and at least 14 days before check-in (UTC); otherwise 100% of the total stay."
+        }
+    }
 }
 
 public enum ListingStatus: String, Codable, CaseIterable, Equatable, Hashable, Sendable,

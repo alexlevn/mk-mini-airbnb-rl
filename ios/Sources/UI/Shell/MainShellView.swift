@@ -716,6 +716,14 @@ private final class PreviewBookingRepository: BookingRepository, Sendable {
     func fetchGuestBookingDetail(id: String) async throws -> GuestBookingDetail {
         throw BookingError.notFound
     }
+
+    func fetchGuestBookingCancelPreview(id: String) async throws -> CancelBookingPreview {
+        throw BookingError.notFound
+    }
+
+    func cancelGuestBooking(id: String, reason: String?) async throws -> GuestBookingDetail {
+        throw BookingError.notFound
+    }
 }
 
 private final class PreviewHostBookingRepository: HostBookingRepository, Sendable {
@@ -736,6 +744,10 @@ private final class PreviewHostBookingRepository: HostBookingRepository, Sendabl
     }
 
     func declineHostBooking(id: String, reason: String?) async throws -> HostBookingDetail {
+        throw BookingError.notFound
+    }
+
+    func cancelHostBooking(id: String, reason: String) async throws -> HostBookingDetail {
         throw BookingError.notFound
     }
 }
