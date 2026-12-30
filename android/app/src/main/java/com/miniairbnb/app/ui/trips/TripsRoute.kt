@@ -74,7 +74,8 @@ fun TripsRoute(
             onNavigateBack = clearSelection,
             modifier = modifier,
             initialBooking = initialDetailBooking?.takeIf { it.id == activeBookingId },
-            justCreated = selectedJustCreated
+            justCreated = selectedJustCreated,
+            onBookingUpdated = viewModel::prependOrUpdate
         )
     } else if (pendingOpenBooking != null) {
         // Hold one frame while pendingOpenBooking transitions straight into TripDetailRoute.
@@ -83,6 +84,7 @@ fun TripsRoute(
         TripsScreen(
             uiState = uiState,
             resolveMediaUrl = viewModel::resolveMediaUrl,
+            onSelectFilter = viewModel::selectFilter,
             onSelectTrip = { trip ->
                 selectedBookingId = trip.id
                 initialDetailBooking = null

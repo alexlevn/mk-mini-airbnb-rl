@@ -13,20 +13,26 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Warning
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -34,6 +40,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -48,10 +55,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -61,8 +70,11 @@ import coil3.compose.AsyncImagePainter
 import com.miniairbnb.app.R
 import com.miniairbnb.app.domain.BookingListingSummary
 import com.miniairbnb.app.domain.BookingStatus
+import com.miniairbnb.app.domain.CancelBookingPreview
+import com.miniairbnb.app.domain.CancelPenaltyType
 import com.miniairbnb.app.domain.CancellationPolicy
 import com.miniairbnb.app.domain.GuestBookingDetail
+import com.miniairbnb.app.domain.MAX_CANCEL_REASON_LENGTH
 import com.miniairbnb.app.domain.PropertyType
 import com.miniairbnb.app.domain.PublicListingHost
 import com.miniairbnb.app.domain.formatIsoDate
@@ -80,10 +92,16 @@ fun TripDetailScreen(
     onNavigateBack: () -> Unit,
     onRefresh: () -> Unit,
     onRetry: () -> Unit,
+    onBeginCancel: () -> Unit,
+    onCancelReasonChange: (String) -> Unit,
+    onDismissCancel: () -> Unit,
+    onSubmitCancel: () -> Unit,
+    onRetryCancel: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val focusManager = LocalFocusManager.current
     val booking = uiState.booking
-    val isBusy = uiState.isLoading || uiState.isRefreshing
+    val isBusy = uiState.isLoading || uiState.isRefreshing || uiState.isSubmittingCancel
     val unlockedAddress = remember(booking?.status, booking?.fullAddress) {
         if (booking?.hasUnlockedAddress == true) {
             booking.fullAddress?.trim()?.takeIf { it.isNotEmpty() }
@@ -118,7 +136,10 @@ fun TripDetailScreen(
             },
             actions = {
                 TextButton(
-                    onClick = onRefresh,
+                    onClick = {
+                        focusManager.clearFocus()
+                        onRefresh()
+                    },
                     enabled = !isBusy,
                     modifier = Modifier.heightIn(min = 48.dp)
                 ) {
@@ -154,7 +175,8 @@ fun TripDetailScreen(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1f),
+                .weight(1f)
+                .imePadding(),
             contentAlignment = Alignment.TopCenter
         ) {
             LazyColumn(
@@ -188,7 +210,12 @@ fun TripDetailScreen(
                     }
 
                     booking != null -> {
-                        if (justCreated) {
+                        val infoMessage = uiState.infoMessage
+                        if (infoMessage != null) {
+                            item(key = "info_banner", contentType = "banner") {
+                                TripDetailCancelSuccessBanner(message = infoMessage)
+                            }
+                        } else if (justCreated) {
                             item(key = "created_banner", contentType = "banner") {
                                 TripDetailCreatedBanner()
                             }
@@ -201,13 +228,42 @@ fun TripDetailScreen(
                                     isNetworkError = uiState.isNetworkError,
                                     showRetry = uiState.canRetry || uiState.isNetworkError,
                                     isRetrying = isBusy,
-                                    onRetry = onRetry
+                                    onRetry = {
+                                        focusManager.clearFocus()
+                                        onRetry()
+                                    }
+                                )
+                            }
+                        }
+
+                        val closedCancelError = uiState.cancelBannerError
+                        if (closedCancelError != null && !uiState.isCancelSectionVisible) {
+                            item(key = "cancel_error_banner", contentType = "error_banner") {
+                                TripsErrorBanner(
+                                    message = closedCancelError,
+                                    isNetworkError = uiState.isCancelNetworkError,
+                                    showRetry = uiState.canRetryCancel || uiState.isCancelNetworkError,
+                                    isRetrying = uiState.isLoadingCancelPreview || uiState.isSubmittingCancel,
+                                    onRetry = {
+                                        focusManager.clearFocus()
+                                        onRetryCancel()
+                                    }
                                 )
                             }
                         }
 
                         item(key = "status", contentType = "status") {
                             TripDetailStatusCard(booking = booking)
+                        }
+
+                        booking.cancelPenaltyType?.let { penaltyType ->
+                            item(key = "cancellation_outcome", contentType = "cancellation_outcome") {
+                                TripDetailCancellationOutcomeCard(
+                                    penaltyType = penaltyType,
+                                    penaltyCents = booking.cancelPenaltyCents ?: 0L,
+                                    policy = booking.cancellationPolicySnapshot
+                                )
+                            }
                         }
 
                         item(key = "stay", contentType = "stay") {
@@ -256,6 +312,37 @@ fun TripDetailScreen(
                                 policy = booking.cancellationPolicySnapshot
                             )
                         }
+
+                        if (uiState.canCancelBooking) {
+                            item(key = "cancel_section", contentType = "cancel_section") {
+                                if (uiState.isCancelSectionVisible) {
+                                    TripDetailCancelFlowCard(
+                                        uiState = uiState,
+                                        onCancelReasonChange = onCancelReasonChange,
+                                        onDismissCancel = {
+                                            focusManager.clearFocus()
+                                            onDismissCancel()
+                                        },
+                                        onSubmitCancel = {
+                                            focusManager.clearFocus()
+                                            onSubmitCancel()
+                                        },
+                                        onRetryCancel = {
+                                            focusManager.clearFocus()
+                                            onRetryCancel()
+                                        }
+                                    )
+                                } else {
+                                    TripDetailCancelTriggerCard(
+                                        isEnabled = !isBusy,
+                                        onBeginCancel = {
+                                            focusManager.clearFocus()
+                                            onBeginCancel()
+                                        }
+                                    )
+                                }
+                            }
+                        }
                     }
 
                     uiState.isLoading -> {
@@ -271,7 +358,10 @@ fun TripDetailScreen(
                                 isNetworkError = uiState.isNetworkError,
                                 showRetry = uiState.canRetry || uiState.isNetworkError,
                                 isRetrying = isBusy,
-                                onRetry = onRetry
+                                onRetry = {
+                                    focusManager.clearFocus()
+                                    onRetry()
+                                }
                             )
                         }
                     }
@@ -370,6 +460,33 @@ private fun TripDetailCreatedBanner() {
 }
 
 @Composable
+private fun TripDetailCancelSuccessBanner(message: String) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.small,
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp)
+                .semantics(mergeDescendants = true) {},
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(
+                text = stringResource(R.string.trips_detail_cancel_success_title),
+                style = MaterialTheme.typography.labelLarge
+            )
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodyMedium
+            )
+        }
+    }
+}
+
+@Composable
 private fun TripDetailStatusCard(booking: GuestBookingDetail) {
     val formattedCreatedAt = remember(booking.createdAt) {
         formatUtcTimestamp(booking.createdAt) ?: booking.createdAt
@@ -383,6 +500,11 @@ private fun TripDetailStatusCard(booking: GuestBookingDetail) {
     }
     val formattedConfirmedAt = remember(booking.confirmedAt) {
         booking.confirmedAt?.trim()?.takeIf { it.isNotEmpty() }?.let { raw ->
+            formatUtcTimestamp(raw) ?: raw
+        }
+    }
+    val formattedCancelledAt = remember(booking.cancelledAt) {
+        booking.cancelledAt?.trim()?.takeIf { it.isNotEmpty() }?.let { raw ->
             formatUtcTimestamp(raw) ?: raw
         }
     }
@@ -435,6 +557,98 @@ private fun TripDetailStatusCard(booking: GuestBookingDetail) {
                 )
             }
         }
+
+        if (formattedCancelledAt != null) {
+            Row(
+                modifier = Modifier.semantics(mergeDescendants = true) {},
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Close,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.size(16.dp)
+                )
+                Text(
+                    text = stringResource(R.string.trips_detail_cancelled_at, formattedCancelledAt),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TripDetailCancellationOutcomeCard(
+    penaltyType: CancelPenaltyType,
+    penaltyCents: Long,
+    policy: CancellationPolicy
+) {
+    val formattedPenalty = remember(penaltyCents) { formatUsdCents(penaltyCents) }
+    val policyLabelLower = stringResource(tripCancellationPolicyLabelRes(policy)).lowercase(Locale.US)
+    val isFree = penaltyType == CancelPenaltyType.FREE_CANCEL
+    val summaryText = if (isFree) {
+        stringResource(R.string.trips_detail_penalty_free_summary, formattedPenalty)
+    } else {
+        stringResource(R.string.trips_detail_penalty_late_summary, formattedPenalty)
+    }
+    val detailNote = if (isFree) {
+        stringResource(R.string.trips_detail_penalty_free_note)
+    } else {
+        stringResource(R.string.trips_detail_penalty_late_note, policyLabelLower)
+    }
+    val panelContainerColor = if (isFree) {
+        MaterialTheme.colorScheme.secondaryContainer
+    } else {
+        MaterialTheme.colorScheme.errorContainer
+    }
+    val panelContentColor = if (isFree) {
+        MaterialTheme.colorScheme.onSecondaryContainer
+    } else {
+        MaterialTheme.colorScheme.onErrorContainer
+    }
+    val icon = if (isFree) Icons.Filled.Check else Icons.Outlined.Warning
+
+    TripCardContainer {
+        Text(
+            text = stringResource(R.string.trips_detail_penalty_section_title),
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = MaterialTheme.shapes.small,
+            color = panelContainerColor,
+            contentColor = panelContentColor
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                    .semantics(mergeDescendants = true) {},
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Text(
+                    text = summaryText,
+                    style = MaterialTheme.typography.labelLarge
+                )
+            }
+        }
+
+        Text(
+            text = detailNote,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }
 
@@ -871,6 +1085,364 @@ private fun TripDetailCancellationPolicyCard(policy: CancellationPolicy) {
 }
 
 @Composable
+private fun TripDetailCancelTriggerCard(isEnabled: Boolean, onBeginCancel: () -> Unit) {
+    TripCardContainer {
+        Column(
+            modifier = Modifier.semantics(mergeDescendants = true) {},
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(
+                text = stringResource(R.string.trips_detail_cancel_card_title),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = stringResource(R.string.trips_detail_cancel_card_subtitle),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
+        val borderColor = if (isEnabled) {
+            MaterialTheme.colorScheme.error
+        } else {
+            MaterialTheme.colorScheme.outline
+        }
+        OutlinedButton(
+            onClick = onBeginCancel,
+            enabled = isEnabled,
+            border = BorderStroke(1.dp, borderColor),
+            colors = ButtonDefaults.outlinedButtonColors(
+                contentColor = MaterialTheme.colorScheme.error
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+        ) {
+            Text(
+                text = stringResource(R.string.trips_detail_cancel_action_open),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun TripDetailCancelFlowCard(
+    uiState: TripDetailUiState,
+    onCancelReasonChange: (String) -> Unit,
+    onDismissCancel: () -> Unit,
+    onSubmitCancel: () -> Unit,
+    onRetryCancel: () -> Unit
+) {
+    val preview = uiState.cancelPreview
+    val isSubmitting = uiState.isSubmittingCancel
+    val isLoadingPreview = uiState.isLoadingCancelPreview
+
+    TripCardContainer {
+        Text(
+            text = stringResource(R.string.trips_detail_cancel_card_title),
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+
+        if (isLoadingPreview) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 4.dp)
+                    .semantics(mergeDescendants = true) {},
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(20.dp),
+                    strokeWidth = 2.dp,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Text(
+                    text = stringResource(R.string.trips_detail_cancel_preview_loading),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
+        uiState.cancelBannerError?.let { error ->
+            TripsErrorBanner(
+                message = error,
+                isNetworkError = uiState.isCancelNetworkError,
+                showRetry = uiState.canRetryCancel || uiState.isCancelNetworkError,
+                isRetrying = isLoadingPreview || isSubmitting,
+                onRetry = onRetryCancel
+            )
+        }
+
+        if (preview != null) {
+            TripDetailCancelPreviewSummary(preview = preview)
+
+            val trimmedLength = uiState.cancelReasonInput.trim().length
+            val hasInvalidChars = uiState.cancelReasonInput.contains('\u0000')
+            val isOverLimit = trimmedLength > MAX_CANCEL_REASON_LENGTH
+            val inlineError = when {
+                uiState.cancelValidationError != null -> uiState.cancelValidationError
+                hasInvalidChars -> stringResource(R.string.trips_detail_cancel_reason_invalid_chars)
+                isOverLimit -> pluralStringResource(
+                    id = R.plurals.trips_detail_cancel_reason_too_long,
+                    count = MAX_CANCEL_REASON_LENGTH,
+                    MAX_CANCEL_REASON_LENGTH
+                )
+                else -> null
+            }
+            val counterDescription = pluralStringResource(
+                id = R.plurals.booking_request_note_counter_desc,
+                count = trimmedLength,
+                trimmedLength,
+                MAX_CANCEL_REASON_LENGTH
+            )
+
+            OutlinedTextField(
+                value = uiState.cancelReasonInput,
+                onValueChange = onCancelReasonChange,
+                enabled = !isSubmitting,
+                modifier = Modifier.fillMaxWidth(),
+                label = {
+                    Text(text = stringResource(R.string.trips_detail_cancel_reason_label))
+                },
+                placeholder = {
+                    Text(text = stringResource(R.string.trips_detail_cancel_reason_placeholder))
+                },
+                isError = inlineError != null,
+                minLines = 2,
+                maxLines = 4,
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                supportingText = {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        Text(
+                            text = inlineError ?: pluralStringResource(
+                                id = R.plurals.trips_detail_cancel_reason_helper,
+                                count = MAX_CANCEL_REASON_LENGTH,
+                                MAX_CANCEL_REASON_LENGTH
+                            ),
+                            modifier = Modifier.weight(1f)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = stringResource(
+                                R.string.booking_request_note_counter,
+                                trimmedLength,
+                                MAX_CANCEL_REASON_LENGTH
+                            ),
+                            modifier = Modifier.semantics { contentDescription = counterDescription },
+                            maxLines = 1
+                        )
+                    }
+                }
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Button(
+                    onClick = onSubmitCancel,
+                    enabled = !isSubmitting && !isLoadingPreview && !isOverLimit && !hasInvalidChars,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                ) {
+                    if (isSubmitting) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.onError
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                    }
+                    Text(
+                        text = stringResource(
+                            if (isSubmitting) {
+                                R.string.trips_detail_cancel_action_submitting
+                            } else {
+                                R.string.trips_detail_cancel_action_confirm
+                            }
+                        ),
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                OutlinedButton(
+                    onClick = onDismissCancel,
+                    enabled = !isSubmitting,
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.trips_detail_cancel_action_keep),
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        } else {
+            OutlinedButton(
+                onClick = onDismissCancel,
+                enabled = !isSubmitting,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.trips_detail_cancel_action_keep),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TripDetailCancelPreviewSummary(preview: CancelBookingPreview) {
+    val isFree = preview.cancelPenaltyType == CancelPenaltyType.FREE_CANCEL
+    val formattedPenalty = remember(preview.cancelPenaltyCents) {
+        formatUsdCents(preview.cancelPenaltyCents)
+    }
+    val formattedTotal = remember(preview.totalPriceCents) {
+        formatUsdCents(preview.totalPriceCents)
+    }
+    val policyLabelLower = stringResource(
+        tripCancellationPolicyLabelRes(preview.cancellationPolicy)
+    ).lowercase(Locale.US)
+    val feeSummary = if (isFree) {
+        formattedPenalty
+    } else {
+        stringResource(
+            R.string.trips_detail_cancel_preview_fee_of_total,
+            formattedPenalty,
+            formattedTotal
+        )
+    }
+    val explanationText = when {
+        preview.status == BookingStatus.PENDING ->
+            stringResource(R.string.trips_detail_cancel_preview_pending_note)
+        isFree ->
+            stringResource(R.string.trips_detail_cancel_preview_free_note, policyLabelLower)
+        else ->
+            stringResource(
+                R.string.trips_detail_cancel_preview_late_note,
+                formattedPenalty,
+                formattedTotal,
+                policyLabelLower
+            )
+    }
+    val formattedDeadline = remember(preview.freeCancelDeadline) {
+        preview.freeCancelDeadline?.trim()?.takeIf { it.isNotEmpty() }?.let { raw ->
+            formatUtcTimestamp(raw) ?: raw
+        }
+    }
+    val formattedEvaluatedAt = remember(preview.evaluatedAt) {
+        formatUtcTimestamp(preview.evaluatedAt) ?: preview.evaluatedAt
+    }
+    val panelContainerColor = if (isFree) {
+        MaterialTheme.colorScheme.secondaryContainer
+    } else {
+        MaterialTheme.colorScheme.errorContainer
+    }
+    val panelContentColor = if (isFree) {
+        MaterialTheme.colorScheme.onSecondaryContainer
+    } else {
+        MaterialTheme.colorScheme.onErrorContainer
+    }
+
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.small,
+        color = panelContainerColor,
+        contentColor = panelContentColor
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp)
+                .semantics(mergeDescendants = true) {},
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = if (isFree) Icons.Filled.Check else Icons.Outlined.Warning,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = stringResource(
+                            if (isFree) {
+                                R.string.trips_detail_cancel_preview_free_title
+                            } else {
+                                R.string.trips_detail_cancel_preview_late_title
+                            }
+                        ),
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = feeSummary,
+                    style = MaterialTheme.typography.titleMedium,
+                    textAlign = TextAlign.End
+                )
+            }
+
+            Text(
+                text = explanationText,
+                style = MaterialTheme.typography.bodyMedium
+            )
+
+            if (formattedDeadline != null) {
+                Text(
+                    text = stringResource(
+                        R.string.trips_detail_cancel_preview_deadline,
+                        formattedDeadline
+                    ),
+                    style = MaterialTheme.typography.labelMedium
+                )
+            }
+
+            Text(
+                text = stringResource(
+                    R.string.trips_detail_cancel_preview_evaluated_at,
+                    formattedEvaluatedAt
+                ),
+                style = MaterialTheme.typography.labelMedium
+            )
+        }
+    }
+}
+
+@Composable
 private fun TripDetailKeyValueRow(label: String, value: String) {
     Row(
         modifier = Modifier
@@ -959,7 +1531,12 @@ private fun TripDetailScreenLightPreview() {
             resolveMediaUrl = { null },
             onNavigateBack = {},
             onRefresh = {},
-            onRetry = {}
+            onRetry = {},
+            onBeginCancel = {},
+            onCancelReasonChange = {},
+            onDismissCancel = {},
+            onSubmitCancel = {},
+            onRetryCancel = {}
         )
     }
 }
@@ -1016,7 +1593,12 @@ private fun TripDetailScreenDarkPreview() {
             resolveMediaUrl = { null },
             onNavigateBack = {},
             onRefresh = {},
-            onRetry = {}
+            onRetry = {},
+            onBeginCancel = {},
+            onCancelReasonChange = {},
+            onDismissCancel = {},
+            onSubmitCancel = {},
+            onRetryCancel = {}
         )
     }
 }
@@ -1075,7 +1657,153 @@ private fun TripDetailScreenConfirmedPreview() {
             resolveMediaUrl = { null },
             onNavigateBack = {},
             onRefresh = {},
-            onRetry = {}
+            onRetry = {},
+            onBeginCancel = {},
+            onCancelReasonChange = {},
+            onDismissCancel = {},
+            onSubmitCancel = {},
+            onRetryCancel = {}
+        )
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun TripDetailScreenCancelPreviewLightPreview() {
+    val sampleBooking = GuestBookingDetail(
+        id = "bkg-4",
+        listingId = "lst-1",
+        guestId = "usr-1",
+        checkIn = "2027-06-10",
+        checkOut = "2027-06-13",
+        nights = 3,
+        guestsCount = 2,
+        nightlyPriceSnapshotCents = 14_500L,
+        cleaningFeeSnapshotCents = 3_500L,
+        totalPriceCents = 47_000L,
+        cancellationPolicySnapshot = CancellationPolicy.MODERATE,
+        status = BookingStatus.CONFIRMED,
+        expiresAt = "2027-06-08T15:30:00.000Z",
+        createdAt = "2027-06-07T15:30:00.000Z",
+        listing = BookingListingSummary(
+            id = "lst-1",
+            title = "Sunlit Loft near South Congress",
+            propertyType = PropertyType.APARTMENT,
+            city = "Austin",
+            neighborhood = "South Congress",
+            coverPhotoUrl = null
+        ),
+        host = PublicListingHost(
+            id = "usr-host-1",
+            fullName = "Jordan Lee",
+            avatarUrl = null
+        ),
+        guestNote = null,
+        hostDeclineReason = null,
+        cancelReason = null,
+        cancelPenaltyType = null,
+        cancelPenaltyCents = null,
+        confirmedAt = "2027-06-07T18:15:00.000Z",
+        cancelledAt = null,
+        updatedAt = "2027-06-07T18:15:00.000Z",
+        fullAddress = "1420 South Congress Ave, Unit 4B, Austin, TX 78704",
+        checkInInstructions = null
+    )
+    val samplePreview = CancelBookingPreview(
+        bookingId = sampleBooking.id,
+        status = BookingStatus.CONFIRMED,
+        cancellationPolicy = CancellationPolicy.MODERATE,
+        cancelPenaltyType = CancelPenaltyType.LATE_CANCEL,
+        cancelPenaltyCents = 23_500L,
+        totalPriceCents = 47_000L,
+        nightlyPriceSnapshotCents = 14_500L,
+        freeCancelDeadline = "2027-06-05T00:00:00.000Z",
+        evaluatedAt = "2027-06-08T12:00:00.000Z"
+    )
+
+    MiniAirbnbTheme {
+        TripDetailScreen(
+            uiState = TripDetailUiState(
+                bookingId = sampleBooking.id,
+                booking = sampleBooking,
+                hasLoaded = true,
+                isCancelSectionVisible = true,
+                cancelPreview = samplePreview,
+                cancelReasonInput = "Flight rescheduled by airline."
+            ),
+            justCreated = false,
+            resolveMediaUrl = { null },
+            onNavigateBack = {},
+            onRefresh = {},
+            onRetry = {},
+            onBeginCancel = {},
+            onCancelReasonChange = {},
+            onDismissCancel = {},
+            onSubmitCancel = {},
+            onRetryCancel = {}
+        )
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun TripDetailScreenCancelledDarkPreview() {
+    val sampleBooking = GuestBookingDetail(
+        id = "bkg-5",
+        listingId = "lst-1",
+        guestId = "usr-1",
+        checkIn = "2027-06-10",
+        checkOut = "2027-06-13",
+        nights = 3,
+        guestsCount = 2,
+        nightlyPriceSnapshotCents = 14_500L,
+        cleaningFeeSnapshotCents = 3_500L,
+        totalPriceCents = 47_000L,
+        cancellationPolicySnapshot = CancellationPolicy.FLEXIBLE,
+        status = BookingStatus.CANCELLED_BY_GUEST,
+        expiresAt = "2027-06-08T15:30:00.000Z",
+        createdAt = "2027-06-01T15:30:00.000Z",
+        listing = BookingListingSummary(
+            id = "lst-1",
+            title = "Sunlit Loft near South Congress",
+            propertyType = PropertyType.APARTMENT,
+            city = "Austin",
+            neighborhood = "South Congress",
+            coverPhotoUrl = null
+        ),
+        host = PublicListingHost(
+            id = "usr-host-1",
+            fullName = "Jordan Lee",
+            avatarUrl = null
+        ),
+        guestNote = null,
+        hostDeclineReason = null,
+        cancelReason = "Travel plans changed.",
+        cancelPenaltyType = CancelPenaltyType.FREE_CANCEL,
+        cancelPenaltyCents = 0L,
+        confirmedAt = "2027-06-01T18:15:00.000Z",
+        cancelledAt = "2027-06-03T09:00:00.000Z",
+        updatedAt = "2027-06-03T09:00:00.000Z"
+    )
+
+    MiniAirbnbTheme(darkTheme = true) {
+        TripDetailScreen(
+            uiState = TripDetailUiState(
+                bookingId = sampleBooking.id,
+                booking = sampleBooking,
+                hasLoaded = true,
+                infoMessage = "Booking cancelled. Free cancellation · $0 reference fee."
+            ),
+            justCreated = false,
+            resolveMediaUrl = { null },
+            onNavigateBack = {},
+            onRefresh = {},
+            onRetry = {},
+            onBeginCancel = {},
+            onCancelReasonChange = {},
+            onDismissCancel = {},
+            onSubmitCancel = {},
+            onRetryCancel = {}
         )
     }
 }

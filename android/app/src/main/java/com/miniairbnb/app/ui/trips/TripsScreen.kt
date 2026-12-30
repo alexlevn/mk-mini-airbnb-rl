@@ -3,6 +3,7 @@ package com.miniairbnb.app.ui.trips
 import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
@@ -34,6 +36,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -78,12 +81,15 @@ import com.miniairbnb.app.ui.theme.MiniAirbnbTheme
 fun TripsScreen(
     uiState: TripsUiState,
     resolveMediaUrl: (String?) -> String?,
+    onSelectFilter: (TripsFilter) -> Unit,
     onSelectTrip: (GuestBookingSummary) -> Unit,
     onRefresh: () -> Unit,
     onRetry: () -> Unit,
     onExploreStays: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val filteredTrips = remember(uiState.trips, uiState.selectedFilter) { uiState.filteredTrips }
+
     Box(
         modifier = modifier.fillMaxSize(),
         contentAlignment = Alignment.TopCenter
@@ -115,24 +121,45 @@ fun TripsScreen(
                 }
             }
 
+            if (uiState.hasLoaded || uiState.trips.isNotEmpty()) {
+                item(key = "filters", contentType = "filters") {
+                    TripsFilterRow(
+                        selectedFilter = uiState.selectedFilter,
+                        pendingCount = uiState.pendingCount,
+                        upcomingCount = uiState.upcomingCount,
+                        completedCount = uiState.completedCount,
+                        cancelledCount = uiState.cancelledCount,
+                        onSelectFilter = onSelectFilter
+                    )
+                }
+            }
+
             val showLoading = uiState.trips.isEmpty() &&
                 (uiState.isLoading || (!uiState.hasLoaded && uiState.bannerError == null))
-            val showEmpty = uiState.trips.isEmpty() &&
+            val showEmptyAll = uiState.trips.isEmpty() &&
                 uiState.hasLoaded &&
                 !uiState.isLoading &&
                 uiState.bannerError == null
+            val showEmptyFiltered = uiState.trips.isNotEmpty() && filteredTrips.isEmpty()
 
             if (showLoading) {
                 item(key = "loading", contentType = "loading") {
                     TripsLoadingCard()
                 }
-            } else if (showEmpty) {
+            } else if (showEmptyAll) {
                 item(key = "empty", contentType = "empty") {
                     TripsEmptyCard(onExploreStays = onExploreStays)
                 }
+            } else if (showEmptyFiltered) {
+                item(key = "empty_filtered", contentType = "empty") {
+                    TripsFilteredEmptyCard(
+                        filter = uiState.selectedFilter,
+                        onShowAll = { onSelectFilter(TripsFilter.ALL) }
+                    )
+                }
             } else {
                 items(
-                    items = uiState.trips,
+                    items = filteredTrips,
                     key = { it.id },
                     contentType = { "trip" }
                 ) { trip ->
@@ -145,6 +172,58 @@ fun TripsScreen(
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun TripsFilterRow(
+    selectedFilter: TripsFilter,
+    pendingCount: Int,
+    upcomingCount: Int,
+    completedCount: Int,
+    cancelledCount: Int,
+    onSelectFilter: (TripsFilter) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        TripsFilter.entries.forEach { filter ->
+            val isSelected = selectedFilter == filter
+            val label = when (filter) {
+                TripsFilter.ALL -> stringResource(R.string.trips_filter_all)
+                TripsFilter.PENDING -> stringResource(R.string.trips_filter_pending, pendingCount)
+                TripsFilter.UPCOMING -> stringResource(R.string.trips_filter_upcoming, upcomingCount)
+                TripsFilter.COMPLETED -> stringResource(R.string.trips_filter_completed, completedCount)
+                TripsFilter.CANCELLED -> stringResource(R.string.trips_filter_cancelled, cancelledCount)
+            }
+
+            FilterChip(
+                selected = isSelected,
+                onClick = { onSelectFilter(filter) },
+                leadingIcon = if (isSelected) {
+                    {
+                        Icon(
+                            imageVector = Icons.Filled.Check,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                } else {
+                    null
+                },
+                label = {
+                    Text(
+                        text = label,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
+                modifier = Modifier.heightIn(min = 48.dp)
+            )
         }
     }
 }
@@ -262,6 +341,58 @@ private fun TripsEmptyCard(onExploreStays: () -> Unit) {
             Spacer(modifier = Modifier.width(8.dp))
             Text(
                 text = stringResource(R.string.trips_action_explore_stays),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun TripsFilteredEmptyCard(filter: TripsFilter, onShowAll: () -> Unit) {
+    val emptyTitleRes = when (filter) {
+        TripsFilter.ALL -> R.string.trips_empty_title
+        TripsFilter.PENDING -> R.string.trips_filtered_empty_pending
+        TripsFilter.UPCOMING -> R.string.trips_filtered_empty_upcoming
+        TripsFilter.COMPLETED -> R.string.trips_filtered_empty_completed
+        TripsFilter.CANCELLED -> R.string.trips_filtered_empty_cancelled
+    }
+
+    TripCardContainer {
+        Column(
+            modifier = Modifier.semantics(mergeDescendants = true) {},
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.DateRange,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary
+                )
+                Text(
+                    text = stringResource(emptyTitleRes),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+            Text(
+                text = stringResource(R.string.trips_filtered_empty_description),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
+        OutlinedButton(
+            onClick = onShowAll,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+        ) {
+            Text(
+                text = stringResource(R.string.trips_action_show_all),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -490,14 +621,14 @@ private fun bookingStatusPresentation(status: BookingStatus): BookingStatusPrese
     )
 
     BookingStatus.CANCELLED_BY_GUEST -> BookingStatusPresentation(
-        labelRes = R.string.trips_status_cancelled,
+        labelRes = R.string.trips_status_cancelled_by_guest,
         icon = Icons.Filled.Close,
         containerColor = MaterialTheme.colorScheme.surfaceVariant,
         contentColor = MaterialTheme.colorScheme.onSurfaceVariant
     )
 
     BookingStatus.CANCELLED_BY_HOST -> BookingStatusPresentation(
-        labelRes = R.string.trips_status_cancelled,
+        labelRes = R.string.trips_status_cancelled_by_host,
         icon = Icons.Filled.Close,
         containerColor = MaterialTheme.colorScheme.errorContainer,
         contentColor = MaterialTheme.colorScheme.onErrorContainer
@@ -719,6 +850,7 @@ private fun TripsScreenLightPreview() {
                 hasLoaded = true
             ),
             resolveMediaUrl = { null },
+            onSelectFilter = {},
             onSelectTrip = {},
             onRefresh = {},
             onRetry = {},
@@ -737,6 +869,7 @@ private fun TripsScreenDarkEmptyPreview() {
                 hasLoaded = true
             ),
             resolveMediaUrl = { null },
+            onSelectFilter = {},
             onSelectTrip = {},
             onRefresh = {},
             onRetry = {},

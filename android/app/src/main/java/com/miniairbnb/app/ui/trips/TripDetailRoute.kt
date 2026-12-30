@@ -4,6 +4,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -20,7 +22,8 @@ fun TripDetailRoute(
     onNavigateBack: () -> Unit,
     modifier: Modifier = Modifier,
     initialBooking: GuestBookingDetail? = null,
-    justCreated: Boolean = false
+    justCreated: Boolean = false,
+    onBookingUpdated: (GuestBookingDetail) -> Unit = {}
 ) {
     val viewModel: TripDetailViewModel = viewModel(
         key = detailKey,
@@ -31,13 +34,27 @@ fun TripDetailRoute(
         )
     )
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val currentOnBookingUpdated by rememberUpdatedState(onBookingUpdated)
+    val matchingInitialBooking = remember(detailKey, bookingId, initialBooking) {
+        initialBooking?.takeIf { it.id == bookingId }
+    }
     var hasRequestedInitialLoad by rememberSaveable(detailKey) { mutableStateOf(false) }
+    var lastReportedBooking by remember(detailKey) { mutableStateOf(matchingInitialBooking) }
 
     // Fetch once per detail session so configuration changes preserve loaded state and retry errors.
     LaunchedEffect(detailKey) {
         if (!hasRequestedInitialLoad) {
             hasRequestedInitialLoad = true
             viewModel.loadInitialIfNeeded()
+        }
+    }
+
+    // Sync loaded or mutated booking details back to the trips list without cancelling initial fetches.
+    LaunchedEffect(uiState.booking) {
+        val updatedBooking = uiState.booking ?: return@LaunchedEffect
+        if (updatedBooking != lastReportedBooking) {
+            lastReportedBooking = updatedBooking
+            currentOnBookingUpdated(updatedBooking)
         }
     }
 
@@ -48,6 +65,11 @@ fun TripDetailRoute(
         onNavigateBack = onNavigateBack,
         onRefresh = viewModel::refresh,
         onRetry = viewModel::retry,
+        onBeginCancel = viewModel::beginCancel,
+        onCancelReasonChange = viewModel::onCancelReasonChanged,
+        onDismissCancel = viewModel::dismissCancel,
+        onSubmitCancel = viewModel::submitCancel,
+        onRetryCancel = viewModel::retryCancelAction,
         modifier = modifier
     )
 }
