@@ -115,9 +115,9 @@ struct ExploreRoute<Header: View, Footer: View>: View {
                 let initialCheckOut,
                 let initialGuests
             ):
-                ExploreListingDetailPlaceholderView(
+                ListingDetailRoute(
+                    repository: exploreRepository,
                     listingID: listingID,
-                    title: viewModel.listings.first(where: { $0.id == listingID })?.title,
                     initialCheckIn: initialCheckIn,
                     initialCheckOut: initialCheckOut,
                     initialGuests: initialGuests
@@ -267,48 +267,4 @@ private struct PendingExploreAction: Equatable {
 
     let id: Int
     let kind: Kind
-}
-
-// Lightweight placeholder replaced by ListingDetailRoute later.
-private struct ExploreListingDetailPlaceholderView: View {
-    let listingID: String
-    let title: String?
-    let initialCheckIn: String?
-    let initialCheckOut: String?
-    let initialGuests: Int?
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                AuthCard {
-                    Text(title ?? "Stay details")
-                        .font(AppTheme.Fonts.cardTitle)
-                        .foregroundStyle(AppTheme.Colors.primaryText)
-
-                    Text("Selected listing ID: \(listingID)")
-                        .font(AppTheme.Fonts.monoFootnote)
-                        .foregroundStyle(AppTheme.Colors.secondaryText)
-
-                    if let checkIn = initialCheckIn, let checkOut = initialCheckOut {
-                        let start = formatIsoDate(checkIn) ?? checkIn
-                        let end = formatIsoDate(checkOut) ?? checkOut
-                        Text("Dates: \(start) – \(end)")
-                            .font(AppTheme.Fonts.subheadline)
-                            .foregroundStyle(AppTheme.Colors.secondaryText)
-                    }
-
-                    if let initialGuests {
-                        let guestUnit = initialGuests == 1 ? "guest" : "guests"
-                        Text("Guests: \(initialGuests) \(guestUnit)")
-                            .font(AppTheme.Fonts.subheadline)
-                            .foregroundStyle(AppTheme.Colors.secondaryText)
-                    }
-                }
-            }
-            .padding(16)
-        }
-        .background(AppTheme.Colors.background)
-        .navigationTitle("Stay details")
-        .navigationBarTitleDisplayMode(.inline)
-    }
 }

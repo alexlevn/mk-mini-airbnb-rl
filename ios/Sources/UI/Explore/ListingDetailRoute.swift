@@ -1,0 +1,423 @@
+import Foundation
+import MiniAirbnbCore
+import SwiftUI
+
+struct ListingDetailRoute: View {
+    @State private var viewModel: ListingDetailViewModel
+    @State private var pendingDetailAction: PendingDetailAction?
+    @State private var nextDetailActionID = 0
+    @State private var pendingQuoteAction: PendingQuoteAction?
+    @State private var nextQuoteActionID = 0
+
+    init(
+        repository: any ExploreRepository,
+        listingID: String,
+        initialCheckIn: String? = nil,
+        initialCheckOut: String? = nil,
+        initialGuests: Int? = nil
+    ) {
+        _viewModel = State(
+            initialValue: ListingDetailViewModel(
+                listingID: listingID,
+                repository: repository,
+                initialCheckIn: initialCheckIn,
+                initialCheckOut: initialCheckOut,
+                initialGuests: initialGuests
+            )
+        )
+    }
+
+    var body: some View {
+        ListingDetailScreen(
+            state: screenState,
+            checkInInput: checkInBinding,
+            checkOutInput: checkOutBinding,
+            onGuestsChange: { newGuests in
+                viewModel.guestsCount = newGuests
+                if viewModel.quoteError != nil {
+                    viewModel.clearQuoteError()
+                }
+            },
+            onPreviousMonth: {
+                enqueueDetail(.previousMonth)
+            },
+            onNextMonth: {
+                enqueueDetail(.nextMonth)
+            },
+            onRetryDetail: {
+                enqueueDetail(.retryDetail)
+            },
+            onCheckPrice: {
+                enqueueQuote(.checkPrice)
+            },
+            onRetryQuote: {
+                enqueueQuote(.retryQuote)
+            }
+        )
+        .task(id: viewModel.listingID) {
+            await viewModel.loadInitialIfNeeded()
+        }
+        .task(id: pendingDetailAction) {
+            guard let action = pendingDetailAction else {
+                return
+            }
+            await performDetail(action.kind)
+        }
+        .task(id: pendingQuoteAction) {
+            guard let action = pendingQuoteAction else {
+                return
+            }
+            await performQuote(action.kind)
+        }
+    }
+
+    private var checkInBinding: Binding<String> {
+        Binding(
+            get: { viewModel.checkInInput },
+            set: { newValue in
+                guard newValue != viewModel.checkInInput else {
+                    return
+                }
+                viewModel.checkInInput = newValue
+                if viewModel.quoteError != nil {
+                    viewModel.clearQuoteError()
+                }
+            }
+        )
+    }
+
+    private var checkOutBinding: Binding<String> {
+        Binding(
+            get: { viewModel.checkOutInput },
+            set: { newValue in
+                guard newValue != viewModel.checkOutInput else {
+                    return
+                }
+                viewModel.checkOutInput = newValue
+                if viewModel.quoteError != nil {
+                    viewModel.clearQuoteError()
+                }
+            }
+        )
+    }
+
+    private var screenState: ListingDetailScreenState {
+        let trimmedCheckIn = viewModel.checkInInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedCheckOut = viewModel.checkOutInput.trimmingCharacters(
+            in: .whitespacesAndNewlines
+        )
+
+        return ListingDetailScreenState(
+            content: viewModel.listing.map(makeListingContent),
+            monthTitle: viewModel.monthTitle,
+            canGoToPreviousMonth: CalendarMonthMath.shiftMonth(viewModel.currentMonth, by: -1)
+                != nil,
+            canGoToNextMonth: CalendarMonthMath.shiftMonth(viewModel.currentMonth, by: 1) != nil,
+            calendarCells: viewModel.calendarGridCells.map(makeCalendarCellItem),
+            isLoadingDetail: viewModel.isLoadingDetail,
+            isLoadingMonth: viewModel.isLoadingMonth,
+            hasLoadedDetail: viewModel.hasLoadedDetail,
+            detailError: viewModel.detailError,
+            isDetailNetworkError: viewModel.isDetailNetworkError,
+            isNotFound: viewModel.isNotFound,
+            canRetryDetail: viewModel.canRetryDetail,
+            checkInDisplay: formatIsoDate(trimmedCheckIn),
+            checkOutDisplay: formatIsoDate(trimmedCheckOut),
+            guestsCount: viewModel.guestsCount,
+            quote: viewModel.quote.map { quote in
+                makeQuoteDisplay(
+                    from: quote,
+                    currentCheckIn: trimmedCheckIn,
+                    currentCheckOut: trimmedCheckOut,
+                    currentGuests: viewModel.guestsCount
+                )
+            },
+            isLoadingQuote: viewModel.isLoadingQuote,
+            quoteValidationError: viewModel.quoteValidationError,
+            quoteError: viewModel.quoteError,
+            isQuoteNetworkError: viewModel.isQuoteNetworkError,
+            canRetryQuote: viewModel.canRetryQuote
+        )
+    }
+
+    private func makeListingContent(from listing: PublicListingDetail) -> ListingDetailContent {
+        let sortedPhotos = listing.sortedPhotos
+        let photoItems = sortedPhotos.enumerated().map { index, photo in
+            ListingDetailPhotoItem(
+                id: photo.id,
+                url: viewModel.resolvePhotoURL(for: photo),
+                counterLabel: "\(index + 1) / \(sortedPhotos.count)",
+                accessibilityLabel:
+                    "Photo \(index + 1) of \(sortedPhotos.count) for \(listing.title)"
+            )
+        }
+
+        let rating = makeRatingSummary(
+            avgRating: listing.avgRating,
+            reviewCount: listing.reviewCount
+        )
+
+        let cleaningFeeSummary =
+            listing.cleaningFeeCents > 0
+            ? "+ \(formatUsdCents(listing.cleaningFeeCents)) cleaning fee"
+            : "No cleaning fee"
+
+        let trimmedHouseRules = listing.houseRules?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let normalizedHouseRules =
+            (trimmedHouseRules?.isEmpty ?? true) ? nil : trimmedHouseRules
+
+        return ListingDetailContent(
+            id: listing.id,
+            title: listing.title,
+            locationSummary: "\(listing.neighborhood), \(listing.city)",
+            propertyTypeLabel: listing.propertyType.displayLabel,
+            nightlyRateLabel: formatNightlyRate(listing.nightlyPriceCents),
+            cleaningFeeSummary: cleaningFeeSummary,
+            ratingLabel: rating.label,
+            ratingAccessibilityLabel: rating.accessibilityLabel,
+            hasReviews: rating.hasReviews,
+            photos: photoItems,
+            hostName: listing.host.fullName,
+            hostInitials: makeInitials(from: listing.host.fullName),
+            hostAvatarURL: viewModel.resolveHostAvatarURL(),
+            specs: makeSpecItems(for: listing),
+            description: listing.description,
+            amenities: listing.amenities.map(makeAmenityItem),
+            houseRules: normalizedHouseRules,
+            cancellationPolicyTitle: listing.cancellationPolicy.displayLabel,
+            cancellationPolicyDescription: cancellationDescription(for: listing.cancellationPolicy)
+        )
+    }
+
+    private func makeRatingSummary(
+        avgRating: Double?,
+        reviewCount: Int
+    ) -> (label: String, accessibilityLabel: String, hasReviews: Bool) {
+        if let avgRating, reviewCount > 0 {
+            let formatted = avgRating.formatted(
+                .number
+                    .locale(Locale(identifier: "en_US"))
+                    .precision(.fractionLength(1))
+            )
+            let reviewUnit = reviewCount == 1 ? "review" : "reviews"
+            return (
+                label: "\(formatted) (\(reviewCount) \(reviewUnit))",
+                accessibilityLabel: "Rated \(formatted) out of 5 from \(reviewCount) \(reviewUnit)",
+                hasReviews: true
+            )
+        }
+
+        return (
+            label: "New stay",
+            accessibilityLabel: "New stay, no reviews yet",
+            hasReviews: false
+        )
+    }
+
+    private func makeSpecItems(for listing: PublicListingDetail) -> [ListingDetailSpecItem] {
+        let guestUnit = listing.maxGuests == 1 ? "guest" : "guests"
+        let bedroomText: String
+        if listing.bedrooms == 0 {
+            bedroomText = "Studio"
+        } else {
+            let unit = listing.bedrooms == 1 ? "bedroom" : "bedrooms"
+            bedroomText = "\(listing.bedrooms) \(unit)"
+        }
+        let bedUnit = listing.beds == 1 ? "bed" : "beds"
+        let formattedBathrooms = listing.bathrooms.formatted(
+            .number
+                .locale(Locale(identifier: "en_US"))
+                .precision(.fractionLength(0...1))
+        )
+        let bathUnit = listing.bathrooms == 1 ? "bath" : "baths"
+        let minNightsUnit = listing.minNights == 1 ? "night min" : "nights min"
+
+        return [
+            ListingDetailSpecItem(
+                id: "guests",
+                symbolName: "person.2",
+                label: "Up to \(listing.maxGuests) \(guestUnit)"
+            ),
+            ListingDetailSpecItem(
+                id: "bedrooms",
+                symbolName: "door.left.hand.closed",
+                label: bedroomText
+            ),
+            ListingDetailSpecItem(
+                id: "beds",
+                symbolName: "bed.double",
+                label: "\(listing.beds) \(bedUnit)"
+            ),
+            ListingDetailSpecItem(
+                id: "bathrooms",
+                symbolName: "shower",
+                label: "\(formattedBathrooms) \(bathUnit)"
+            ),
+            ListingDetailSpecItem(
+                id: "min-nights",
+                symbolName: "moon.stars",
+                label: "\(listing.minNights) \(minNightsUnit)"
+            ),
+        ]
+    }
+
+    private func makeAmenityItem(for amenity: ListingAmenity) -> ListingDetailAmenityItem {
+        let symbolName: String
+        switch amenity {
+        case .wifi:
+            symbolName = "wifi"
+        case .kitchen:
+            symbolName = "fork.knife"
+        case .ac:
+            symbolName = "snowflake"
+        case .washer:
+            symbolName = "washer"
+        case .parking:
+            symbolName = "car"
+        case .pool:
+            symbolName = "figure.pool.swim"
+        case .workspace:
+            symbolName = "desktopcomputer"
+        case .tv:
+            symbolName = "tv"
+        case .petFriendly:
+            symbolName = "pawprint"
+        case .selfCheckin:
+            symbolName = "key"
+        }
+
+        return ListingDetailAmenityItem(
+            id: amenity.id,
+            label: amenity.displayLabel,
+            symbolName: symbolName
+        )
+    }
+
+    private func cancellationDescription(for policy: CancellationPolicy) -> String {
+        switch policy {
+        case .flexible:
+            return "Full refund up to 24 hours before check-in."
+        case .moderate:
+            return "Full refund up to 5 days before check-in."
+        case .strict:
+            return "50% refund up to 7 days before check-in; non-refundable after."
+        }
+    }
+
+    private func makeInitials(from fullName: String) -> String {
+        let words =
+            fullName
+            .split(whereSeparator: \.isWhitespace)
+            .prefix(2)
+        let letters = words.compactMap(\.first).map { String($0).uppercased() }.joined()
+        return letters.isEmpty ? "H" : letters
+    }
+
+    private func makeCalendarCellItem(from gridCell: PublicCalendarGridCell)
+        -> PublicCalendarCellItem
+    {
+        guard let day = gridCell.day else {
+            return PublicCalendarCellItem(
+                id: gridCell.id,
+                dayNumber: nil,
+                isUnavailable: false,
+                accessibilityLabel: ""
+            )
+        }
+
+        let formattedDate = formatIsoDate(day.date) ?? day.date
+        return PublicCalendarCellItem(
+            id: gridCell.id,
+            dayNumber: CalendarMonthMath.dayNumber(from: day.date),
+            isUnavailable: day.isUnavailable,
+            accessibilityLabel: "\(formattedDate), \(day.displayLabel)"
+        )
+    }
+
+    private func makeQuoteDisplay(
+        from quote: ListingQuote,
+        currentCheckIn: String,
+        currentCheckOut: String,
+        currentGuests: Int
+    ) -> ListingQuoteDisplay {
+        let formattedStart = formatIsoDate(quote.checkIn) ?? quote.checkIn
+        let formattedEnd = formatIsoDate(quote.checkOut) ?? quote.checkOut
+        let guestUnit = quote.guests == 1 ? "guest" : "guests"
+        let nightUnit = quote.nights == 1 ? "night" : "nights"
+        let isOutOfDate =
+            currentCheckIn != quote.checkIn
+            || currentCheckOut != quote.checkOut
+            || currentGuests != quote.guests
+
+        return ListingQuoteDisplay(
+            dateRangeSummary: "\(formattedStart) – \(formattedEnd)",
+            guestsSummary: "\(quote.guests) \(guestUnit)",
+            nightsFormulaLabel:
+                "\(formatUsdCents(quote.nightlyPriceCents)) × \(quote.nights) \(nightUnit)",
+            subtotalLabel: formatUsdCents(quote.subtotalCents),
+            cleaningFeeLabel: formatUsdCents(quote.cleaningFeeCents),
+            totalLabel: formatUsdCents(quote.totalPriceCents),
+            available: quote.available,
+            reasons: quote.reasons,
+            unavailableDateLabels: quote.unavailableDates.map { formatIsoDate($0) ?? $0 },
+            isOutOfDate: isOutOfDate
+        )
+    }
+
+    private func enqueueDetail(_ kind: PendingDetailAction.Kind) {
+        if kind == .retryDetail, viewModel.isLoadingDetail || viewModel.isLoadingMonth {
+            return
+        }
+        nextDetailActionID += 1
+        pendingDetailAction = PendingDetailAction(id: nextDetailActionID, kind: kind)
+    }
+
+    private func performDetail(_ kind: PendingDetailAction.Kind) async {
+        switch kind {
+        case .previousMonth:
+            await viewModel.goToPreviousMonth()
+        case .nextMonth:
+            await viewModel.goToNextMonth()
+        case .retryDetail:
+            await viewModel.retryDetail()
+        }
+    }
+
+    private func enqueueQuote(_ kind: PendingQuoteAction.Kind) {
+        if kind == .retryQuote, viewModel.isLoadingQuote {
+            return
+        }
+        nextQuoteActionID += 1
+        pendingQuoteAction = PendingQuoteAction(id: nextQuoteActionID, kind: kind)
+    }
+
+    private func performQuote(_ kind: PendingQuoteAction.Kind) async {
+        switch kind {
+        case .checkPrice:
+            await viewModel.loadQuote()
+        case .retryQuote:
+            await viewModel.retryQuote()
+        }
+    }
+}
+
+private struct PendingDetailAction: Equatable {
+    enum Kind: Equatable {
+        case previousMonth
+        case nextMonth
+        case retryDetail
+    }
+
+    let id: Int
+    let kind: Kind
+}
+
+private struct PendingQuoteAction: Equatable {
+    enum Kind: Equatable {
+        case checkPrice
+        case retryQuote
+    }
+
+    let id: Int
+    let kind: Kind
+}
