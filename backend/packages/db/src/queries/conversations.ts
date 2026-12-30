@@ -430,7 +430,10 @@ export async function createOrOpenConversation(
     }
 
     // Listing-only branch: caller is initiating or reopening as the guest for this listing.
-    const targetListingId = input.listingId!;
+    const targetListingId = input.listingId;
+    if (targetListingId === undefined) {
+      throw new RangeError("Either listingId or bookingId must be provided.");
+    }
     const [listing] = await tx
       .select({
         id: listings.id,
