@@ -173,7 +173,8 @@ struct ListingEditorScreen: View {
     let onRetry: () -> Void
 
     @State private var draft: ListingEditorDraftValues
-    @State private var lastSyncedDraft: ListingEditorDraftValues
+    @State private var lastSyncedListing: HostListing?
+    @State private var pendingTargetStatus: HostMutableListingStatus?
     @State private var selectedPhotoItems: [PhotosPickerItem] = []
     @State private var isPreparingPhotos = false
     @State private var localPhotoError: String?
@@ -204,14 +205,15 @@ struct ListingEditorScreen: View {
         self.onDeletePhoto = onDeletePhoto
         self.onChangeStatus = onChangeStatus
         self.onRetry = onRetry
-        let initialDraft = ListingEditorDraftValues(listing: state.listing)
-        _draft = State(initialValue: initialDraft)
-        _lastSyncedDraft = State(initialValue: initialDraft)
+        _draft = State(initialValue: ListingEditorDraftValues(listing: state.listing))
+        _lastSyncedListing = State(initialValue: state.listing)
     }
 
     private var isDisabled: Bool { state.isBusy || isPreparingPhotos }
 
-    private var hasUnsavedChanges: Bool { draft != lastSyncedDraft }
+    private var hasUnsavedChanges: Bool {
+        draft != ListingEditorDraftValues(listing: lastSyncedListing)
+    }
 
     var body: some View {
         ScrollView {
@@ -276,6 +278,7 @@ struct ListingEditorScreen: View {
                     hasUnsavedChanges: hasUnsavedChanges,
                     isSaving: state.isSaving,
                     isUpdatingStatus: state.isUpdatingStatus,
+                    pendingTargetStatus: pendingTargetStatus,
                     isDisabled: isDisabled,
                     onSave: submitSave,
                     onChangeStatus: submitStatusChange
@@ -299,10 +302,19 @@ struct ListingEditorScreen: View {
             syncDraftFields(from: oldListing, to: newListing)
         }
         .onChange(of: state.isSaving) { wasSaving, isSaving in
-            if wasSaving, !isSaving, state.bannerError == nil, state.fieldErrors.isEmpty,
-                let savedListing = state.listing
+            // Sync whenever a save produced a new server listing, even if a follow-up publish check failed.
+            if wasSaving, !isSaving, let savedListing = state.listing,
+                savedListing != lastSyncedListing
             {
                 applyServerListing(savedListing)
+            }
+            if !isSaving, !state.isUpdatingStatus {
+                pendingTargetStatus = nil
+            }
+        }
+        .onChange(of: state.isUpdatingStatus) { _, isUpdating in
+            if !isUpdating, !state.isSaving {
+                pendingTargetStatus = nil
             }
         }
         .task(id: selectedPhotoItems) {
@@ -369,6 +381,7 @@ struct ListingEditorScreen: View {
             return
         }
         focusedField = nil
+        pendingTargetStatus = targetStatus
         onChangeStatus(targetStatus, draft, hasUnsavedChanges)
     }
 
@@ -377,20 +390,19 @@ struct ListingEditorScreen: View {
             return
         }
         let serverDraft = ListingEditorDraftValues(listing: newListing)
-        if !hasUnsavedChanges {
+        if !hasUnsavedChanges || draft == serverDraft {
             applyServerListing(newListing)
         } else if let oldListing,
             ListingEditorDraftValues(listing: oldListing) == serverDraft
         {
             // Keep unsaved form edits intact while tracking non-form updates (photos, status).
-            lastSyncedDraft = serverDraft
+            lastSyncedListing = newListing
         }
     }
 
     private func applyServerListing(_ listing: HostListing) {
-        let serverDraft = ListingEditorDraftValues(listing: listing)
-        draft = serverDraft
-        lastSyncedDraft = serverDraft
+        draft = ListingEditorDraftValues(listing: listing)
+        lastSyncedListing = listing
     }
 
     private func prepareAndUploadSelectedPhotos(_ items: [PhotosPickerItem]) async {
@@ -506,8 +518,10 @@ private struct ListingBasicsSectionCard: View {
                         Text(type.displayLabel).tag(type)
                     }
                 }
+                .labelsHidden()
                 .pickerStyle(.menu)
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityLabel("Property type")
                 .disabled(isDisabled)
                 .onChange(of: draft.propertyType) { _, _ in
                     onFieldChange(ListingFieldKey.propertyType)
@@ -868,8 +882,10 @@ private struct ListingPricingSectionCard: View {
                         Text(policy.displayLabel).tag(policy)
                     }
                 }
+                .labelsHidden()
                 .pickerStyle(.menu)
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityLabel("Cancellation policy")
                 .disabled(isDisabled)
                 .onChange(of: draft.cancellationPolicy) { _, _ in
                     onFieldChange(ListingFieldKey.cancellationPolicy)
@@ -1081,47 +1097,20 @@ private struct ListingPhotoManageCard: View {
                 }
             }
 
-            HStack(spacing: 8) {
-                if !photo.isCover {
-                    Button(action: onSetCover) {
-                        Text("Set cover")
-                            .font(AppTheme.Fonts.buttonLabel)
-                            .frame(maxWidth: .infinity, minHeight: 44)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
+                    if !photo.isCover {
+                        setCoverButton
                     }
-                    .buttonStyle(.bordered)
-                    .tint(AppTheme.Colors.accent)
-                    .disabled(isDisabled)
+                    photoOrderAndDeleteButtons
                 }
 
-                Button(action: onMoveUp) {
-                    Image(systemName: "arrow.up")
-                        .frame(minWidth: 44, minHeight: 44)
-                        .contentShape(Rectangle())
+                VStack(alignment: .leading, spacing: 8) {
+                    if !photo.isCover {
+                        setCoverButton
+                    }
+                    photoOrderAndDeleteButtons
                 }
-                .buttonStyle(.bordered)
-                .tint(AppTheme.Colors.accent)
-                .disabled(isDisabled || photo.position <= 1)
-                .accessibilityLabel("Move photo \(photo.position) up")
-
-                Button(action: onMoveDown) {
-                    Image(systemName: "arrow.down")
-                        .frame(minWidth: 44, minHeight: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.bordered)
-                .tint(AppTheme.Colors.accent)
-                .disabled(isDisabled || photo.position >= photo.totalCount)
-                .accessibilityLabel("Move photo \(photo.position) down")
-
-                Button(role: .destructive, action: onDelete) {
-                    Image(systemName: "trash")
-                        .frame(minWidth: 44, minHeight: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.bordered)
-                .tint(AppTheme.Colors.dangerForeground)
-                .disabled(isDisabled || isLastPublishedPhoto)
-                .accessibilityLabel("Delete photo \(photo.position)")
             }
 
             if isLastPublishedPhoto {
@@ -1134,6 +1123,52 @@ private struct ListingPhotoManageCard: View {
         .background(AppTheme.Colors.subtleSurface, in: AppTheme.Shapes.subtlePanel)
         .overlay(AppTheme.Shapes.subtlePanel.stroke(AppTheme.Colors.border, lineWidth: 0.5))
     }
+
+    private var setCoverButton: some View {
+        Button(action: onSetCover) {
+            Text("Set cover")
+                .font(AppTheme.Fonts.buttonLabel)
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, minHeight: 44)
+        }
+        .buttonStyle(.bordered)
+        .tint(AppTheme.Colors.accent)
+        .disabled(isDisabled)
+    }
+
+    private var photoOrderAndDeleteButtons: some View {
+        HStack(spacing: 8) {
+            Button(action: onMoveUp) {
+                Image(systemName: "arrow.up")
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.bordered)
+            .tint(AppTheme.Colors.accent)
+            .disabled(isDisabled || photo.position <= 1)
+            .accessibilityLabel("Move photo \(photo.position) up")
+
+            Button(action: onMoveDown) {
+                Image(systemName: "arrow.down")
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.bordered)
+            .tint(AppTheme.Colors.accent)
+            .disabled(isDisabled || photo.position >= photo.totalCount)
+            .accessibilityLabel("Move photo \(photo.position) down")
+
+            Button(role: .destructive, action: onDelete) {
+                Image(systemName: "trash")
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.bordered)
+            .tint(AppTheme.Colors.dangerForeground)
+            .disabled(isDisabled || isLastPublishedPhoto)
+            .accessibilityLabel("Delete photo \(photo.position)")
+        }
+    }
 }
 
 // MARK: - Status & Save Actions
@@ -1144,6 +1179,7 @@ private struct ListingStatusActionsCard: View {
     let hasUnsavedChanges: Bool
     let isSaving: Bool
     let isUpdatingStatus: Bool
+    let pendingTargetStatus: HostMutableListingStatus?
     let isDisabled: Bool
     let onSave: () -> Void
     let onChangeStatus: (HostMutableListingStatus) -> Void
@@ -1192,57 +1228,61 @@ private struct ListingStatusActionsCard: View {
         }
     }
 
+    private func isLoadingTarget(_ target: HostMutableListingStatus) -> Bool {
+        isUpdatingStatus && pendingTargetStatus == target
+    }
+
     @ViewBuilder
     private var statusButtons: some View {
         switch status {
         case .draft:
             StatusTransitionButton(
                 title: "Publish",
-                loadingTitle: "Updating status...",
+                loadingTitle: "Publishing...",
                 symbolName: "checkmark.seal.fill",
-                isLoading: isUpdatingStatus,
+                isLoading: isLoadingTarget(.published),
                 isDisabled: isDisabled,
                 action: { onChangeStatus(.published) }
             )
             StatusTransitionButton(
                 title: "Unlist",
-                loadingTitle: "Updating status...",
+                loadingTitle: "Unlisting...",
                 symbolName: "eye.slash",
-                isLoading: isUpdatingStatus,
+                isLoading: isLoadingTarget(.unlisted),
                 isDisabled: isDisabled,
                 action: { onChangeStatus(.unlisted) }
             )
         case .published:
             StatusTransitionButton(
                 title: "Unlist",
-                loadingTitle: "Updating status...",
+                loadingTitle: "Unlisting...",
                 symbolName: "eye.slash",
-                isLoading: isUpdatingStatus,
+                isLoading: isLoadingTarget(.unlisted),
                 isDisabled: isDisabled,
                 action: { onChangeStatus(.unlisted) }
             )
             StatusTransitionButton(
                 title: "Move to draft",
-                loadingTitle: "Updating status...",
+                loadingTitle: "Moving to draft...",
                 symbolName: "doc.text",
-                isLoading: isUpdatingStatus,
+                isLoading: isLoadingTarget(.draft),
                 isDisabled: isDisabled,
                 action: { onChangeStatus(.draft) }
             )
         case .unlisted:
             StatusTransitionButton(
                 title: "Publish",
-                loadingTitle: "Updating status...",
+                loadingTitle: "Publishing...",
                 symbolName: "checkmark.seal.fill",
-                isLoading: isUpdatingStatus,
+                isLoading: isLoadingTarget(.published),
                 isDisabled: isDisabled,
                 action: { onChangeStatus(.published) }
             )
             StatusTransitionButton(
                 title: "Move to draft",
-                loadingTitle: "Updating status...",
+                loadingTitle: "Moving to draft...",
                 symbolName: "doc.text",
-                isLoading: isUpdatingStatus,
+                isLoading: isLoadingTarget(.draft),
                 isDisabled: isDisabled,
                 action: { onChangeStatus(.draft) }
             )
