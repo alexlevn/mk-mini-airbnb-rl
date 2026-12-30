@@ -22,6 +22,7 @@ class MainActivity : ComponentActivity() {
                     calendarRepository = container.calendarRepository,
                     exploreRepository = container.exploreRepository,
                     bookingRepository = container.bookingRepository,
+                    hostBookingRepository = container.hostBookingRepository,
                     healthRepository = container.healthRepository,
                     apiBaseUrl = container.apiBaseUrl
                 )

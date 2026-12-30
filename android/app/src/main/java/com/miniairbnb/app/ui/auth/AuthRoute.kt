@@ -66,6 +66,7 @@ import com.miniairbnb.app.data.BookingRepository
 import com.miniairbnb.app.data.CalendarRepository
 import com.miniairbnb.app.data.ExploreRepository
 import com.miniairbnb.app.data.HealthRepository
+import com.miniairbnb.app.data.HostBookingRepository
 import com.miniairbnb.app.data.ListingRepository
 import com.miniairbnb.app.data.ProfileRepository
 import com.miniairbnb.app.domain.GuestBookingDetail
@@ -73,6 +74,8 @@ import com.miniairbnb.app.domain.UserMode
 import com.miniairbnb.app.ui.explore.ExploreRoute
 import com.miniairbnb.app.ui.explore.SearchViewModel
 import com.miniairbnb.app.ui.health.HealthRoute
+import com.miniairbnb.app.ui.hostbookings.HostBookingsRoute
+import com.miniairbnb.app.ui.hostbookings.HostBookingsViewModel
 import com.miniairbnb.app.ui.hostlistings.HostListingsRoute
 import com.miniairbnb.app.ui.hostlistings.HostListingsViewModel
 import com.miniairbnb.app.ui.profile.ProfileRoute
@@ -91,6 +94,7 @@ fun AuthRoute(
     calendarRepository: CalendarRepository,
     exploreRepository: ExploreRepository,
     bookingRepository: BookingRepository,
+    hostBookingRepository: HostBookingRepository,
     healthRepository: HealthRepository,
     apiBaseUrl: String,
     modifier: Modifier = Modifier
@@ -170,6 +174,12 @@ fun AuthRoute(
                     repository = bookingRepository
                 )
             )
+            val hostBookingsViewModel: HostBookingsViewModel = viewModel(
+                key = user.id,
+                factory = HostBookingsViewModel.factory(
+                    repository = hostBookingRepository
+                )
+            )
             val profileUiState by profileViewModel.uiState.collectAsStateWithLifecycle()
             var hasRequestedInitialProfileRefresh by rememberSaveable(user.id) {
                 mutableStateOf(false)
@@ -240,6 +250,11 @@ fun AuthRoute(
                         listingRepository = listingRepository,
                         calendarRepository = calendarRepository,
                         onOpenHealthStatus = { isHealthStatusVisible = true }
+                    )
+                },
+                hostBookingsContent = {
+                    HostBookingsRoute(
+                        viewModel = hostBookingsViewModel
                     )
                 },
                 modifier = modifier,

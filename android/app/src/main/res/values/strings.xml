@@ -99,8 +99,6 @@
     <string name="shell_content_desc_switching_mode">Switching mode</string>
     <string name="shell_listings_heading">Your listings</string>
     <string name="shell_listings_description">Create stays, upload property photos, set nightly prices, and manage calendar availability from this workspace.</string>
-    <string name="shell_bookings_heading">Guest bookings</string>
-    <string name="shell_bookings_description">Incoming reservation requests and upcoming guest stays for your listings will appear here.</string>
     <string name="shell_content_desc_avatar">%1$s profile photo</string>
 
     <string name="profile_title">Profile</string>
@@ -491,4 +489,47 @@
     <string name="trips_detail_not_found_fallback">This booking could not be found.</string>
     <string name="trips_detail_forbidden_title">Access restricted</string>
     <string name="trips_detail_forbidden_fallback">You do not have permission to view this booking.</string>
+
+    <string name="host_bookings_heading">Booking requests</string>
+    <string name="host_bookings_subtitle">Review incoming guest requests, confirm stays, or decline unavailable dates.</string>
+    <string name="host_bookings_action_refresh">Refresh</string>
+    <string name="host_bookings_action_refreshing">Refreshing…</string>
+    <string name="host_bookings_banner_success_title">Booking updated</string>
+    <string name="host_bookings_filter_all">All</string>
+    <string name="host_bookings_filter_pending">Pending (%1$d)</string>
+    <string name="host_bookings_filter_confirmed">Confirmed (%1$d)</string>
+    <string name="host_bookings_filter_past">Past (%1$d)</string>
+    <string name="host_bookings_loading">Loading booking requests…</string>
+    <string name="host_bookings_empty_title">No booking requests yet</string>
+    <string name="host_bookings_empty_description">Incoming guest reservation requests and confirmed stays for your listings will appear here.</string>
+    <string name="host_bookings_filtered_empty_pending">No pending bookings</string>
+    <string name="host_bookings_filtered_empty_confirmed">No confirmed bookings</string>
+    <string name="host_bookings_filtered_empty_past">No past bookings</string>
+    <string name="host_bookings_filtered_empty_description">Try another status filter or view all booking requests.</string>
+    <string name="host_bookings_action_show_all">Show all bookings</string>
+    <string name="host_bookings_overlap_badge">Overlapping pending dates</string>
+    <string name="host_bookings_overlap_helper">Confirming this request automatically declines other overlapping pending requests for this stay.</string>
+    <string name="host_bookings_label_guest">Guest</string>
+    <string name="host_bookings_guest_avatar_desc">%1$s profile photo</string>
+    <string name="host_bookings_confirmed_at">Confirmed %1$s</string>
+    <string name="host_bookings_label_total_price">Locked-in total</string>
+    <string name="host_bookings_label_guest_note">Guest message</string>
+    <string name="host_bookings_label_decline_reason">Decline reason</string>
+    <string name="host_bookings_action_confirm">Confirm</string>
+    <string name="host_bookings_action_confirming">Confirming…</string>
+    <string name="host_bookings_action_decline">Decline</string>
+    <string name="host_bookings_decline_reason_label">Decline reason (optional)</string>
+    <string name="host_bookings_decline_reason_placeholder">Share a brief note for the guest</string>
+    <plurals name="host_bookings_decline_reason_helper">
+        <item quantity="one">Optional. Up to %1$d character.</item>
+        <item quantity="other">Optional. Up to %1$d characters.</item>
+    </plurals>
+    <string name="host_bookings_decline_reason_invalid_chars">Decline reason contains invalid characters.</string>
+    <plurals name="host_bookings_decline_reason_too_long">
+        <item quantity="one">Decline reason must be %1$d character or fewer.</item>
+        <item quantity="other">Decline reason must be %1$d characters or fewer.</item>
+    </plurals>
+    <string name="host_bookings_action_confirm_decline">Confirm decline</string>
+    <string name="host_bookings_action_declining">Declining…</string>
+    <string name="host_bookings_action_cancel_decline">Cancel</string>
 </resources>

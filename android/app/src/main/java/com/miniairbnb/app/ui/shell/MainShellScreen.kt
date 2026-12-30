@@ -4,7 +4,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.consumeWindowInsets
@@ -15,17 +14,12 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.DateRange
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -91,6 +85,7 @@ fun MainShellScreen(
     exploreContent: @Composable () -> Unit,
     tripsContent: @Composable () -> Unit,
     hostListingsContent: @Composable () -> Unit,
+    hostBookingsContent: @Composable () -> Unit,
     modifier: Modifier = Modifier,
     requestedTab: MainShellTab? = null,
     onRequestedTabConsumed: () -> Unit = {},
@@ -231,17 +226,15 @@ fun MainShellScreen(
                 }
 
                 MainShellTab.BOOKINGS -> {
-                    ShellPlaceholderTabContent(
+                    ShellSlotTabContent(
                         profileUiState = profileUiState,
-                        sectionIcon = Icons.Outlined.DateRange,
-                        sectionHeading = stringResource(R.string.shell_bookings_heading),
-                        sectionDescription = stringResource(R.string.shell_bookings_description),
                         authBannerError = authBannerError,
                         isAuthNetworkError = isAuthNetworkError,
                         canRetryAuth = canRetryAuth,
                         isSigningOut = isSigningOut,
                         onRetryProfile = onRetryProfile,
-                        onRetryAuth = onRetryAuth
+                        onRetryAuth = onRetryAuth,
+                        content = hostBookingsContent
                     )
                 }
 
@@ -331,57 +324,6 @@ private fun ShellSlotTabContent(
         ) {
             content()
         }
-    }
-}
-
-@Composable
-private fun ShellPlaceholderTabContent(
-    profileUiState: ProfileUiState,
-    sectionIcon: ImageVector,
-    sectionHeading: String,
-    sectionDescription: String,
-    authBannerError: String?,
-    isAuthNetworkError: Boolean,
-    canRetryAuth: Boolean,
-    isSigningOut: Boolean,
-    onRetryProfile: () -> Unit,
-    onRetryAuth: () -> Unit
-) {
-    ShellTabScrollColumn {
-        ShellFeedbackBanners(
-            profileUiState = profileUiState,
-            authBannerError = authBannerError,
-            isAuthNetworkError = isAuthNetworkError,
-            canRetryAuth = canRetryAuth,
-            isSigningOut = isSigningOut,
-            onRetryProfile = onRetryProfile,
-            onRetryAuth = onRetryAuth
-        )
-
-        ShellSectionCard(
-            icon = sectionIcon,
-            heading = sectionHeading,
-            description = sectionDescription
-        )
-    }
-}
-
-@Composable
-private fun ShellTabScrollColumn(content: @Composable ColumnScope.() -> Unit) {
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 20.dp),
-        contentAlignment = Alignment.TopCenter
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .widthIn(max = 600.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-            content = content
-        )
     }
 }
 
@@ -509,49 +451,6 @@ private fun ShellErrorBanner(
 }
 
 @Composable
-private fun ShellSectionCard(icon: ImageVector, heading: String, description: String) {
-    ShellCard {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary
-            )
-            Text(
-                text = heading,
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-        }
-        Text(
-            text = description,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-    }
-}
-
-@Composable
-private fun ShellCard(content: @Composable ColumnScope.() -> Unit) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.medium,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-            content = content
-        )
-    }
-}
-
-@Composable
 private fun ShellModeBadge(mode: UserMode) {
     val labelRes = when (mode) {
         UserMode.GUEST -> R.string.auth_mode_guest
@@ -631,6 +530,7 @@ private fun MainShellGuestPreview() {
             exploreContent = {},
             tripsContent = {},
             hostListingsContent = {},
+            hostBookingsContent = {},
             profileContent = {}
         )
     }
@@ -666,6 +566,7 @@ private fun MainShellHostDarkPreview() {
             exploreContent = {},
             tripsContent = {},
             hostListingsContent = {},
+            hostBookingsContent = {},
             profileContent = {}
         )
     }
