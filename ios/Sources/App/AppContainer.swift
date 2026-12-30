@@ -46,11 +46,18 @@ final class AppContainer {
 
     @ObservationIgnored
     lazy var exploreRepository: any ExploreRepository = RemoteExploreRepository(
-        apiClient: apiClient
+        apiClient: apiClient,
+        tokenStore: tokenStore
     )
 
     @ObservationIgnored
     lazy var bookingRepository: any BookingRepository = RemoteBookingRepository(
+        apiClient: apiClient,
+        tokenStore: tokenStore
+    )
+
+    @ObservationIgnored
+    lazy var hostBookingRepository: any HostBookingRepository = RemoteHostBookingRepository(
         apiClient: apiClient,
         tokenStore: tokenStore
     )

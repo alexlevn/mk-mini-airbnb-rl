@@ -23,6 +23,7 @@ struct MainShellView: View {
     private let calendarRepository: any CalendarRepository
     private let exploreRepository: any ExploreRepository
     private let bookingRepository: any BookingRepository
+    private let hostBookingRepository: any HostBookingRepository
 
     @State private var profileViewModel: ProfileViewModel
     @State private var selectedTab: MainShellTab
@@ -40,6 +41,7 @@ struct MainShellView: View {
         calendarRepository: any CalendarRepository,
         exploreRepository: any ExploreRepository,
         bookingRepository: any BookingRepository,
+        hostBookingRepository: any HostBookingRepository,
         isSigningOut: Bool,
         authBannerError: String?,
         isAuthNetworkError: Bool,
@@ -53,6 +55,7 @@ struct MainShellView: View {
         self.calendarRepository = calendarRepository
         self.exploreRepository = exploreRepository
         self.bookingRepository = bookingRepository
+        self.hostBookingRepository = hostBookingRepository
         self.isSigningOut = isSigningOut
         self.authBannerError = authBannerError
         self.isAuthNetworkError = isAuthNetworkError
@@ -243,21 +246,22 @@ struct MainShellView: View {
 
     private var bookingsTab: some View {
         NavigationStack {
-            ShellPlaceholderTabView(
-                navigationTitle: "Bookings",
-                iconName: "calendar.badge.clock",
-                heading: "Guest bookings",
-                description:
-                    "Incoming reservation requests and upcoming guest stays for your listings will appear here.",
-                bannerError: profileViewModel.bannerError,
-                isNetworkError: profileViewModel.isNetworkError,
-                infoMessage: profileViewModel.infoMessage,
-                authBannerError: authBannerError,
-                isAuthNetworkError: isAuthNetworkError,
-                isRetrying: profileViewModel.isRefreshing || profileViewModel.isSwitchingMode,
-                isSigningOut: isSigningOut,
-                onRetry: { enqueue(.retryProfileAction) },
-                onRetryAuth: onRetryAuth
+            HostBookingsRoute(
+                hostBookingRepository: hostBookingRepository,
+                header: {
+                    ShellFeedbackSection(
+                        bannerError: profileViewModel.bannerError,
+                        isNetworkError: profileViewModel.isNetworkError,
+                        infoMessage: profileViewModel.infoMessage,
+                        authBannerError: authBannerError,
+                        isAuthNetworkError: isAuthNetworkError,
+                        isRetrying: profileViewModel.isRefreshing
+                            || profileViewModel.isSwitchingMode,
+                        isSigningOut: isSigningOut,
+                        onRetry: { enqueue(.retryProfileAction) },
+                        onRetryAuth: onRetryAuth
+                    )
+                }
             )
             .toolbar {
                 modeSwitchToolbarItem
@@ -500,75 +504,6 @@ private struct ShellProfileSummaryCard: View {
     }
 }
 
-private struct ShellPlaceholderTabView: View {
-    let navigationTitle: LocalizedStringKey
-    let iconName: String
-    let heading: LocalizedStringKey
-    let description: LocalizedStringKey
-    let bannerError: String?
-    let isNetworkError: Bool
-    let infoMessage: String?
-    let authBannerError: String?
-    let isAuthNetworkError: Bool
-    let isRetrying: Bool
-    let isSigningOut: Bool
-    let onRetry: () -> Void
-    let onRetryAuth: () -> Void
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                ShellFeedbackSection(
-                    bannerError: bannerError,
-                    isNetworkError: isNetworkError,
-                    infoMessage: infoMessage,
-                    authBannerError: authBannerError,
-                    isAuthNetworkError: isAuthNetworkError,
-                    isRetrying: isRetrying,
-                    isSigningOut: isSigningOut,
-                    onRetry: onRetry,
-                    onRetryAuth: onRetryAuth
-                )
-
-                ShellSectionCard(
-                    iconName: iconName,
-                    heading: heading,
-                    description: description
-                )
-            }
-            .padding(16)
-        }
-        .background(AppTheme.Colors.background)
-        .navigationTitle(navigationTitle)
-        .navigationBarTitleDisplayMode(.large)
-    }
-}
-
-private struct ShellSectionCard: View {
-    let iconName: String
-    let heading: LocalizedStringKey
-    let description: LocalizedStringKey
-
-    var body: some View {
-        AuthCard {
-            Label {
-                Text(heading)
-                    .font(AppTheme.Fonts.cardTitle)
-                    .foregroundStyle(AppTheme.Colors.primaryText)
-            } icon: {
-                Image(systemName: iconName)
-                    .foregroundStyle(AppTheme.Colors.accent)
-                    .accessibilityHidden(true)
-            }
-
-            Text(description)
-                .font(AppTheme.Fonts.subheadline)
-                .foregroundStyle(AppTheme.Colors.secondaryText)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-    }
-}
-
 private struct ShellApiStatusCard: View {
     let isDisabled: Bool
     let onOpenHealthStatus: () -> Void
@@ -783,6 +718,28 @@ private final class PreviewBookingRepository: BookingRepository, Sendable {
     }
 }
 
+private final class PreviewHostBookingRepository: HostBookingRepository, Sendable {
+    var apiBaseURL: URL { URL(filePath: "/") }
+
+    func resolveMediaURL(path: String?) -> URL? { nil }
+
+    func fetchHostBookings(status: BookingStatus?) async throws -> [HostBookingDetail] {
+        []
+    }
+
+    func fetchHostBookingDetail(id: String) async throws -> HostBookingDetail {
+        throw BookingError.notFound
+    }
+
+    func confirmHostBooking(id: String) async throws -> ConfirmHostBookingResponse {
+        throw BookingError.notFound
+    }
+
+    func declineHostBooking(id: String, reason: String?) async throws -> HostBookingDetail {
+        throw BookingError.notFound
+    }
+}
+
 #Preview("Guest Shell - Light") {
     let previewUser = AuthUser(
         id: "usr-1",
@@ -802,6 +759,7 @@ private final class PreviewBookingRepository: BookingRepository, Sendable {
         calendarRepository: PreviewCalendarRepository(),
         exploreRepository: PreviewExploreRepository(),
         bookingRepository: PreviewBookingRepository(),
+        hostBookingRepository: PreviewHostBookingRepository(),
         isSigningOut: false,
         authBannerError: nil,
         isAuthNetworkError: false,
@@ -832,6 +790,7 @@ private final class PreviewBookingRepository: BookingRepository, Sendable {
         calendarRepository: PreviewCalendarRepository(),
         exploreRepository: PreviewExploreRepository(),
         bookingRepository: PreviewBookingRepository(),
+        hostBookingRepository: PreviewHostBookingRepository(),
         isSigningOut: false,
         authBannerError: nil,
         isAuthNetworkError: false,
