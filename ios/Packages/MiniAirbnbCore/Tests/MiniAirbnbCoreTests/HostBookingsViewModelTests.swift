@@ -818,7 +818,7 @@ struct HostBookingNetworkingTests {
 @MainActor
 struct HostBookingsViewModelTests {
     @Test(
-        "Loads bookings, filters by All/Pending/Confirmed/Past, and detects overlapping pending requests"
+        "Loads bookings, filters by All/Pending/Upcoming/Completed/Cancelled, and detects overlapping pending requests"
     )
     func loadsFiltersAndComputesCounts() async throws {
         let repo = FakeHostBookingRepository(baseURL: try makeHostTestBaseURL())
@@ -840,33 +840,79 @@ struct HostBookingsViewModelTests {
             checkIn: "2027-07-20",
             checkOut: "2027-07-22"
         )
+        let completed = makeHostTestBooking(
+            id: "44444444-4444-4444-8444-444444444445",
+            status: .completed,
+            checkIn: "2027-06-01",
+            checkOut: "2027-06-03"
+        )
         let expired = makeHostTestBooking(
             id: hostTestBookingID4,
             status: .expired,
             checkIn: "2027-07-01",
             checkOut: "2027-07-03"
         )
-        await repo.enqueueList(.success([pendingA, pendingB, confirmed, expired]))
+        let guestCancelled = makeHostTestBooking(
+            id: "44444444-4444-4444-8444-444444444446",
+            status: .cancelledByGuest,
+            checkIn: "2027-07-04",
+            checkOut: "2027-07-06"
+        )
+        let hostCancelled = makeHostTestBooking(
+            id: "44444444-4444-4444-8444-444444444447",
+            status: .cancelledByHost,
+            checkIn: "2027-07-06",
+            checkOut: "2027-07-08"
+        )
+        let declined = makeHostTestBooking(
+            id: "44444444-4444-4444-8444-444444444448",
+            status: .declined,
+            checkIn: "2027-07-08",
+            checkOut: "2027-07-09"
+        )
+        await repo.enqueueList(
+            .success([
+                pendingA, pendingB, confirmed, completed, expired, guestCancelled, hostCancelled,
+                declined,
+            ])
+        )
+
+        #expect(
+            HostBookingsFilter.allCases.map(\.displayLabel) == [
+                "All", "Pending", "Upcoming", "Completed", "Cancelled",
+            ]
+        )
 
         let viewModel = HostBookingsViewModel(repository: repo)
         await viewModel.loadInitialIfNeeded()
 
         #expect(viewModel.hasLoaded == true)
         #expect(viewModel.isLoading == false)
-        #expect(viewModel.bookings.count == 4)
+        #expect(viewModel.bookings.count == 8)
         #expect(viewModel.pendingCount == 2)
-        #expect(viewModel.confirmedCount == 1)
-        #expect(viewModel.pastCount == 1)
+        #expect(viewModel.upcomingCount == 1)
+        #expect(viewModel.completedCount == 1)
+        #expect(viewModel.cancelledCount == 4)
         #expect(viewModel.overlappingPendingIDs == Set([hostTestBookingID1, hostTestBookingID2]))
 
         viewModel.selectedFilter = .pending
         #expect(viewModel.filteredBookings.map(\.id) == [hostTestBookingID1, hostTestBookingID2])
 
-        viewModel.selectedFilter = .confirmed
+        viewModel.selectedFilter = .upcoming
         #expect(viewModel.filteredBookings.map(\.id) == [hostTestBookingID3])
 
-        viewModel.selectedFilter = .past
-        #expect(viewModel.filteredBookings.map(\.id) == [hostTestBookingID4])
+        viewModel.selectedFilter = .completed
+        #expect(viewModel.filteredBookings.map(\.id) == ["44444444-4444-4444-8444-444444444445"])
+
+        viewModel.selectedFilter = .cancelled
+        #expect(
+            viewModel.filteredBookings.map(\.id) == [
+                hostTestBookingID4,
+                "44444444-4444-4444-8444-444444444446",
+                "44444444-4444-4444-8444-444444444447",
+                "44444444-4444-4444-8444-444444444448",
+            ]
+        )
 
         // Subsequent initial load is skipped once loaded.
         await viewModel.loadInitialIfNeeded()
@@ -920,9 +966,10 @@ struct HostBookingsViewModelTests {
             viewModel.infoMessage
                 == "Booking confirmed. 1 overlapping pending request was automatically declined."
         )
-        #expect(viewModel.confirmedCount == 1)
+        #expect(viewModel.upcomingCount == 1)
         #expect(viewModel.pendingCount == 0)
-        #expect(viewModel.pastCount == 1)
+        #expect(viewModel.completedCount == 0)
+        #expect(viewModel.cancelledCount == 1)
         #expect(await repo.confirmCalls == [hostTestBookingID1])
         #expect(await repo.listCalls.count == 2)
     }
@@ -1110,5 +1157,191 @@ struct HostBookingsViewModelTests {
         #expect(await repo.confirmCalls == [hostTestBookingID1])
         #expect(viewModel.isLoading == false)
         #expect(viewModel.processingBookingID == nil)
+    }
+
+    @Test(
+        "Host cancel requires non-empty valid reason, closes decline composer, and submits trimmed reason"
+    )
+    func hostCancelValidationMutualExclusionAndSubmission() async throws {
+        let repo = FakeHostBookingRepository(baseURL: try makeHostTestBaseURL())
+        let pending = makeHostTestBooking(id: hostTestBookingID1, status: .pending)
+        let confirmed = makeHostTestBooking(
+            id: hostTestBookingID2,
+            status: .confirmed,
+            confirmedAt: "2027-07-08T15:00:00.000Z"
+        )
+        let hostCancelled = HostBookingDetail(
+            id: hostTestBookingID2,
+            listingID: hostTestListingID1,
+            guestID: hostTestGuestID,
+            checkIn: "2027-07-10",
+            checkOut: "2027-07-12",
+            nights: 2,
+            guestsCount: 2,
+            nightlyPriceSnapshotCents: 15_000,
+            cleaningFeeSnapshotCents: 3_000,
+            totalPriceCents: 33_000,
+            cancellationPolicySnapshot: .flexible,
+            status: .cancelledByHost,
+            guestNote: "Looking forward to staying!",
+            cancelReason: "Emergency plumbing work.",
+            expiresAt: "2027-07-09T12:00:00.000Z",
+            confirmedAt: "2027-07-08T15:00:00.000Z",
+            cancelledAt: "2027-07-09T08:00:00.000Z",
+            createdAt: "2027-07-08T12:00:00.000Z",
+            updatedAt: "2027-07-09T08:00:00.000Z",
+            listing: confirmed.listing,
+            guest: confirmed.guest
+        )
+
+        await repo.enqueueList(.success([pending, confirmed]))
+        await repo.enqueueCancel(.success(hostCancelled))
+        await repo.enqueueList(.success([pending, hostCancelled]))
+
+        let viewModel = HostBookingsViewModel(repository: repo)
+        await viewModel.loadInitialIfNeeded()
+
+        // Opening cancel closes an open decline composer.
+        viewModel.beginDecline(bookingID: hostTestBookingID1)
+        viewModel.declineReasonInput = "Draft decline"
+        viewModel.beginCancel(bookingID: hostTestBookingID2)
+        #expect(viewModel.decliningBookingID == nil)
+        #expect(viewModel.declineReasonInput.isEmpty)
+        #expect(viewModel.cancellingBookingID == hostTestBookingID2)
+
+        // Blank or whitespace-only reason is rejected without calling repository.
+        viewModel.cancelReasonInput = "   "
+        await viewModel.submitCancel()
+        #expect(
+            viewModel.cancelValidationError
+                == "Please provide a reason for cancelling this confirmed booking."
+        )
+        #expect(await repo.cancelCalls.isEmpty)
+
+        // NUL byte and > 500 characters are rejected locally.
+        viewModel.cancelReasonInput = "Bad\0reason"
+        await viewModel.submitCancel()
+        #expect(
+            viewModel.cancelValidationError
+                == "Cancellation reason contains unsupported characters."
+        )
+        #expect(await repo.cancelCalls.isEmpty)
+
+        viewModel.cancelReasonInput = String(repeating: "z", count: 501)
+        await viewModel.submitCancel()
+        #expect(
+            viewModel.cancelValidationError
+                == "Cancellation reason must be 500 characters or fewer."
+        )
+        #expect(await repo.cancelCalls.isEmpty)
+
+        // Valid trimmed reason succeeds, clears composer, updates counts, and refreshes list.
+        viewModel.cancelReasonInput = "  Emergency plumbing work.  "
+        await viewModel.submitCancel()
+
+        #expect(viewModel.cancellingBookingID == nil)
+        #expect(viewModel.cancelReasonInput.isEmpty)
+        #expect(viewModel.cancelValidationError == nil)
+        #expect(viewModel.bannerError == nil)
+        #expect(
+            viewModel.infoMessage
+                == "Booking cancelled. Those dates are now open on your calendar."
+        )
+        #expect(viewModel.upcomingCount == 0)
+        #expect(viewModel.cancelledCount == 1)
+
+        let cancelCalls = await repo.cancelCalls
+        #expect(cancelCalls.count == 1)
+        #expect(cancelCalls[0].id == hostTestBookingID2)
+        #expect(cancelCalls[0].reason == "Emergency plumbing work.")
+        #expect(await repo.listCalls.count == 2)
+    }
+
+    @Test("Host cancel maps 400 field error, 409 conflict auto-refresh, and network Retry")
+    func hostCancelErrorHandlingAndRetry() async throws {
+        let repo = FakeHostBookingRepository(baseURL: try makeHostTestBaseURL())
+        let confirmed = makeHostTestBooking(
+            id: hostTestBookingID2,
+            status: .confirmed,
+            confirmedAt: "2027-07-08T15:00:00.000Z"
+        )
+        let alreadyCompleted = makeHostTestBooking(
+            id: hostTestBookingID2,
+            status: .completed,
+            confirmedAt: "2027-07-08T15:00:00.000Z"
+        )
+        let cancelled = makeHostTestBooking(
+            id: hostTestBookingID2,
+            status: .cancelledByHost,
+            confirmedAt: "2027-07-08T15:00:00.000Z"
+        )
+
+        await repo.enqueueList(.success([confirmed]))
+        await repo.enqueueCancel(
+            .failure(
+                BookingError.serverError(
+                    statusCode: 400,
+                    code: "VALIDATION_ERROR",
+                    message: "Validation failed.",
+                    fieldErrors: ["cancel_reason": "Cancellation reason is required."]
+                )
+            )
+        )
+        await repo.enqueueCancel(.failure(BookingError.networkUnavailable))
+        await repo.enqueueCancel(.success(cancelled))
+        await repo.enqueueList(.success([cancelled]))
+        await repo.enqueueCancel(
+            .failure(
+                BookingError.conflict(
+                    message: "Completed bookings cannot be cancelled.",
+                    code: "BOOKING_INVALID_STATE"
+                )
+            )
+        )
+        await repo.enqueueList(.success([alreadyCompleted]))
+
+        let viewModel = HostBookingsViewModel(repository: repo)
+        await viewModel.loadInitialIfNeeded()
+
+        // 400 validation error maps cancel_reason directly to cancelValidationError.
+        viewModel.beginCancel(bookingID: hostTestBookingID2)
+        viewModel.cancelReasonInput = "Repair scheduled"
+        await viewModel.submitCancel()
+        #expect(viewModel.cancelValidationError == "Cancellation reason is required.")
+        #expect(viewModel.bannerError == nil)
+        #expect(viewModel.canRetry == false)
+        #expect(viewModel.cancellingBookingID == hostTestBookingID2)
+
+        // Network failure enables Retry and preserves reason.
+        await viewModel.submitCancel()
+        #expect(viewModel.isNetworkError == true)
+        #expect(viewModel.canRetry == true)
+
+        await viewModel.retryLastAction()
+        #expect(viewModel.cancellingBookingID == nil)
+        #expect(viewModel.bannerError == nil)
+        #expect(viewModel.isNetworkError == false)
+        #expect(viewModel.bookings.first?.status == .cancelledByHost)
+
+        // 409 invalid state closes cancel composer, auto-refreshes list, and keeps banner error.
+        viewModel.beginCancel(bookingID: hostTestBookingID2)
+        viewModel.cancelReasonInput = "Too late"
+        await viewModel.submitCancel()
+        #expect(viewModel.cancellingBookingID == nil)
+        #expect(viewModel.bannerError == "Completed bookings cannot be cancelled.")
+        #expect(viewModel.canRetry == false)
+        #expect(viewModel.bookings.first?.status == .completed)
+
+        // Cancelling the cancel composer clears any stale cancel retry state.
+        await repo.enqueueCancel(.failure(BookingError.networkUnavailable))
+        viewModel.beginCancel(bookingID: hostTestBookingID2)
+        viewModel.cancelReasonInput = "Draft reason"
+        await viewModel.submitCancel()
+        #expect(viewModel.canRetry == true)
+        viewModel.cancelCancellation()
+        #expect(viewModel.cancellingBookingID == nil)
+        #expect(viewModel.cancelReasonInput.isEmpty)
+        #expect(viewModel.bannerError == nil)
+        #expect(viewModel.canRetry == false)
     }
 }

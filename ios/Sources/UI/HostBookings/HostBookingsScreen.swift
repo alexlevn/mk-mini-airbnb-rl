@@ -916,8 +916,9 @@ private struct HostBookingDeclineComposer: View {
 private let sampleHostBookingFilterOptions: [HostBookingsFilterOption] = [
     HostBookingsFilterOption(filter: .all, count: 3),
     HostBookingsFilterOption(filter: .pending, count: 2),
-    HostBookingsFilterOption(filter: .confirmed, count: 1),
-    HostBookingsFilterOption(filter: .past, count: 0),
+    HostBookingsFilterOption(filter: .upcoming, count: 1),
+    HostBookingsFilterOption(filter: .completed, count: 0),
+    HostBookingsFilterOption(filter: .cancelled, count: 0),
 ]
 
 private let sampleHostBookingItemsLight: [HostBookingCardItem] = [
@@ -1068,8 +1069,9 @@ private let sampleHostBookingItemsDark: [HostBookingCardItem] = [
                 filterOptions: [
                     HostBookingsFilterOption(filter: .all, count: 2),
                     HostBookingsFilterOption(filter: .pending, count: 1),
-                    HostBookingsFilterOption(filter: .confirmed, count: 1),
-                    HostBookingsFilterOption(filter: .past, count: 0),
+                    HostBookingsFilterOption(filter: .upcoming, count: 1),
+                    HostBookingsFilterOption(filter: .completed, count: 0),
+                    HostBookingsFilterOption(filter: .cancelled, count: 0),
                 ],
                 decliningBookingID: "bkg-pending-1",
                 declineReasonCharacterCount: 41,

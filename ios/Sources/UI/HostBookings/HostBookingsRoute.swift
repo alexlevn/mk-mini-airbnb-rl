@@ -121,10 +121,12 @@ struct HostBookingsRoute<Header: View>: View {
             return viewModel.bookings.count
         case .pending:
             return viewModel.pendingCount
-        case .confirmed:
-            return viewModel.confirmedCount
-        case .past:
-            return viewModel.pastCount
+        case .upcoming:
+            return viewModel.upcomingCount
+        case .completed:
+            return viewModel.completedCount
+        case .cancelled:
+            return viewModel.cancelledCount
         }
     }
 

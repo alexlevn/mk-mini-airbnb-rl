@@ -1325,4 +1325,349 @@ struct TripsViewModelsTests {
         #expect(tripsVM.bannerError == nil)
         #expect(tripsVM.isLoading == false)
     }
+
+    @Test("TripsViewModel filters all 7 booking statuses across 5 groups and computes group counts")
+    func tripsViewModelFiveGroupFilteringAndCounts() async throws {
+        let repo = FakeBookingRepository(baseURL: try makeBookingBaseURL())
+        let pending = makeSampleGuestBookingSummary(id: "trip-pending", status: .pending)
+        let confirmed = makeSampleGuestBookingSummary(id: "trip-confirmed", status: .confirmed)
+        let completed = makeSampleGuestBookingSummary(id: "trip-completed", status: .completed)
+        let guestCancelled = makeSampleGuestBookingSummary(
+            id: "trip-guest-cancel",
+            status: .cancelledByGuest
+        )
+        let hostCancelled = makeSampleGuestBookingSummary(
+            id: "trip-host-cancel",
+            status: .cancelledByHost
+        )
+        let declined = makeSampleGuestBookingSummary(id: "trip-declined", status: .declined)
+        let expired = makeSampleGuestBookingSummary(id: "trip-expired", status: .expired)
+        await repo.enqueueTrips(
+            .success([
+                pending, confirmed, completed, guestCancelled, hostCancelled, declined, expired,
+            ])
+        )
+
+        #expect(
+            TripsFilter.allCases.map(\.displayLabel) == [
+                "All", "Pending", "Upcoming", "Completed", "Cancelled",
+            ]
+        )
+        #expect(TripsFilter.all.statusGroup == nil)
+        #expect(TripsFilter.pending.statusGroup == .pending)
+        #expect(TripsFilter.upcoming.statusGroup == .upcoming)
+        #expect(TripsFilter.completed.statusGroup == .completed)
+        #expect(TripsFilter.cancelled.statusGroup == .cancelled)
+
+        let viewModel = TripsViewModel(repository: repo)
+        await viewModel.loadInitialIfNeeded()
+
+        #expect(viewModel.trips.count == 7)
+        #expect(viewModel.pendingCount == 1)
+        #expect(viewModel.upcomingCount == 1)
+        #expect(viewModel.completedCount == 1)
+        #expect(viewModel.cancelledCount == 4)
+        #expect(viewModel.filteredTrips.count == 7)
+
+        viewModel.selectedFilter = .pending
+        #expect(viewModel.filteredTrips.map(\.id) == ["trip-pending"])
+
+        viewModel.selectedFilter = .upcoming
+        #expect(viewModel.filteredTrips.map(\.id) == ["trip-confirmed"])
+
+        viewModel.selectedFilter = .completed
+        #expect(viewModel.filteredTrips.map(\.id) == ["trip-completed"])
+
+        viewModel.selectedFilter = .cancelled
+        #expect(
+            viewModel.filteredTrips.map(\.id) == [
+                "trip-guest-cancel", "trip-host-cancel", "trip-declined", "trip-expired",
+            ]
+        )
+    }
+
+    @Test(
+        "TripDetailViewModel previews cancellation, validates optional reason, and cancels pending and confirmed bookings"
+    )
+    func tripDetailCancelPreviewValidationAndSubmit() async throws {
+        let repo = FakeBookingRepository(baseURL: try makeBookingBaseURL())
+        let pendingBooking = makeSampleGuestBookingDetail(status: .pending)
+        let freePreview = CancelBookingPreview(
+            bookingID: pendingBooking.id,
+            status: .pending,
+            cancellationPolicy: .moderate,
+            cancelPenaltyType: .freeCancel,
+            cancelPenaltyCents: 0,
+            totalPriceCents: 38_500,
+            nightlyPriceSnapshotCents: 12_000,
+            freeCancelDeadline: nil,
+            evaluatedAt: "2027-06-08T15:00:00.000Z"
+        )
+        let cancelledPending = GuestBookingDetail(
+            id: pendingBooking.id,
+            listingID: sampleBookingListingID,
+            guestID: sampleBookingGuestID,
+            checkIn: "2027-06-10",
+            checkOut: "2027-06-13",
+            nights: 3,
+            guestsCount: 2,
+            nightlyPriceSnapshotCents: 12_000,
+            cleaningFeeSnapshotCents: 2_500,
+            totalPriceCents: 38_500,
+            cancellationPolicySnapshot: .moderate,
+            status: .cancelledByGuest,
+            expiresAt: "2027-06-09T14:30:00.000Z",
+            createdAt: "2027-06-08T14:30:00.000Z",
+            listing: makeSampleBookingListingSummary(),
+            host: makeSampleBookingHost(),
+            cancelReason: "Flight changed.",
+            cancelPenaltyType: .freeCancel,
+            cancelPenaltyCents: 0,
+            cancelledAt: "2027-06-08T15:05:00.000Z",
+            updatedAt: "2027-06-08T15:05:00.000Z"
+        )
+
+        await repo.enqueueCancelPreview(.success(freePreview))
+        await repo.enqueueCancel(.success(cancelledPending))
+
+        let pendingVM = TripDetailViewModel(
+            bookingID: pendingBooking.id,
+            repository: repo,
+            initialBooking: pendingBooking
+        )
+        #expect(pendingVM.canCancelBooking == true)
+
+        await pendingVM.beginCancel()
+        #expect(pendingVM.isCancelFlowPresented == true)
+        #expect(pendingVM.isLoadingCancelPreview == false)
+        #expect(pendingVM.cancelPreview == freePreview)
+
+        pendingVM.cancelReasonInput = String(repeating: "a", count: 501)
+        await pendingVM.submitCancel()
+        #expect(
+            pendingVM.cancelValidationError
+                == "Cancellation reason must be 500 characters or fewer."
+        )
+        #expect(await repo.cancelCalls.isEmpty)
+
+        pendingVM.cancelReasonInput = "Bad\0input"
+        await pendingVM.submitCancel()
+        #expect(
+            pendingVM.cancelValidationError
+                == "Cancellation reason contains unsupported characters."
+        )
+        #expect(await repo.cancelCalls.isEmpty)
+
+        pendingVM.cancelReasonInput = "  Flight changed.  "
+        await pendingVM.submitCancel()
+
+        #expect(pendingVM.isCancelFlowPresented == false)
+        #expect(pendingVM.cancelPreview == nil)
+        #expect(pendingVM.cancelReasonInput.isEmpty)
+        #expect(pendingVM.cancelValidationError == nil)
+        #expect(pendingVM.booking?.status == .cancelledByGuest)
+        #expect(pendingVM.canCancelBooking == false)
+        #expect(
+            pendingVM.cancelInfoMessage
+                == "Booking cancelled. Free cancellation · $0 reference fee."
+        )
+
+        let cancelCalls = await repo.cancelCalls
+        #expect(cancelCalls.count == 1)
+        #expect(cancelCalls[0].id == pendingBooking.id)
+        #expect(cancelCalls[0].reason == "Flight changed.")
+
+        // Confirmed late cancellation clears unlocked address and reports penalty fee.
+        let confirmedBooking = GuestBookingDetail(
+            id: sampleBookingID,
+            listingID: sampleBookingListingID,
+            guestID: sampleBookingGuestID,
+            checkIn: "2027-06-10",
+            checkOut: "2027-06-13",
+            nights: 3,
+            guestsCount: 2,
+            nightlyPriceSnapshotCents: 12_000,
+            cleaningFeeSnapshotCents: 2_500,
+            totalPriceCents: 38_500,
+            cancellationPolicySnapshot: .moderate,
+            status: .confirmed,
+            expiresAt: "2027-06-09T14:30:00.000Z",
+            createdAt: "2027-06-01T14:30:00.000Z",
+            listing: makeSampleBookingListingSummary(),
+            host: makeSampleBookingHost(),
+            confirmedAt: "2027-06-01T16:00:00.000Z",
+            updatedAt: "2027-06-01T16:00:00.000Z",
+            fullAddress: "742 Valencia St, Apt 4B",
+            checkInInstructions: "Door code 4821"
+        )
+        let latePreview = CancelBookingPreview(
+            bookingID: confirmedBooking.id,
+            status: .confirmed,
+            cancellationPolicy: .moderate,
+            cancelPenaltyType: .lateCancel,
+            cancelPenaltyCents: 19_250,
+            totalPriceCents: 38_500,
+            nightlyPriceSnapshotCents: 12_000,
+            freeCancelDeadline: "2027-06-05T00:00:00.000Z",
+            evaluatedAt: "2027-06-08T15:00:00.000Z"
+        )
+        let cancelledConfirmed = GuestBookingDetail(
+            id: confirmedBooking.id,
+            listingID: sampleBookingListingID,
+            guestID: sampleBookingGuestID,
+            checkIn: "2027-06-10",
+            checkOut: "2027-06-13",
+            nights: 3,
+            guestsCount: 2,
+            nightlyPriceSnapshotCents: 12_000,
+            cleaningFeeSnapshotCents: 2_500,
+            totalPriceCents: 38_500,
+            cancellationPolicySnapshot: .moderate,
+            status: .cancelledByGuest,
+            expiresAt: "2027-06-09T14:30:00.000Z",
+            createdAt: "2027-06-01T14:30:00.000Z",
+            listing: makeSampleBookingListingSummary(),
+            host: makeSampleBookingHost(),
+            cancelPenaltyType: .lateCancel,
+            cancelPenaltyCents: 19_250,
+            confirmedAt: "2027-06-01T16:00:00.000Z",
+            cancelledAt: "2027-06-08T15:10:00.000Z",
+            updatedAt: "2027-06-08T15:10:00.000Z"
+        )
+
+        await repo.enqueueCancelPreview(.success(latePreview))
+        await repo.enqueueCancel(.success(cancelledConfirmed))
+
+        let confirmedVM = TripDetailViewModel(
+            bookingID: confirmedBooking.id,
+            repository: repo,
+            initialBooking: confirmedBooking
+        )
+        #expect(confirmedVM.canCancelBooking == true)
+        await confirmedVM.beginCancel()
+        confirmedVM.cancelReasonInput = "   "
+        await confirmedVM.submitCancel()
+
+        #expect(confirmedVM.booking?.status == .cancelledByGuest)
+        #expect(confirmedVM.booking?.hasUnlockedAddress == false)
+        #expect(
+            confirmedVM.cancelInfoMessage
+                == "Booking cancelled. Late cancellation · $192.50 reference fee."
+        )
+        #expect(await repo.cancelCalls.last?.reason == nil)
+    }
+
+    @Test("TripDetailViewModel handles 409 conflict with auto-refresh and network Retry on cancel")
+    func tripDetailCancelHandlesConflictNetworkRetryAndRefreshStaleness() async throws {
+        let repo = FakeBookingRepository(baseURL: try makeBookingBaseURL())
+        let pending = makeSampleGuestBookingDetail(status: .pending)
+        let expiredServer = makeSampleGuestBookingDetail(status: .expired)
+        let preview = CancelBookingPreview(
+            bookingID: pending.id,
+            status: .pending,
+            cancellationPolicy: .flexible,
+            cancelPenaltyType: .freeCancel,
+            cancelPenaltyCents: 0,
+            totalPriceCents: 38_500,
+            nightlyPriceSnapshotCents: 12_000,
+            freeCancelDeadline: nil,
+            evaluatedAt: "2027-06-08T15:00:00.000Z"
+        )
+        let cancelled = makeSampleGuestBookingDetail(status: .cancelledByGuest)
+
+        // 1) Preview 409 closes cancel flow, refreshes detail, and preserves banner error.
+        await repo.enqueueCancelPreview(
+            .failure(
+                BookingError.conflict(
+                    message: "This booking request has expired.",
+                    code: "BOOKING_EXPIRED"
+                )
+            )
+        )
+        await repo.enqueueDetail(.success(expiredServer))
+
+        let conflictVM = TripDetailViewModel(
+            bookingID: pending.id,
+            repository: repo,
+            initialBooking: pending
+        )
+        await conflictVM.beginCancel()
+        #expect(conflictVM.isCancelFlowPresented == false)
+        #expect(conflictVM.cancelPreview == nil)
+        #expect(conflictVM.cancelBannerError == "This booking request has expired.")
+        #expect(conflictVM.canRetryCancel == false)
+        #expect(conflictVM.booking?.status == .expired)
+        #expect(conflictVM.canCancelBooking == false)
+
+        // 2) Preview network error -> Retry -> Submit 400 field error -> Submit network error -> Retry -> Success.
+        await repo.enqueueCancelPreview(.failure(BookingError.networkUnavailable))
+        await repo.enqueueCancelPreview(.success(preview))
+        await repo.enqueueCancel(
+            .failure(
+                BookingError.serverError(
+                    statusCode: 400,
+                    code: "VALIDATION_ERROR",
+                    message: "Validation failed.",
+                    fieldErrors: ["cancel_reason": "Reason is invalid."]
+                )
+            )
+        )
+        await repo.enqueueCancel(.failure(BookingError.networkUnavailable))
+        await repo.enqueueCancel(.success(cancelled))
+
+        let retryVM = TripDetailViewModel(
+            bookingID: pending.id,
+            repository: repo,
+            initialBooking: pending
+        )
+        await retryVM.beginCancel()
+        #expect(retryVM.isCancelFlowPresented == true)
+        #expect(retryVM.isCancelNetworkError == true)
+        #expect(retryVM.canRetryCancel == true)
+
+        await retryVM.retryCancelAction()
+        #expect(retryVM.cancelPreview == preview)
+        #expect(retryVM.cancelBannerError == nil)
+        #expect(retryVM.isCancelNetworkError == false)
+
+        retryVM.cancelReasonInput = "Change of itinerary"
+        await retryVM.submitCancel()
+        #expect(retryVM.cancelValidationError == "Reason is invalid.")
+        #expect(retryVM.cancelBannerError == nil)
+        #expect(retryVM.canRetryCancel == false)
+
+        await retryVM.submitCancel()
+        #expect(retryVM.isCancelNetworkError == true)
+        #expect(retryVM.canRetryCancel == true)
+
+        await retryVM.retryCancelAction()
+        #expect(retryVM.booking?.status == .cancelledByGuest)
+        #expect(retryVM.isCancelFlowPresented == false)
+        #expect(retryVM.cancelBannerError == nil)
+        #expect(retryVM.canRetryCancel == false)
+
+        // 3) Manual refresh drops stale preview; dismissCancel clears retry state.
+        let confirmed = makeSampleGuestBookingDetail(status: .confirmed)
+        await repo.enqueueCancelPreview(.success(preview))
+        await repo.enqueueDetail(.success(confirmed))
+        await repo.enqueueCancelPreview(.failure(BookingError.networkUnavailable))
+
+        let stalenessVM = TripDetailViewModel(
+            bookingID: pending.id,
+            repository: repo,
+            initialBooking: pending
+        )
+        await stalenessVM.beginCancel()
+        #expect(stalenessVM.cancelPreview == preview)
+        await stalenessVM.refresh()
+        #expect(stalenessVM.cancelPreview == nil)
+        #expect(stalenessVM.isCancelFlowPresented == false)
+
+        await stalenessVM.beginCancel()
+        #expect(stalenessVM.canRetryCancel == true)
+        stalenessVM.dismissCancel()
+        #expect(stalenessVM.isCancelFlowPresented == false)
+        #expect(stalenessVM.cancelBannerError == nil)
+        #expect(stalenessVM.canRetryCancel == false)
+    }
 }
