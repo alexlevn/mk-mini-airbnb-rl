@@ -362,6 +362,11 @@ describe("Host Bookings, Anti-Double-Booking, Address Unlock & Expiry Maintenanc
     const listing = await createPublishedListing(app, host.token, {
       title: `AC51 Harbor Suite ${runTag}`,
     });
+    const otherListing = await createPublishedListing(app, host.token, {
+      title: `AC51 Other Suite ${runTag}`,
+      full_address: `999 Separate Street ${runTag}`,
+      check_in_instructions: `Separate keybox 1111 ${runTag}`,
+    });
 
     const winningBooking = await createBooking(
       app,
@@ -452,6 +457,16 @@ describe("Host Bookings, Anti-Double-Booking, Address Unlock & Expiry Maintenanc
       expect(listingBody.listing.full_address).toBe(SECRET_ADDRESS);
       expect(listingBody.listing.check_in_instructions).toBe(SECRET_CHECK_IN);
     }
+
+    // Confirming on one listing must NOT unlock private address on another listing by the same host.
+    const otherListingRes = await app.request(`/api/v1/listings/${otherListing.id}?month=2027-08`, {
+      headers: { Authorization: `Bearer ${winningGuest.token}` },
+    });
+    expect(otherListingRes.status).toBe(200);
+    const otherListingRaw = await otherListingRes.text();
+    expect(otherListingRaw).not.toContain("full_address");
+    expect(otherListingRaw).not.toContain("check_in_instructions");
+    expect(otherListingRaw).not.toContain(`999 Separate Street ${runTag}`);
 
     // Trips list, public search, and quote NEVER leak private address even for the confirmed guest.
     const tripsRes = await app.request("/api/v1/bookings/trips", {
@@ -855,6 +870,22 @@ describe("Host Bookings, Anti-Double-Booking, Address Unlock & Expiry Maintenanc
     });
     expect(((await b1Check.json()) as HostBookingResponseDto).booking.status).toBe("expired");
 
+    // Expired booking must keep full_address & check_in_instructions locked on both booking and listing detail.
+    for (const url of [
+      `/api/v1/bookings/${booking1.id}`,
+      `/api/v1/listings/${listing.id}?month=2027-08`,
+    ]) {
+      const lockedRes = await appT0.request(url, {
+        headers: { Authorization: `Bearer ${guest1.token}` },
+      });
+      expect(lockedRes.status).toBe(200);
+      const lockedRaw = await lockedRes.text();
+      expect(lockedRaw).not.toContain("full_address");
+      expect(lockedRaw).not.toContain("check_in_instructions");
+      expect(lockedRaw).not.toContain(SECRET_ADDRESS);
+      expect(lockedRaw).not.toContain(SECRET_CHECK_IN);
+    }
+
     const b2Check = await appT0.request(`/api/v1/host/bookings/${booking2.id}`, {
       headers: { Authorization: `Bearer ${host.token}` },
     });
@@ -938,6 +969,20 @@ describe("Host Bookings, Anti-Double-Booking, Address Unlock & Expiry Maintenanc
     });
     expect(badIsoRes.status).toBe(400);
     expect(((await badIsoRes.json()) as ErrorResponseBody).error.code).toBe("VALIDATION_ERROR");
+
+    // Oversized body (> 1 MiB) is rejected with 413 PAYLOAD_TOO_LARGE before JSON parsing.
+    const oversizedMaintRes = await appT0.request("/api/v1/internal/run-maintenance", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Content-Length": String(2 * 1024 * 1024),
+      },
+      body: "{}",
+    });
+    expect(oversizedMaintRes.status).toBe(413);
+    expect(((await oversizedMaintRes.json()) as ErrorResponseBody).error.code).toBe(
+      "PAYLOAD_TOO_LARGE",
+    );
   });
 
   it("supports manual decline with/without reason, status filtering, strict 401/403/404/409 guards, and OpenAPI schema parity", async () => {
@@ -1029,6 +1074,17 @@ describe("Host Bookings, Anti-Double-Booking, Address Unlock & Expiry Maintenanc
     expect(listAllRes.headers.get("cache-control")).toBe("no-store");
     const listAllBody = (await listAllRes.json()) as HostBookingsResponseDto;
     expect(listAllBody.bookings.map((b) => b.id)).toEqual([booking2.id, booking1.id]);
+
+    // Decline booking1 with overly long reason (> 500 chars) returns 400 VALIDATION_ERROR.
+    const longReasonRes = await sendJson(
+      app,
+      "POST",
+      `/api/v1/host/bookings/${booking1.id}/decline`,
+      { host_decline_reason: "x".repeat(501) },
+      { Authorization: `Bearer ${host.token}` },
+    );
+    expect(longReasonRes.status).toBe(400);
+    expect(((await longReasonRes.json()) as ErrorResponseBody).error.code).toBe("VALIDATION_ERROR");
 
     // Decline booking1 with explicit reason.
     const declineWithReasonRes = await sendJson(

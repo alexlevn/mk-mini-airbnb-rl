@@ -287,34 +287,51 @@ export function hostBookingRoutes(deps: HostBookingRouteDeps): Hono<AppEnv> {
         );
       case "confirmed": {
         const confirmed = result.confirmedNotification;
-        await deps.sendBookingConfirmedEmail({
-          to: confirmed.guestEmail,
-          guestName: confirmed.guestName,
-          hostName: confirmed.hostName,
-          listingTitle: confirmed.listingTitle,
-          bookingId: confirmed.bookingId,
-          checkIn: confirmed.checkIn,
-          checkOut: confirmed.checkOut,
-          nights: confirmed.nights,
-          guestsCount: confirmed.guestsCount,
-          totalPriceCents: confirmed.totalPriceCents,
-          fullAddress: confirmed.fullAddress,
-          checkInInstructions: confirmed.checkInInstructions,
-          webBaseUrl: deps.webBaseUrl,
-        });
-
-        for (const declined of result.autoDeclinedNotifications) {
-          await deps.sendBookingDeclinedEmail({
-            to: declined.guestEmail,
-            guestName: declined.guestName,
-            listingTitle: declined.listingTitle,
-            bookingId: declined.bookingId,
-            checkIn: declined.checkIn,
-            checkOut: declined.checkOut,
-            nights: declined.nights,
-            declineReason: declined.declineReason,
+        let firstNotificationError: Error | null = null;
+        try {
+          await deps.sendBookingConfirmedEmail({
+            to: confirmed.guestEmail,
+            guestName: confirmed.guestName,
+            hostName: confirmed.hostName,
+            listingTitle: confirmed.listingTitle,
+            bookingId: confirmed.bookingId,
+            checkIn: confirmed.checkIn,
+            checkOut: confirmed.checkOut,
+            nights: confirmed.nights,
+            guestsCount: confirmed.guestsCount,
+            totalPriceCents: confirmed.totalPriceCents,
+            fullAddress: confirmed.fullAddress,
+            checkInInstructions: confirmed.checkInInstructions,
             webBaseUrl: deps.webBaseUrl,
           });
+        } catch (err) {
+          firstNotificationError =
+            err instanceof Error ? err : new Error("Failed to send booking confirmation email.");
+        }
+
+        for (const declined of result.autoDeclinedNotifications) {
+          try {
+            await deps.sendBookingDeclinedEmail({
+              to: declined.guestEmail,
+              guestName: declined.guestName,
+              listingTitle: declined.listingTitle,
+              bookingId: declined.bookingId,
+              checkIn: declined.checkIn,
+              checkOut: declined.checkOut,
+              nights: declined.nights,
+              declineReason: declined.declineReason,
+              webBaseUrl: deps.webBaseUrl,
+            });
+          } catch (err) {
+            if (firstNotificationError === null) {
+              firstNotificationError =
+                err instanceof Error ? err : new Error("Failed to send booking decline email.");
+            }
+          }
+        }
+
+        if (firstNotificationError !== null) {
+          throw firstNotificationError;
         }
 
         const response: ConfirmHostBookingResponseDto = {

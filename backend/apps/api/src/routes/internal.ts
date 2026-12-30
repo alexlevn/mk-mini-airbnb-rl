@@ -43,18 +43,31 @@ export async function runMaintenanceOnce(
   const effectiveNow = overrideNow ?? (deps.now ? deps.now() : new Date());
   const expired = await expireOverduePendingBookings(deps.db, effectiveNow);
 
+  let firstNotificationError: Error | null = null;
   for (const notification of expired.notifications) {
-    await deps.sendBookingExpiredEmail({
-      to: notification.guestEmail,
-      guestName: notification.guestName,
-      listingTitle: notification.listingTitle,
-      bookingId: notification.bookingId,
-      checkIn: notification.checkIn,
-      checkOut: notification.checkOut,
-      nights: notification.nights,
-      expiresAt: notification.expiresAt,
-      webBaseUrl: deps.webBaseUrl,
-    });
+    try {
+      await deps.sendBookingExpiredEmail({
+        to: notification.guestEmail,
+        guestName: notification.guestName,
+        listingTitle: notification.listingTitle,
+        bookingId: notification.bookingId,
+        checkIn: notification.checkIn,
+        checkOut: notification.checkOut,
+        nights: notification.nights,
+        expiresAt: notification.expiresAt,
+        webBaseUrl: deps.webBaseUrl,
+      });
+    } catch (err) {
+      // Attempt remaining expiration emails even if one fails, then surface the failure without swallowing it.
+      if (firstNotificationError === null) {
+        firstNotificationError =
+          err instanceof Error ? err : new Error("Failed to send booking expiration email.");
+      }
+    }
+  }
+
+  if (firstNotificationError !== null) {
+    throw firstNotificationError;
   }
 
   return {
