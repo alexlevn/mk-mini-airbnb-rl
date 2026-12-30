@@ -325,6 +325,200 @@ struct BookingModelsTests {
         #expect(BookingDateFormatter.formatUtcTimestamp("2027-06-09") == nil)
         #expect(BookingDateFormatter.formatUtcTimestamp("not-a-timestamp") == nil)
     }
+
+    @Test("GuestBookingDetail and PublicListingDetail decode unlocked address only when present")
+    func unlockedAddressDecodingAndStatusGate() throws {
+        let confirmedBookingJSON = """
+            {
+              "booking": {
+                "id": "44444444-4444-4444-8444-444444444444",
+                "listing_id": "22222222-2222-4222-8222-222222222222",
+                "guest_id": "11111111-1111-4111-8111-111111111111",
+                "check_in": "2027-06-10",
+                "check_out": "2027-06-13",
+                "nights": 3,
+                "guests_count": 2,
+                "nightly_price_snapshot_cents": 12000,
+                "cleaning_fee_snapshot_cents": 2500,
+                "total_price_cents": 38500,
+                "cancellation_policy_snapshot": "moderate",
+                "status": "confirmed",
+                "expires_at": "2027-06-09T14:30:00.000Z",
+                "created_at": "2027-06-08T14:30:00.000Z",
+                "listing": {
+                  "id": "22222222-2222-4222-8222-222222222222",
+                  "title": "Sunny Mission Loft",
+                  "property_type": "apartment",
+                  "city": "San Francisco",
+                  "neighborhood": "Mission District",
+                  "cover_photo_url": "/uploads/listings/cover.jpg"
+                },
+                "host": {
+                  "id": "33333333-3333-4333-8333-333333333333",
+                  "full_name": "Jordan Host",
+                  "avatar_url": "/uploads/avatars/jordan.jpg"
+                },
+                "guest_note": null,
+                "host_decline_reason": null,
+                "cancel_reason": null,
+                "cancel_penalty_type": null,
+                "cancel_penalty_cents": null,
+                "confirmed_at": "2027-06-08T16:00:00.000Z",
+                "cancelled_at": null,
+                "updated_at": "2027-06-08T16:00:00.000Z",
+                "full_address": "742 Valencia St, Apt 4B",
+                "check_in_instructions": "Keypad code 4821 at side gate."
+              }
+            }
+            """
+
+        let confirmed = try JSONDecoder().decode(
+            BookingRequestResponse.self,
+            from: Data(confirmedBookingJSON.utf8)
+        ).booking
+        #expect(confirmed.fullAddress == "742 Valencia St, Apt 4B")
+        #expect(confirmed.checkInInstructions == "Keypad code 4821 at side gate.")
+        #expect(confirmed.hasUnlockedAddress == true)
+
+        let pendingWithAddress = GuestBookingDetail(
+            id: sampleBookingID,
+            listingID: sampleBookingListingID,
+            guestID: sampleBookingGuestID,
+            checkIn: "2027-06-10",
+            checkOut: "2027-06-13",
+            nights: 3,
+            guestsCount: 2,
+            nightlyPriceSnapshotCents: 12_000,
+            cleaningFeeSnapshotCents: 2_500,
+            totalPriceCents: 38_500,
+            cancellationPolicySnapshot: .moderate,
+            status: .pending,
+            expiresAt: "2027-06-09T14:30:00.000Z",
+            createdAt: "2027-06-08T14:30:00.000Z",
+            listing: makeSampleBookingListingSummary(),
+            host: makeSampleBookingHost(),
+            updatedAt: "2027-06-08T14:30:00.000Z",
+            fullAddress: "742 Valencia St, Apt 4B",
+            checkInInstructions: "Keypad code 4821"
+        )
+        #expect(pendingWithAddress.hasUnlockedAddress == false)
+
+        let pendingWithoutAddress = makeSampleGuestBookingDetail(status: .pending)
+        #expect(pendingWithoutAddress.fullAddress == nil)
+        #expect(pendingWithoutAddress.checkInInstructions == nil)
+        #expect(pendingWithoutAddress.hasUnlockedAddress == false)
+
+        let completedWithAddress = GuestBookingDetail(
+            id: sampleBookingID,
+            listingID: sampleBookingListingID,
+            guestID: sampleBookingGuestID,
+            checkIn: "2027-06-10",
+            checkOut: "2027-06-13",
+            nights: 3,
+            guestsCount: 2,
+            nightlyPriceSnapshotCents: 12_000,
+            cleaningFeeSnapshotCents: 2_500,
+            totalPriceCents: 38_500,
+            cancellationPolicySnapshot: .moderate,
+            status: .completed,
+            expiresAt: "2027-06-09T14:30:00.000Z",
+            createdAt: "2027-06-08T14:30:00.000Z",
+            listing: makeSampleBookingListingSummary(),
+            host: makeSampleBookingHost(),
+            updatedAt: "2027-06-14T10:00:00.000Z",
+            fullAddress: "742 Valencia St, Apt 4B",
+            checkInInstructions: nil
+        )
+        #expect(completedWithAddress.hasUnlockedAddress == true)
+
+        let unlockedListingJSON = """
+            {
+              "listing": {
+                "id": "22222222-2222-4222-8222-222222222222",
+                "host_id": "33333333-3333-4333-8333-333333333333",
+                "title": "Sunny Mission Loft",
+                "description": "Bright top-floor apartment.",
+                "property_type": "apartment",
+                "city": "San Francisco",
+                "neighborhood": "Mission District",
+                "house_rules": "No smoking.",
+                "max_guests": 4,
+                "bedrooms": 2,
+                "beds": 2,
+                "bathrooms": 1.5,
+                "amenities": ["wifi", "kitchen"],
+                "nightly_price_cents": 12000,
+                "cleaning_fee_cents": 2500,
+                "min_nights": 2,
+                "cancellation_policy": "moderate",
+                "status": "published",
+                "avg_rating": null,
+                "review_count": 0,
+                "photos": [],
+                "created_at": "2027-05-01T10:00:00.000Z",
+                "updated_at": "2027-05-02T10:00:00.000Z",
+                "host": {
+                  "id": "33333333-3333-4333-8333-333333333333",
+                  "full_name": "Jordan Host",
+                  "avatar_url": null
+                },
+                "full_address": "742 Valencia St, Apt 4B",
+                "check_in_instructions": "Ring buzzer 4B."
+              },
+              "calendar": {
+                "month": "2027-06",
+                "unavailable_dates": ["2027-06-10"]
+              }
+            }
+            """
+
+        let unlockedDetail = try JSONDecoder().decode(
+            PublicListingDetailResponse.self,
+            from: Data(unlockedListingJSON.utf8)
+        ).listing
+        #expect(unlockedDetail.fullAddress == "742 Valencia St, Apt 4B")
+        #expect(unlockedDetail.checkInInstructions == "Ring buzzer 4B.")
+        #expect(unlockedDetail.hasUnlockedAddress == true)
+
+        let unlockedFieldsFragment =
+            ",\n    \"full_address\": \"742 Valencia St, Apt 4B\","
+            + "\n    \"check_in_instructions\": \"Ring buzzer 4B.\""
+        let publicListingJSON = unlockedListingJSON.replacingOccurrences(
+            of: unlockedFieldsFragment,
+            with: ""
+        )
+        let publicDetail = try JSONDecoder().decode(
+            PublicListingDetailResponse.self,
+            from: Data(publicListingJSON.utf8)
+        ).listing
+        #expect(publicDetail.fullAddress == nil)
+        #expect(publicDetail.checkInInstructions == nil)
+        #expect(publicDetail.hasUnlockedAddress == false)
+    }
+
+    @Test("BookingError.conflict distinguishes conflict codes and fallback messages")
+    func bookingErrorConflictCodes() {
+        let conflict = BookingError.conflict(message: "", code: "BOOKING_CONFLICT")
+        #expect(conflict.errorCode == "BOOKING_CONFLICT")
+        #expect(conflict.statusCode == 409)
+        #expect(conflict.userMessage.contains("conflict"))
+
+        let expired = BookingError.conflict(message: "", code: "BOOKING_EXPIRED")
+        #expect(expired.errorCode == "BOOKING_EXPIRED")
+        #expect(expired.userMessage.contains("expired"))
+
+        let invalidState = BookingError.conflict(message: "", code: "BOOKING_INVALID_STATE")
+        #expect(invalidState.errorCode == "BOOKING_INVALID_STATE")
+        #expect(invalidState.userMessage.contains("no longer pending"))
+
+        let defaultUnavailable = BookingError.conflict(
+            message: "Dates blocked.",
+            unavailableDates: ["2027-06-10"]
+        )
+        #expect(defaultUnavailable.errorCode == "BOOKING_DATES_UNAVAILABLE")
+        #expect(defaultUnavailable.unavailableDates == ["2027-06-10"])
+        #expect(defaultUnavailable.userMessage == "Dates blocked.")
+    }
 }
 
 @Suite("Booking APIClient and RemoteBookingRepository")

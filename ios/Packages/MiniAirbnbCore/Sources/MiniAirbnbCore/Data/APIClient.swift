@@ -497,7 +497,8 @@ public final class APIClient: Sendable {
 
     public func fetchPublicListingDetail(
         id: String,
-        month: String? = nil
+        month: String? = nil,
+        bearerToken: String? = nil
     ) async throws -> PublicListingDetailResponse {
         guard let safeListingID = Self.sanitizePathIdentifier(id) else {
             throw ExploreError.invalidResponse
@@ -514,6 +515,7 @@ public final class APIClient: Sendable {
         return try await sendExploreRequest(
             path: "/api/v1/listings/\(safeListingID)",
             queryItems: queryItems,
+            bearerToken: bearerToken,
             expectedStatusCodes: [200]
         )
     }
@@ -550,6 +552,7 @@ public final class APIClient: Sendable {
     private func sendExploreRequest<Response: Decodable>(
         path: String,
         queryItems: [URLQueryItem] = [],
+        bearerToken: String? = nil,
         expectedStatusCodes: Set<Int>
     ) async throws -> Response {
         guard let endpointURL = makeEndpointURL(path: path, queryItems: queryItems) else {
@@ -562,6 +565,17 @@ public final class APIClient: Sendable {
         request.cachePolicy = .reloadIgnoringLocalCacheData
         // Public explore endpoints never rely on URLSession cookies.
         request.httpShouldHandleCookies = false
+
+        // Attach optional Bearer token so listing detail can unlock address for host/confirmed guest.
+        if let bearerToken {
+            let trimmedToken = bearerToken.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmedToken.isEmpty,
+                !trimmedToken.contains("\r"),
+                !trimmedToken.contains("\n")
+            {
+                request.setValue("Bearer \(trimmedToken)", forHTTPHeaderField: "Authorization")
+            }
+        }
 
         let data: Data
         let response: URLResponse
@@ -825,8 +839,89 @@ public final class APIClient: Sendable {
         )
     }
 
+    // MARK: - Host Bookings
+
+    public func fetchHostBookings(
+        bearerToken: String,
+        status: BookingStatus? = nil
+    ) async throws -> HostBookingsResponse {
+        var queryItems: [URLQueryItem] = []
+        if let status {
+            queryItems.append(URLQueryItem(name: "status", value: status.rawValue))
+        }
+
+        return try await sendBookingRequest(
+            path: "/api/v1/host/bookings",
+            queryItems: queryItems,
+            method: "GET",
+            bearerToken: bearerToken,
+            expectedStatusCodes: [200]
+        )
+    }
+
+    public func fetchHostBookingDetail(
+        bearerToken: String,
+        id: String
+    ) async throws -> HostBookingResponse {
+        guard let safeBookingID = Self.sanitizePathIdentifier(id) else {
+            throw BookingError.invalidResponse
+        }
+
+        return try await sendBookingRequest(
+            path: "/api/v1/host/bookings/\(safeBookingID)",
+            method: "GET",
+            bearerToken: bearerToken,
+            expectedStatusCodes: [200]
+        )
+    }
+
+    public func confirmHostBooking(
+        bearerToken: String,
+        id: String
+    ) async throws -> ConfirmHostBookingResponse {
+        guard let safeBookingID = Self.sanitizePathIdentifier(id) else {
+            throw BookingError.invalidResponse
+        }
+
+        return try await sendBookingRequest(
+            path: "/api/v1/host/bookings/\(safeBookingID)/confirm",
+            method: "POST",
+            bearerToken: bearerToken,
+            expectedStatusCodes: [200]
+        )
+    }
+
+    public func declineHostBooking(
+        bearerToken: String,
+        id: String,
+        payload: DeclineHostBookingPayload? = nil
+    ) async throws -> HostBookingResponse {
+        guard let safeBookingID = Self.sanitizePathIdentifier(id) else {
+            throw BookingError.invalidResponse
+        }
+
+        let path = "/api/v1/host/bookings/\(safeBookingID)/decline"
+        if let payload {
+            return try await sendBookingRequest(
+                path: path,
+                method: "POST",
+                body: payload,
+                bearerToken: bearerToken,
+                expectedStatusCodes: [200]
+            )
+        }
+
+        return try await sendBookingRequest(
+            path: path,
+            method: "POST",
+            bearerToken: bearerToken,
+            expectedStatusCodes: [200]
+        )
+    }
+
     private func sendBookingRequest<Body: Encodable, Response: Decodable>(
         path: String,
+        queryItems: [URLQueryItem] = [],
         method: String,
         body: Body,
         bearerToken: String,
@@ -841,6 +936,7 @@ public final class APIClient: Sendable {
 
         return try await sendBookingRequest(
             path: path,
+            queryItems: queryItems,
             method: method,
             bodyData: encodedBody,
             bearerToken: bearerToken,
@@ -850,12 +946,13 @@ public final class APIClient: Sendable {
 
     private func sendBookingRequest<Response: Decodable>(
         path: String,
+        queryItems: [URLQueryItem] = [],
         method: String,
         bodyData: Data? = nil,
         bearerToken: String,
         expectedStatusCodes: Set<Int>
     ) async throws -> Response {
-        guard let endpointURL = makeEndpointURL(path: path) else {
+        guard let endpointURL = makeEndpointURL(path: path, queryItems: queryItems) else {
             throw BookingError.invalidResponse
         }
 
@@ -924,10 +1021,16 @@ public final class APIClient: Sendable {
             let unavailableDates = Self.extractUnavailableDates(
                 details: validEnvelope?.error.details
             )
+            let conflictCode = validEnvelope?.error.code ?? "BOOKING_DATES_UNAVAILABLE"
+            let fallbackMessage = BookingError.conflict(
+                message: "",
+                unavailableDates: unavailableDates,
+                code: conflictCode
+            ).userMessage
             throw BookingError.conflict(
-                message: validEnvelope?.error.message
-                    ?? "Selected dates are no longer available.",
-                unavailableDates: unavailableDates
+                message: validEnvelope?.error.message ?? fallbackMessage,
+                unavailableDates: unavailableDates,
+                code: conflictCode
             )
         default:
             if let validEnvelope {

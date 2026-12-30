@@ -191,7 +191,7 @@ public final class BookingRequestViewModel {
             isNetworkError = false
             unavailableDates = []
             lastPayload = nil
-        case .conflict(_, let dates):
+        case .conflict(_, let dates, _):
             submitError = error.userMessage
             isNetworkError = false
             unavailableDates = dates

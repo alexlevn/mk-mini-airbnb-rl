@@ -57,7 +57,7 @@ public struct PublicListingHost: Codable, Equatable, Hashable, Sendable, Identif
     }
 }
 
-// Public detail projection intentionally omits full_address and check_in_instructions.
+// Public detail projection includes full_address and check_in_instructions only when unlocked for the host or a guest with a confirmed/completed booking.
 public struct PublicListingDetail: Codable, Equatable, Sendable, Identifiable {
     public let id: String
     public let hostID: String
@@ -83,6 +83,8 @@ public struct PublicListingDetail: Codable, Equatable, Sendable, Identifiable {
     public let createdAt: String
     public let updatedAt: String
     public let host: PublicListingHost
+    public let fullAddress: String?
+    public let checkInInstructions: String?
 
     enum CodingKeys: String, CodingKey {
         case id
@@ -109,6 +111,12 @@ public struct PublicListingDetail: Codable, Equatable, Sendable, Identifiable {
         case createdAt = "created_at"
         case updatedAt = "updated_at"
         case host
+        case fullAddress = "full_address"
+        case checkInInstructions = "check_in_instructions"
+    }
+
+    public var hasUnlockedAddress: Bool {
+        !(fullAddress?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
     }
 
     public var sortedPhotos: [ListingPhoto] {
@@ -149,7 +157,9 @@ public struct PublicListingDetail: Codable, Equatable, Sendable, Identifiable {
         photos: [ListingPhoto],
         createdAt: String,
         updatedAt: String,
-        host: PublicListingHost
+        host: PublicListingHost,
+        fullAddress: String? = nil,
+        checkInInstructions: String? = nil
     ) {
         self.id = id
         self.hostID = hostID
@@ -175,6 +185,8 @@ public struct PublicListingDetail: Codable, Equatable, Sendable, Identifiable {
         self.createdAt = createdAt
         self.updatedAt = updatedAt
         self.host = host
+        self.fullAddress = fullAddress
+        self.checkInInstructions = checkInInstructions
     }
 }
 

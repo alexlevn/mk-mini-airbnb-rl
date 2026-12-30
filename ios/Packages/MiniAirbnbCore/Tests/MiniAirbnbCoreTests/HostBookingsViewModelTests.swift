@@ -1,0 +1,783 @@
+import Foundation
+import MiniAirbnbCore
+import Testing
+
+private let hostTestBookingID1 = "44444444-4444-4444-8444-444444444441"
+private let hostTestBookingID2 = "44444444-4444-4444-8444-444444444442"
+private let hostTestBookingID3 = "44444444-4444-4444-8444-444444444443"
+private let hostTestBookingID4 = "44444444-4444-4444-8444-444444444444"
+private let hostTestListingID1 = "22222222-2222-4222-8222-222222222221"
+private let hostTestListingID2 = "22222222-2222-4222-8222-222222222222"
+private let hostTestGuestID = "11111111-1111-4111-8111-111111111111"
+
+private func makeHostTestBaseURL() throws -> URL {
+    try #require(URL(string: "http://127.0.0.1:23313"))
+}
+
+private func makeHostTestHTTPResponse(url: URL, statusCode: Int) throws -> HTTPURLResponse {
+    try #require(
+        HTTPURLResponse(
+            url: url,
+            statusCode: statusCode,
+            httpVersion: nil,
+            headerFields: ["Content-Type": "application/json"]
+        )
+    )
+}
+
+private func makeHostTestBooking(
+    id: String = hostTestBookingID1,
+    listingID: String = hostTestListingID1,
+    status: BookingStatus = .pending,
+    checkIn: String = "2027-07-10",
+    checkOut: String = "2027-07-12",
+    nights: Int = 2,
+    nightlyPriceSnapshotCents: Int = 15_000,
+    cleaningFeeSnapshotCents: Int = 3_000,
+    guestNote: String? = "Looking forward to staying!",
+    hostDeclineReason: String? = nil,
+    confirmedAt: String? = nil
+) -> HostBookingDetail {
+    HostBookingDetail(
+        id: id,
+        listingID: listingID,
+        guestID: hostTestGuestID,
+        checkIn: checkIn,
+        checkOut: checkOut,
+        nights: nights,
+        guestsCount: 2,
+        nightlyPriceSnapshotCents: nightlyPriceSnapshotCents,
+        cleaningFeeSnapshotCents: cleaningFeeSnapshotCents,
+        totalPriceCents: nights * nightlyPriceSnapshotCents + cleaningFeeSnapshotCents,
+        cancellationPolicySnapshot: .flexible,
+        status: status,
+        guestNote: guestNote,
+        hostDeclineReason: hostDeclineReason,
+        cancelReason: nil,
+        cancelPenaltyType: nil,
+        cancelPenaltyCents: nil,
+        expiresAt: "2027-07-09T12:00:00.000Z",
+        confirmedAt: confirmedAt,
+        cancelledAt: nil,
+        createdAt: "2027-07-08T12:00:00.000Z",
+        updatedAt: "2027-07-08T12:00:00.000Z",
+        listing: BookingListingSummary(
+            id: listingID,
+            title: "Garden Bungalow",
+            propertyType: .house,
+            city: "Portland",
+            neighborhood: "Hawthorne",
+            coverPhotoURL: "/uploads/listings/bungalow.jpg"
+        ),
+        guest: PublicListingHost(
+            id: hostTestGuestID,
+            fullName: "Alex Guest",
+            avatarURL: "/uploads/avatars/alex.jpg"
+        )
+    )
+}
+
+private struct HostTestTokenStore: TokenStore, Sendable {
+    let token: String?
+
+    func readToken() -> String? { token }
+    func writeToken(_ token: String) throws {}
+    func clearToken() throws {}
+}
+
+private actor CapturedHostRequestBox {
+    private(set) var requests: [URLRequest] = []
+
+    func append(_ request: URLRequest) {
+        requests.append(request)
+    }
+
+    var lastRequest: URLRequest? { requests.last }
+}
+
+private actor FakeHostBookingRepository: HostBookingRepository {
+    nonisolated let apiBaseURL: URL
+
+    var listResponses: [Result<[HostBookingDetail], Error>] = []
+    var detailResponses: [Result<HostBookingDetail, Error>] = []
+    var confirmResponses: [Result<ConfirmHostBookingResponse, Error>] = []
+    var declineResponses: [Result<HostBookingDetail, Error>] = []
+    var confirmHandler: (@Sendable (String) async throws -> ConfirmHostBookingResponse)?
+
+    private(set) var listCalls: [BookingStatus?] = []
+    private(set) var detailCalls: [String] = []
+    private(set) var confirmCalls: [String] = []
+    private(set) var declineCalls: [(id: String, reason: String?)] = []
+
+    init(baseURL: URL) {
+        self.apiBaseURL = baseURL
+    }
+
+    nonisolated func resolveMediaURL(path: String?) -> URL? {
+        guard let path else {
+            return nil
+        }
+        return APIClient(baseURL: apiBaseURL).resolveMediaURL(path: path)
+    }
+
+    func fetchHostBookings(status: BookingStatus?) async throws -> [HostBookingDetail] {
+        listCalls.append(status)
+        guard !listResponses.isEmpty else {
+            throw BookingError.invalidResponse
+        }
+        return try listResponses.removeFirst().get()
+    }
+
+    func fetchHostBookingDetail(id: String) async throws -> HostBookingDetail {
+        detailCalls.append(id)
+        guard !detailResponses.isEmpty else {
+            throw BookingError.invalidResponse
+        }
+        return try detailResponses.removeFirst().get()
+    }
+
+    func confirmHostBooking(id: String) async throws -> ConfirmHostBookingResponse {
+        confirmCalls.append(id)
+        if let confirmHandler {
+            return try await confirmHandler(id)
+        }
+        guard !confirmResponses.isEmpty else {
+            throw BookingError.invalidResponse
+        }
+        return try confirmResponses.removeFirst().get()
+    }
+
+    func declineHostBooking(id: String, reason: String?) async throws -> HostBookingDetail {
+        declineCalls.append((id: id, reason: reason))
+        guard !declineResponses.isEmpty else {
+            throw BookingError.invalidResponse
+        }
+        return try declineResponses.removeFirst().get()
+    }
+
+    func enqueueList(_ result: Result<[HostBookingDetail], Error>) {
+        listResponses.append(result)
+    }
+
+    func enqueueConfirm(_ result: Result<ConfirmHostBookingResponse, Error>) {
+        confirmResponses.append(result)
+    }
+
+    func enqueueDecline(_ result: Result<HostBookingDetail, Error>) {
+        declineResponses.append(result)
+    }
+
+    func setConfirmHandler(
+        _ handler: (@Sendable (String) async throws -> ConfirmHostBookingResponse)?
+    ) {
+        confirmHandler = handler
+    }
+}
+
+@Suite("Host booking DTOs and overlap detection")
+struct HostBookingModelsTests {
+    @Test(
+        "HostBookingDetail and ConfirmHostBookingResponse decode OpenAPI JSON without leaking PII")
+    func decodeHostBookingOpenAPIPayload() throws {
+        let json = """
+            {
+              "booking": {
+                "id": "44444444-4444-4444-8444-444444444441",
+                "listing_id": "22222222-2222-4222-8222-222222222221",
+                "guest_id": "11111111-1111-4111-8111-111111111111",
+                "check_in": "2027-07-10",
+                "check_out": "2027-07-13",
+                "nights": 3,
+                "guests_count": 2,
+                "nightly_price_snapshot_cents": 15000,
+                "cleaning_fee_snapshot_cents": 3000,
+                "total_price_cents": 48000,
+                "cancellation_policy_snapshot": "flexible",
+                "status": "confirmed",
+                "guest_note": "Arriving late evening",
+                "host_decline_reason": null,
+                "cancel_reason": null,
+                "cancel_penalty_type": null,
+                "cancel_penalty_cents": null,
+                "expires_at": "2027-07-09T12:00:00.000Z",
+                "confirmed_at": "2027-07-08T15:00:00.000Z",
+                "cancelled_at": null,
+                "created_at": "2027-07-08T12:00:00.000Z",
+                "updated_at": "2027-07-08T15:00:00.000Z",
+                "listing": {
+                  "id": "22222222-2222-4222-8222-222222222221",
+                  "title": "Garden Bungalow",
+                  "property_type": "house",
+                  "city": "Portland",
+                  "neighborhood": "Hawthorne",
+                  "cover_photo_url": "/uploads/listings/bungalow.jpg"
+                },
+                "guest": {
+                  "id": "11111111-1111-4111-8111-111111111111",
+                  "full_name": "Alex Guest",
+                  "avatar_url": "/uploads/avatars/alex.jpg",
+                  "email": "alex@example.com",
+                  "phone": "+1-555-0199"
+                }
+              },
+              "auto_declined_count": 2
+            }
+            """
+
+        let response = try JSONDecoder().decode(
+            ConfirmHostBookingResponse.self,
+            from: Data(json.utf8)
+        )
+        #expect(response.autoDeclinedCount == 2)
+        #expect(response.booking.id == hostTestBookingID1)
+        #expect(response.booking.subtotalCents == 45_000)
+        #expect(response.booking.totalPriceCents == 48_000)
+        #expect(response.booking.status == .confirmed)
+        #expect(response.booking.confirmedAt == "2027-07-08T15:00:00.000Z")
+        #expect(response.booking.guest.fullName == "Alex Guest")
+        #expect(response.booking.listing.title == "Garden Bungalow")
+
+        let reEncoded = try JSONEncoder().encode(response.booking)
+        let reEncodedString = try #require(String(data: reEncoded, encoding: .utf8))
+        #expect(!reEncodedString.contains("alex@example.com"))
+        #expect(!reEncodedString.contains("+1-555-0199"))
+    }
+
+    @Test(
+        "BookingOverlapDetector flags overlapping pending dates and allows adjacent half-open ranges"
+    )
+    func overlapDetectorRespectsHalfOpenRangesAndListingScope() {
+        let overlappingA = makeHostTestBooking(
+            id: hostTestBookingID1,
+            listingID: hostTestListingID1,
+            status: .pending,
+            checkIn: "2027-07-10",
+            checkOut: "2027-07-12"
+        )
+        let overlappingB = makeHostTestBooking(
+            id: hostTestBookingID2,
+            listingID: hostTestListingID1,
+            status: .pending,
+            checkIn: "2027-07-11",
+            checkOut: "2027-07-13"
+        )
+        let adjacentAfterA = makeHostTestBooking(
+            id: hostTestBookingID3,
+            listingID: hostTestListingID1,
+            status: .pending,
+            checkIn: "2027-07-12",
+            checkOut: "2027-07-14"
+        )
+        let differentListing = makeHostTestBooking(
+            id: hostTestBookingID4,
+            listingID: hostTestListingID2,
+            status: .pending,
+            checkIn: "2027-07-10",
+            checkOut: "2027-07-12"
+        )
+        let confirmedSameDates = makeHostTestBooking(
+            id: "44444444-4444-4444-8444-444444444445",
+            listingID: hostTestListingID2,
+            status: .confirmed,
+            checkIn: "2027-07-10",
+            checkOut: "2027-07-12"
+        )
+
+        // [10, 12) vs [12, 14) on same listing is adjacent, not overlapping.
+        #expect(
+            BookingOverlapDetector.overlappingPendingIDs(in: [overlappingA, adjacentAfterA]).isEmpty
+        )
+
+        // [10, 12) vs [11, 13) overlaps; [11, 13) vs [12, 14) also overlaps; different listing and confirmed do not.
+        let detected = BookingOverlapDetector.overlappingPendingIDs(in: [
+            overlappingA,
+            overlappingB,
+            adjacentAfterA,
+            differentListing,
+            confirmedSameDates,
+        ])
+        #expect(detected == Set([hostTestBookingID1, hostTestBookingID2, hostTestBookingID3]))
+    }
+}
+
+@Suite("HostBookingRepository and ExploreRepository optional Bearer")
+struct HostBookingNetworkingTests {
+    @Test(
+        "RemoteHostBookingRepository sends Bearer requests for list, detail, confirm, and decline")
+    func remoteHostBookingRepositorySendsExpectedRequests() async throws {
+        let baseURL = try makeHostTestBaseURL()
+        let captured = CapturedHostRequestBox()
+        let sampleBooking = makeHostTestBooking(status: .pending)
+        let confirmedBooking = makeHostTestBooking(
+            status: .confirmed,
+            confirmedAt: "2027-07-08T15:00:00.000Z"
+        )
+        let declinedBooking = makeHostTestBooking(
+            status: .declined,
+            hostDeclineReason: "Maintenance scheduled."
+        )
+
+        let listData = try JSONEncoder().encode(HostBookingsResponse(bookings: [sampleBooking]))
+        let detailData = try JSONEncoder().encode(HostBookingResponse(booking: sampleBooking))
+        let confirmData = try JSONEncoder().encode(
+            ConfirmHostBookingResponse(booking: confirmedBooking, autoDeclinedCount: 1)
+        )
+        let declineData = try JSONEncoder().encode(HostBookingResponse(booking: declinedBooking))
+
+        let client = APIClient(baseURL: baseURL) { request in
+            await captured.append(request)
+            let url = try #require(request.url)
+            let response = try makeHostTestHTTPResponse(url: url, statusCode: 200)
+            if url.path.hasSuffix("/confirm") {
+                return (confirmData, response)
+            }
+            if url.path.hasSuffix("/decline") {
+                return (declineData, response)
+            }
+            if url.path == "/api/v1/host/bookings" {
+                return (listData, response)
+            }
+            return (detailData, response)
+        }
+
+        let repo = RemoteHostBookingRepository(
+            apiClient: client,
+            tokenStore: HostTestTokenStore(token: "host-token-123")
+        )
+
+        let listed = try await repo.fetchHostBookings(status: .pending)
+        #expect(listed == [sampleBooking])
+        let listReq = try #require(await captured.lastRequest)
+        #expect(listReq.httpMethod == "GET")
+        #expect(listReq.url?.path == "/api/v1/host/bookings")
+        #expect(listReq.url?.query == "status=pending")
+        #expect(listReq.value(forHTTPHeaderField: "Authorization") == "Bearer host-token-123")
+        #expect(listReq.httpShouldHandleCookies == false)
+
+        let detail = try await repo.fetchHostBookingDetail(id: hostTestBookingID1)
+        #expect(detail == sampleBooking)
+
+        let confirmResp = try await repo.confirmHostBooking(id: hostTestBookingID1)
+        #expect(confirmResp.booking.status == .confirmed)
+        #expect(confirmResp.autoDeclinedCount == 1)
+        let confirmReq = try #require(await captured.lastRequest)
+        #expect(confirmReq.httpMethod == "POST")
+        #expect(confirmReq.url?.path == "/api/v1/host/bookings/\(hostTestBookingID1)/confirm")
+
+        let declinedWithReason = try await repo.declineHostBooking(
+            id: hostTestBookingID1,
+            reason: "  Maintenance scheduled.  "
+        )
+        #expect(declinedWithReason.status == .declined)
+        let declineReq = try #require(await captured.lastRequest)
+        #expect(declineReq.httpMethod == "POST")
+        #expect(declineReq.url?.path == "/api/v1/host/bookings/\(hostTestBookingID1)/decline")
+        let declineBody = try #require(declineReq.httpBody)
+        let decodedDecline = try JSONDecoder().decode(
+            DeclineHostBookingPayload.self,
+            from: declineBody
+        )
+        #expect(decodedDecline.hostDeclineReason == "Maintenance scheduled.")
+
+        // Blank reason omits the request body so backend accepts empty body cleanly.
+        _ = try await repo.declineHostBooking(id: hostTestBookingID1, reason: "   ")
+        let emptyDeclineReq = try #require(await captured.lastRequest)
+        #expect(emptyDeclineReq.httpBody == nil)
+    }
+
+    @Test("APIClient preserves 409 error codes for host confirm and decline")
+    func hostBooking409PreservesErrorCodes() async throws {
+        let baseURL = try makeHostTestBaseURL()
+        let expiredJSON = """
+            {
+              "error": {
+                "code": "BOOKING_EXPIRED",
+                "message": "Booking request expired after 24 hours."
+              }
+            }
+            """
+        let expiredClient = APIClient(baseURL: baseURL) { request in
+            let url = try #require(request.url)
+            return (Data(expiredJSON.utf8), try makeHostTestHTTPResponse(url: url, statusCode: 409))
+        }
+
+        do {
+            _ = try await expiredClient.confirmHostBooking(
+                bearerToken: "host-token",
+                id: hostTestBookingID1
+            )
+            Issue.record("Expected BookingError.conflict")
+        } catch let error as BookingError {
+            #expect(error.errorCode == "BOOKING_EXPIRED")
+            #expect(error.userMessage == "Booking request expired after 24 hours.")
+        }
+
+        let conflictJSON = """
+            {
+              "error": {
+                "code": "BOOKING_CONFLICT",
+                "message": "Selected nights overlap an already confirmed booking."
+              }
+            }
+            """
+        let conflictClient = APIClient(baseURL: baseURL) { request in
+            let url = try #require(request.url)
+            return (
+                Data(conflictJSON.utf8),
+                try makeHostTestHTTPResponse(url: url, statusCode: 409)
+            )
+        }
+
+        do {
+            _ = try await conflictClient.confirmHostBooking(
+                bearerToken: "host-token",
+                id: hostTestBookingID1
+            )
+            Issue.record("Expected BookingError.conflict")
+        } catch let error as BookingError {
+            #expect(error.errorCode == "BOOKING_CONFLICT")
+            #expect(error.userMessage == "Selected nights overlap an already confirmed booking.")
+        }
+
+        let missingTokenRepo = RemoteHostBookingRepository(
+            apiClient: conflictClient,
+            tokenStore: HostTestTokenStore(token: nil)
+        )
+        await #expect(throws: BookingError.unauthorized) {
+            _ = try await missingTokenRepo.fetchHostBookings()
+        }
+    }
+
+    @Test(
+        "RemoteExploreRepository attaches Bearer token when tokenStore has a token and omits it otherwise"
+    )
+    func remoteExploreRepositoryOptionalBearer() async throws {
+        let baseURL = try makeHostTestBaseURL()
+        let captured = CapturedHostRequestBox()
+        let responseJSON = """
+            {
+              "listing": {
+                "id": "22222222-2222-4222-8222-222222222221",
+                "host_id": "33333333-3333-4333-8333-333333333333",
+                "title": "Garden Bungalow",
+                "description": "Cozy bungalow.",
+                "property_type": "house",
+                "city": "Portland",
+                "neighborhood": "Hawthorne",
+                "house_rules": null,
+                "max_guests": 4,
+                "bedrooms": 2,
+                "beds": 2,
+                "bathrooms": 1.0,
+                "amenities": ["wifi"],
+                "nightly_price_cents": 15000,
+                "cleaning_fee_cents": 3000,
+                "min_nights": 1,
+                "cancellation_policy": "flexible",
+                "status": "published",
+                "avg_rating": null,
+                "review_count": 0,
+                "photos": [],
+                "created_at": "2027-05-01T10:00:00.000Z",
+                "updated_at": "2027-05-02T10:00:00.000Z",
+                "host": {
+                  "id": "33333333-3333-4333-8333-333333333333",
+                  "full_name": "Jordan Host",
+                  "avatar_url": null
+                },
+                "full_address": "101 SE Hawthorne Blvd",
+                "check_in_instructions": "Lockbox code 7711."
+              },
+              "calendar": {
+                "month": "2027-07",
+                "unavailable_dates": []
+              }
+            }
+            """
+
+        let client = APIClient(baseURL: baseURL) { request in
+            await captured.append(request)
+            let url = try #require(request.url)
+            let response = try makeHostTestHTTPResponse(url: url, statusCode: 200)
+            return (Data(responseJSON.utf8), response)
+        }
+
+        let authedRepo = RemoteExploreRepository(
+            apiClient: client,
+            tokenStore: HostTestTokenStore(token: "  guest-bearer-token  ")
+        )
+        let authedDetail = try await authedRepo.fetchListingDetail(
+            id: hostTestListingID1,
+            month: "2027-07"
+        )
+        #expect(authedDetail.listing.fullAddress == "101 SE Hawthorne Blvd")
+        #expect(authedDetail.listing.checkInInstructions == "Lockbox code 7711.")
+        let authedReq = try #require(await captured.lastRequest)
+        #expect(authedReq.value(forHTTPHeaderField: "Authorization") == "Bearer guest-bearer-token")
+
+        let anonymousRepo = RemoteExploreRepository(apiClient: client)
+        _ = try await anonymousRepo.fetchListingDetail(id: hostTestListingID1, month: nil)
+        let anonReq = try #require(await captured.lastRequest)
+        #expect(anonReq.value(forHTTPHeaderField: "Authorization") == nil)
+    }
+}
+
+@Suite("HostBookingsViewModel")
+@MainActor
+struct HostBookingsViewModelTests {
+    @Test(
+        "Loads bookings, filters by All/Pending/Confirmed/Past, and detects overlapping pending requests"
+    )
+    func loadsFiltersAndComputesCounts() async throws {
+        let repo = FakeHostBookingRepository(baseURL: try makeHostTestBaseURL())
+        let pendingA = makeHostTestBooking(
+            id: hostTestBookingID1,
+            status: .pending,
+            checkIn: "2027-07-10",
+            checkOut: "2027-07-12"
+        )
+        let pendingB = makeHostTestBooking(
+            id: hostTestBookingID2,
+            status: .pending,
+            checkIn: "2027-07-11",
+            checkOut: "2027-07-13"
+        )
+        let confirmed = makeHostTestBooking(
+            id: hostTestBookingID3,
+            status: .confirmed,
+            checkIn: "2027-07-20",
+            checkOut: "2027-07-22"
+        )
+        let expired = makeHostTestBooking(
+            id: hostTestBookingID4,
+            status: .expired,
+            checkIn: "2027-07-01",
+            checkOut: "2027-07-03"
+        )
+        await repo.enqueueList(.success([pendingA, pendingB, confirmed, expired]))
+
+        let viewModel = HostBookingsViewModel(repository: repo)
+        await viewModel.loadInitialIfNeeded()
+
+        #expect(viewModel.hasLoaded == true)
+        #expect(viewModel.isLoading == false)
+        #expect(viewModel.bookings.count == 4)
+        #expect(viewModel.pendingCount == 2)
+        #expect(viewModel.confirmedCount == 1)
+        #expect(viewModel.pastCount == 1)
+        #expect(viewModel.overlappingPendingIDs == Set([hostTestBookingID1, hostTestBookingID2]))
+
+        viewModel.selectedFilter = .pending
+        #expect(viewModel.filteredBookings.map(\.id) == [hostTestBookingID1, hostTestBookingID2])
+
+        viewModel.selectedFilter = .confirmed
+        #expect(viewModel.filteredBookings.map(\.id) == [hostTestBookingID3])
+
+        viewModel.selectedFilter = .past
+        #expect(viewModel.filteredBookings.map(\.id) == [hostTestBookingID4])
+
+        // Subsequent initial load is skipped once loaded.
+        await viewModel.loadInitialIfNeeded()
+        #expect(await repo.listCalls.count == 1)
+    }
+
+    @Test("Confirms booking, reports auto-declined count in infoMessage, and refreshes list")
+    func confirmBookingReportsAutoDeclinedAndRefreshes() async throws {
+        let repo = FakeHostBookingRepository(baseURL: try makeHostTestBaseURL())
+        let pendingA = makeHostTestBooking(
+            id: hostTestBookingID1,
+            status: .pending,
+            checkIn: "2027-07-10",
+            checkOut: "2027-07-12"
+        )
+        let pendingB = makeHostTestBooking(
+            id: hostTestBookingID2,
+            status: .pending,
+            checkIn: "2027-07-11",
+            checkOut: "2027-07-13"
+        )
+        let confirmedA = makeHostTestBooking(
+            id: hostTestBookingID1,
+            status: .confirmed,
+            checkIn: "2027-07-10",
+            checkOut: "2027-07-12",
+            confirmedAt: "2027-07-08T15:00:00.000Z"
+        )
+        let autoDeclinedB = makeHostTestBooking(
+            id: hostTestBookingID2,
+            status: .declined,
+            checkIn: "2027-07-11",
+            checkOut: "2027-07-13",
+            hostDeclineReason:
+                "Dates are no longer available because another booking was confirmed."
+        )
+
+        await repo.enqueueList(.success([pendingA, pendingB]))
+        await repo.enqueueConfirm(
+            .success(ConfirmHostBookingResponse(booking: confirmedA, autoDeclinedCount: 1))
+        )
+        await repo.enqueueList(.success([confirmedA, autoDeclinedB]))
+
+        let viewModel = HostBookingsViewModel(repository: repo)
+        await viewModel.loadInitialIfNeeded()
+        await viewModel.confirmBooking(id: hostTestBookingID1)
+
+        #expect(viewModel.processingBookingID == nil)
+        #expect(viewModel.bannerError == nil)
+        #expect(
+            viewModel.infoMessage
+                == "Booking confirmed. 1 overlapping pending request was automatically declined."
+        )
+        #expect(viewModel.confirmedCount == 1)
+        #expect(viewModel.pendingCount == 0)
+        #expect(viewModel.pastCount == 1)
+        #expect(await repo.confirmCalls == [hostTestBookingID1])
+        #expect(await repo.listCalls.count == 2)
+    }
+
+    @Test(
+        "Handles 409 BOOKING_CONFLICT and 409 BOOKING_EXPIRED with clear bannerError and auto-refresh"
+    )
+    func handlesConflictAndExpiredByAutoRefreshing() async throws {
+        let repo = FakeHostBookingRepository(baseURL: try makeHostTestBaseURL())
+        let pending = makeHostTestBooking(id: hostTestBookingID1, status: .pending)
+        let expiredServer = makeHostTestBooking(id: hostTestBookingID1, status: .expired)
+        let declinedServer = makeHostTestBooking(id: hostTestBookingID1, status: .declined)
+
+        await repo.enqueueList(.success([pending]))
+        await repo.enqueueConfirm(
+            .failure(
+                BookingError.conflict(
+                    message: "Selected nights conflict with an already confirmed booking.",
+                    code: "BOOKING_CONFLICT"
+                )
+            )
+        )
+        await repo.enqueueList(.success([declinedServer]))
+        await repo.enqueueConfirm(
+            .failure(
+                BookingError.conflict(
+                    message: "This booking request expired after 24 hours.",
+                    code: "BOOKING_EXPIRED"
+                )
+            )
+        )
+        await repo.enqueueList(.success([expiredServer]))
+
+        let viewModel = HostBookingsViewModel(repository: repo)
+        await viewModel.loadInitialIfNeeded()
+
+        await viewModel.confirmBooking(id: hostTestBookingID1)
+        #expect(
+            viewModel.bannerError
+                == "Selected nights conflict with an already confirmed booking."
+        )
+        #expect(viewModel.canRetry == false)
+        #expect(viewModel.bookings.first?.status == .declined)
+
+        await viewModel.confirmBooking(id: hostTestBookingID1)
+        #expect(viewModel.bannerError == "This booking request expired after 24 hours.")
+        #expect(viewModel.canRetry == false)
+        #expect(viewModel.bookings.first?.status == .expired)
+        #expect(await repo.listCalls.count == 3)
+    }
+
+    @Test("Validates decline reason length and NUL bytes, then submits valid trimmed reason")
+    func declineValidationAndSubmission() async throws {
+        let repo = FakeHostBookingRepository(baseURL: try makeHostTestBaseURL())
+        let pending = makeHostTestBooking(id: hostTestBookingID1, status: .pending)
+        let declined = makeHostTestBooking(
+            id: hostTestBookingID1,
+            status: .declined,
+            hostDeclineReason: "Property undergoing repairs."
+        )
+        await repo.enqueueList(.success([pending]))
+        await repo.enqueueDecline(.success(declined))
+        await repo.enqueueList(.success([declined]))
+
+        let viewModel = HostBookingsViewModel(repository: repo)
+        await viewModel.loadInitialIfNeeded()
+
+        viewModel.beginDecline(bookingID: hostTestBookingID1)
+        #expect(viewModel.decliningBookingID == hostTestBookingID1)
+
+        viewModel.declineReasonInput = String(repeating: "x", count: 501)
+        await viewModel.submitDecline()
+        #expect(
+            viewModel.declineValidationError == "Decline reason must be 500 characters or fewer."
+        )
+        #expect(await repo.declineCalls.isEmpty)
+
+        viewModel.declineReasonInput = "Bad\0reason"
+        await viewModel.submitDecline()
+        #expect(
+            viewModel.declineValidationError == "Decline reason contains unsupported characters."
+        )
+        #expect(await repo.declineCalls.isEmpty)
+
+        viewModel.declineReasonInput = "  Property undergoing repairs.  "
+        await viewModel.submitDecline()
+
+        #expect(viewModel.decliningBookingID == nil)
+        #expect(viewModel.declineReasonInput.isEmpty)
+        #expect(viewModel.declineValidationError == nil)
+        #expect(viewModel.infoMessage == "Booking request declined.")
+        #expect(viewModel.bookings.first?.status == .declined)
+
+        let declineCalls = await repo.declineCalls
+        #expect(declineCalls.count == 1)
+        #expect(declineCalls[0].id == hostTestBookingID1)
+        #expect(declineCalls[0].reason == "Property undergoing repairs.")
+
+        viewModel.beginDecline(bookingID: hostTestBookingID1)
+        viewModel.declineReasonInput = "Draft"
+        viewModel.cancelDecline()
+        #expect(viewModel.decliningBookingID == nil)
+        #expect(viewModel.declineReasonInput.isEmpty)
+    }
+
+    @Test("Enables Retry on network errors for load and confirm, and ignores CancellationError")
+    func retriesNetworkFailuresAndIgnoresCancellation() async throws {
+        let repo = FakeHostBookingRepository(baseURL: try makeHostTestBaseURL())
+        let pending = makeHostTestBooking(id: hostTestBookingID1, status: .pending)
+        let confirmed = makeHostTestBooking(id: hostTestBookingID1, status: .confirmed)
+
+        await repo.enqueueList(.failure(BookingError.networkUnavailable))
+        await repo.enqueueList(.success([pending]))
+        await repo.enqueueConfirm(.failure(BookingError.networkUnavailable))
+        await repo.enqueueConfirm(
+            .success(ConfirmHostBookingResponse(booking: confirmed, autoDeclinedCount: 0))
+        )
+        await repo.enqueueList(.success([confirmed]))
+        await repo.enqueueList(.failure(CancellationError()))
+
+        let viewModel = HostBookingsViewModel(repository: repo)
+        await viewModel.loadInitialIfNeeded()
+        #expect(viewModel.isNetworkError == true)
+        #expect(viewModel.canRetry == true)
+
+        await viewModel.retryLastAction()
+        #expect(viewModel.bookings == [pending])
+        #expect(viewModel.bannerError == nil)
+        #expect(viewModel.canRetry == false)
+
+        await viewModel.confirmBooking(id: hostTestBookingID1)
+        #expect(viewModel.isNetworkError == true)
+        #expect(viewModel.canRetry == true)
+
+        await viewModel.retryLastAction()
+        #expect(viewModel.bannerError == nil)
+        #expect(viewModel.isNetworkError == false)
+        #expect(
+            viewModel.infoMessage
+                == "Booking confirmed. The guest can now view the address and check-in instructions."
+        )
+        #expect(viewModel.bookings.first?.status == .confirmed)
+
+        await viewModel.refresh()
+        #expect(viewModel.bannerError == nil)
+
+        viewModel.clearFeedback()
+        #expect(viewModel.infoMessage == nil)
+    }
+}

@@ -18,11 +18,13 @@ public protocol ExploreRepository: Sendable {
 
 public final class RemoteExploreRepository: ExploreRepository, Sendable {
     private let apiClient: APIClient
+    private let tokenStore: (any TokenStore)?
 
     public var apiBaseURL: URL { apiClient.baseURL }
 
-    public init(apiClient: APIClient) {
+    public init(apiClient: APIClient, tokenStore: (any TokenStore)? = nil) {
         self.apiClient = apiClient
+        self.tokenStore = tokenStore
     }
 
     public func resolveMediaURL(path: String?) -> URL? {
@@ -41,7 +43,11 @@ public final class RemoteExploreRepository: ExploreRepository, Sendable {
         id: String,
         month: String?
     ) async throws -> PublicListingDetailResponse {
-        try await apiClient.fetchPublicListingDetail(id: id, month: month)
+        try await apiClient.fetchPublicListingDetail(
+            id: id,
+            month: month,
+            bearerToken: tokenStore?.readToken()
+        )
     }
 
     public func fetchListingQuote(

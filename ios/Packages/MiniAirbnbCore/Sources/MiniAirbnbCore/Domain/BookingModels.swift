@@ -194,6 +194,8 @@ public struct GuestBookingDetail: Codable, Equatable, Hashable, Sendable, Identi
     public let confirmedAt: String?
     public let cancelledAt: String?
     public let updatedAt: String
+    public let fullAddress: String?
+    public let checkInInstructions: String?
 
     enum CodingKeys: String, CodingKey {
         case id
@@ -220,11 +222,19 @@ public struct GuestBookingDetail: Codable, Equatable, Hashable, Sendable, Identi
         case confirmedAt = "confirmed_at"
         case cancelledAt = "cancelled_at"
         case updatedAt = "updated_at"
+        case fullAddress = "full_address"
+        case checkInInstructions = "check_in_instructions"
     }
 
     public var subtotalCents: Int {
         let (product, overflow) = nights.multipliedReportingOverflow(by: nightlyPriceSnapshotCents)
         return overflow ? totalPriceCents : product
+    }
+
+    // Client-side guard matching the API so unconfirmed bookings never display private address fields.
+    public var hasUnlockedAddress: Bool {
+        (status == .confirmed || status == .completed)
+            && !(fullAddress?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
     }
 
     public var summary: GuestBookingSummary {
@@ -272,7 +282,9 @@ public struct GuestBookingDetail: Codable, Equatable, Hashable, Sendable, Identi
         cancelPenaltyCents: Int? = nil,
         confirmedAt: String? = nil,
         cancelledAt: String? = nil,
-        updatedAt: String
+        updatedAt: String,
+        fullAddress: String? = nil,
+        checkInInstructions: String? = nil
     ) {
         self.id = id
         self.listingID = listingID
@@ -298,6 +310,164 @@ public struct GuestBookingDetail: Codable, Equatable, Hashable, Sendable, Identi
         self.confirmedAt = confirmedAt
         self.cancelledAt = cancelledAt
         self.updatedAt = updatedAt
+        self.fullAddress = fullAddress
+        self.checkInInstructions = checkInInstructions
+    }
+}
+
+public struct HostBookingDetail: Codable, Equatable, Hashable, Sendable, Identifiable {
+    public let id: String
+    public let listingID: String
+    public let guestID: String
+    public let checkIn: String
+    public let checkOut: String
+    public let nights: Int
+    public let guestsCount: Int
+    public let nightlyPriceSnapshotCents: Int
+    public let cleaningFeeSnapshotCents: Int
+    public let totalPriceCents: Int
+    public let cancellationPolicySnapshot: CancellationPolicy
+    public let status: BookingStatus
+    public let guestNote: String?
+    public let hostDeclineReason: String?
+    public let cancelReason: String?
+    public let cancelPenaltyType: CancelPenaltyType?
+    public let cancelPenaltyCents: Int?
+    public let expiresAt: String
+    public let confirmedAt: String?
+    public let cancelledAt: String?
+    public let createdAt: String
+    public let updatedAt: String
+    public let listing: BookingListingSummary
+    public let guest: PublicListingHost
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case listingID = "listing_id"
+        case guestID = "guest_id"
+        case checkIn = "check_in"
+        case checkOut = "check_out"
+        case nights
+        case guestsCount = "guests_count"
+        case nightlyPriceSnapshotCents = "nightly_price_snapshot_cents"
+        case cleaningFeeSnapshotCents = "cleaning_fee_snapshot_cents"
+        case totalPriceCents = "total_price_cents"
+        case cancellationPolicySnapshot = "cancellation_policy_snapshot"
+        case status
+        case guestNote = "guest_note"
+        case hostDeclineReason = "host_decline_reason"
+        case cancelReason = "cancel_reason"
+        case cancelPenaltyType = "cancel_penalty_type"
+        case cancelPenaltyCents = "cancel_penalty_cents"
+        case expiresAt = "expires_at"
+        case confirmedAt = "confirmed_at"
+        case cancelledAt = "cancelled_at"
+        case createdAt = "created_at"
+        case updatedAt = "updated_at"
+        case listing
+        case guest
+    }
+
+    public var subtotalCents: Int {
+        let (product, overflow) = nights.multipliedReportingOverflow(by: nightlyPriceSnapshotCents)
+        return overflow ? totalPriceCents : product
+    }
+
+    public init(
+        id: String,
+        listingID: String,
+        guestID: String,
+        checkIn: String,
+        checkOut: String,
+        nights: Int,
+        guestsCount: Int,
+        nightlyPriceSnapshotCents: Int,
+        cleaningFeeSnapshotCents: Int,
+        totalPriceCents: Int,
+        cancellationPolicySnapshot: CancellationPolicy,
+        status: BookingStatus,
+        guestNote: String? = nil,
+        hostDeclineReason: String? = nil,
+        cancelReason: String? = nil,
+        cancelPenaltyType: CancelPenaltyType? = nil,
+        cancelPenaltyCents: Int? = nil,
+        expiresAt: String,
+        confirmedAt: String? = nil,
+        cancelledAt: String? = nil,
+        createdAt: String,
+        updatedAt: String,
+        listing: BookingListingSummary,
+        guest: PublicListingHost
+    ) {
+        self.id = id
+        self.listingID = listingID
+        self.guestID = guestID
+        self.checkIn = checkIn
+        self.checkOut = checkOut
+        self.nights = nights
+        self.guestsCount = guestsCount
+        self.nightlyPriceSnapshotCents = nightlyPriceSnapshotCents
+        self.cleaningFeeSnapshotCents = cleaningFeeSnapshotCents
+        self.totalPriceCents = totalPriceCents
+        self.cancellationPolicySnapshot = cancellationPolicySnapshot
+        self.status = status
+        self.guestNote = guestNote
+        self.hostDeclineReason = hostDeclineReason
+        self.cancelReason = cancelReason
+        self.cancelPenaltyType = cancelPenaltyType
+        self.cancelPenaltyCents = cancelPenaltyCents
+        self.expiresAt = expiresAt
+        self.confirmedAt = confirmedAt
+        self.cancelledAt = cancelledAt
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
+        self.listing = listing
+        self.guest = guest
+    }
+}
+
+public struct HostBookingsResponse: Codable, Equatable, Hashable, Sendable {
+    public let bookings: [HostBookingDetail]
+
+    public init(bookings: [HostBookingDetail]) {
+        self.bookings = bookings
+    }
+}
+
+public struct HostBookingResponse: Codable, Equatable, Hashable, Sendable {
+    public let booking: HostBookingDetail
+
+    public init(booking: HostBookingDetail) {
+        self.booking = booking
+    }
+}
+
+public struct ConfirmHostBookingResponse: Codable, Equatable, Hashable, Sendable {
+    public let booking: HostBookingDetail
+    public let autoDeclinedCount: Int
+
+    enum CodingKeys: String, CodingKey {
+        case booking
+        case autoDeclinedCount = "auto_declined_count"
+    }
+
+    public init(booking: HostBookingDetail, autoDeclinedCount: Int) {
+        self.booking = booking
+        self.autoDeclinedCount = autoDeclinedCount
+    }
+}
+
+public struct DeclineHostBookingPayload: Codable, Equatable, Hashable, Sendable {
+    public static let maxDeclineReasonLength = 500
+
+    public let hostDeclineReason: String?
+
+    enum CodingKeys: String, CodingKey {
+        case hostDeclineReason = "host_decline_reason"
+    }
+
+    public init(hostDeclineReason: String? = nil) {
+        self.hostDeclineReason = hostDeclineReason
     }
 }
 
@@ -356,7 +526,11 @@ public enum BookingError: Error, Equatable, Sendable {
     case unauthorized
     case forbidden(message: String)
     case notFound
-    case conflict(message: String, unavailableDates: [String])
+    case conflict(
+        message: String,
+        unavailableDates: [String] = [],
+        code: String = "BOOKING_DATES_UNAVAILABLE"
+    )
     case serverError(
         statusCode: Int,
         code: String,
@@ -377,9 +551,21 @@ public enum BookingError: Error, Equatable, Sendable {
             return trimmed.isEmpty ? "You do not have permission to perform this action." : trimmed
         case .notFound:
             return "This booking or stay could not be found."
-        case .conflict(let message, _):
+        case .conflict(let message, _, let code):
             let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
-            return trimmed.isEmpty ? "Selected dates are no longer available." : trimmed
+            if !trimmed.isEmpty {
+                return trimmed
+            }
+            switch code {
+            case "BOOKING_CONFLICT":
+                return "These dates conflict with another confirmed booking."
+            case "BOOKING_EXPIRED":
+                return "This booking request has expired and can no longer be updated."
+            case "BOOKING_INVALID_STATE":
+                return "This booking request is no longer pending."
+            default:
+                return "Selected dates are no longer available."
+            }
         case .serverError(_, _, let message, _):
             return message
         case .invalidResponse:
@@ -398,7 +584,7 @@ public enum BookingError: Error, Equatable, Sendable {
 
     public var unavailableDates: [String] {
         switch self {
-        case .conflict(_, let unavailableDates):
+        case .conflict(_, let unavailableDates, _):
             return unavailableDates
         case .networkUnavailable, .unauthorized, .forbidden, .notFound, .serverError,
             .invalidResponse:
@@ -462,8 +648,9 @@ public enum BookingError: Error, Equatable, Sendable {
             return "FORBIDDEN"
         case .notFound:
             return "NOT_FOUND"
-        case .conflict:
-            return "BOOKING_DATES_UNAVAILABLE"
+        case .conflict(_, _, let code):
+            let trimmed = code.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? "BOOKING_DATES_UNAVAILABLE" : trimmed
         case .serverError(_, let code, _, _):
             return code
         case .invalidResponse:
@@ -478,6 +665,41 @@ public enum BookingError: Error, Equatable, Sendable {
         case .networkUnavailable, .unauthorized, .forbidden, .notFound, .conflict, .invalidResponse:
             return [:]
         }
+    }
+}
+
+// MARK: - Overlap Detection
+
+public enum BookingOverlapDetector {
+    // Identify pending bookings on the same listing whose half-open [checkIn, checkOut) ranges overlap.
+    public static func overlappingPendingIDs(in bookings: [HostBookingDetail]) -> Set<String> {
+        var pendingByListing: [String: [HostBookingDetail]] = [:]
+        for booking in bookings where booking.status == .pending {
+            pendingByListing[booking.listingID, default: []].append(booking)
+        }
+
+        var overlappingIDs: Set<String> = []
+        for group in pendingByListing.values where group.count > 1 {
+            for firstIndex in 0..<group.count {
+                let first = group[firstIndex]
+                guard first.checkIn < first.checkOut else {
+                    continue
+                }
+                for secondIndex in (firstIndex + 1)..<group.count {
+                    let second = group[secondIndex]
+                    guard first.id != second.id, second.checkIn < second.checkOut else {
+                        continue
+                    }
+                    // Half-open [checkIn, checkOut) allows same-day checkout and check-in.
+                    if first.checkIn < second.checkOut && second.checkIn < first.checkOut {
+                        overlappingIDs.insert(first.id)
+                        overlappingIDs.insert(second.id)
+                    }
+                }
+            }
+        }
+
+        return overlappingIDs
     }
 }
 

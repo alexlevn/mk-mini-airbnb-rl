@@ -337,6 +337,9 @@ struct ExploreAPIClientTests {
         #expect(decoded.listing.id == sampleExploreListingID)
         #expect(decoded.listing.city == "San Francisco")
         #expect(decoded.listing.neighborhood == "Mission District")
+        #expect(decoded.listing.fullAddress == "123 Secret Street")
+        #expect(decoded.listing.checkInInstructions == "Lockbox 9999")
+        #expect(decoded.listing.hasUnlockedAddress == true)
         #expect(decoded.listing.host.fullName == "Jordan Host")
         #expect(decoded.listing.host.avatarURL == "/uploads/avatars/jordan.jpg")
         #expect(decoded.listing.sortedPhotos.map(\.id) == ["photo-a", "photo-b"])
@@ -344,15 +347,31 @@ struct ExploreAPIClientTests {
         #expect(decoded.calendar.month == "2027-06")
         #expect(decoded.calendar.unavailableDates == ["2027-06-10", "2027-06-11"])
 
-        // Re-encoding confirms PublicListingDetail and PublicListingHost omit private keys.
+        // PublicListingHost always strips host email/phone, even when the address fields are unlocked.
         let reencoded = try JSONEncoder().encode(decoded)
         let reencodedText = try #require(String(data: reencoded, encoding: .utf8))
-        #expect(!reencodedText.contains("full_address"))
-        #expect(!reencodedText.contains("check_in_instructions"))
-        #expect(!reencodedText.contains("123 Secret Street"))
-        #expect(!reencodedText.contains("Lockbox 9999"))
         #expect(!reencodedText.contains("secret@example.com"))
         #expect(!reencodedText.contains("+15550001111"))
+
+        // When API omits unlocked address keys (public caller), model keeps them nil and omits on encode.
+        let publicOnlyJSON =
+            json
+            .replacingOccurrences(of: "\"full_address\": \"123 Secret Street\",\n", with: "")
+            .replacingOccurrences(
+                of: "\"check_in_instructions\": \"Lockbox 9999\",\n",
+                with: ""
+            )
+        let publicDecoded = try JSONDecoder().decode(
+            PublicListingDetailResponse.self,
+            from: Data(publicOnlyJSON.utf8)
+        )
+        #expect(publicDecoded.listing.fullAddress == nil)
+        #expect(publicDecoded.listing.checkInInstructions == nil)
+        #expect(publicDecoded.listing.hasUnlockedAddress == false)
+        let publicReencoded = try JSONEncoder().encode(publicDecoded)
+        let publicReencodedText = try #require(String(data: publicReencoded, encoding: .utf8))
+        #expect(!publicReencodedText.contains("full_address"))
+        #expect(!publicReencodedText.contains("check_in_instructions"))
     }
 
     @Test("decodes ListingQuoteResponse for available and constrained stays")
