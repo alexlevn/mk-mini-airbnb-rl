@@ -694,6 +694,17 @@ struct HostCalendarViewModelTests {
                 )
             )
         )
+        await repository.enqueueUnblock(
+            .failure(
+                CalendarError.serverError(
+                    statusCode: 409,
+                    code: "CALENDAR_DATE_CONFIRMED",
+                    message: "Cannot unblock dates that have a confirmed booking.",
+                    fieldErrors: [:],
+                    conflictingDates: ["2027-05-24", "2027-05-25"]
+                )
+            )
+        )
 
         let viewModel = HostCalendarViewModel(
             listingID: sampleCalendarListingID,
@@ -709,6 +720,15 @@ struct HostCalendarViewModelTests {
 
         #expect(
             viewModel.bannerError == "Cannot block dates that already have a confirmed booking."
+        )
+        #expect(viewModel.conflictingDates == ["2027-05-24", "2027-05-25"])
+        #expect(!viewModel.isNetworkError)
+        #expect(viewModel.days == initialDays)
+
+        await viewModel.unblockSelectedDates()
+
+        #expect(
+            viewModel.bannerError == "Cannot unblock dates that have a confirmed booking."
         )
         #expect(viewModel.conflictingDates == ["2027-05-24", "2027-05-25"])
         #expect(!viewModel.isNetworkError)
@@ -777,5 +797,55 @@ struct HostCalendarViewModelTests {
         #expect(viewModel.bannerError == nil)
         #expect(viewModel.hasLoaded)
         #expect(viewModel.days.count == 31)
+    }
+
+    @Test("keeps current month in sync when next-month fetch fails and recovers on retry")
+    func keepsCurrentMonthAlignedOnFailedMonthSwitch() async {
+        let repository = FakeCalendarRepository()
+        let mayDays = makeMonthDays(month: "2027-05", dayCount: 31)
+        let juneDays = makeMonthDays(month: "2027-06", dayCount: 30)
+
+        await repository.enqueueFetch(
+            .success(
+                HostCalendarMonthResponse(
+                    listingID: sampleCalendarListingID,
+                    month: "2027-05",
+                    days: mayDays
+                )
+            )
+        )
+        await repository.enqueueFetch(.failure(CalendarError.networkUnavailable))
+        await repository.enqueueFetch(
+            .success(
+                HostCalendarMonthResponse(
+                    listingID: sampleCalendarListingID,
+                    month: "2027-06",
+                    days: juneDays
+                )
+            )
+        )
+
+        let viewModel = HostCalendarViewModel(
+            listingID: sampleCalendarListingID,
+            listingTitle: "Sunny Loft",
+            repository: repository,
+            initialMonth: "2027-05"
+        )
+        await viewModel.loadMonth()
+        #expect(viewModel.currentMonth == "2027-05")
+        #expect(viewModel.gridCells.count == 42)
+
+        await viewModel.goToNextMonth()
+        #expect(viewModel.currentMonth == "2027-05")
+        #expect(viewModel.days == mayDays)
+        #expect(viewModel.gridCells.count == 42)
+        #expect(viewModel.isNetworkError)
+        #expect(viewModel.canRetry)
+
+        await viewModel.retryLastAction()
+        #expect(viewModel.currentMonth == "2027-06")
+        #expect(viewModel.days == juneDays)
+        #expect(!viewModel.isNetworkError)
+        #expect(viewModel.bannerError == nil)
     }
 }

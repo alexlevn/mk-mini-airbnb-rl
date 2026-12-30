@@ -317,8 +317,17 @@ public enum CalendarMonthMath {
         }
 
         var daysByDate: [String: CalendarDay] = [:]
+        let monthPrefix = "\(month)-"
+        var hasMatchingMonthDay = false
         for day in days {
             daysByDate[day.date] = day
+            if day.date.hasPrefix(monthPrefix) {
+                hasMatchingMonthDay = true
+            }
+        }
+
+        guard hasMatchingMonthDay else {
+            return []
         }
 
         // Gregorian Calendar weekday is 1-indexed starting on Sunday.

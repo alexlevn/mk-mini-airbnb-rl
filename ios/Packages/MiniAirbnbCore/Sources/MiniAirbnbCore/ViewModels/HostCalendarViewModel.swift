@@ -50,8 +50,9 @@ public final class HostCalendarViewModel {
 
     private let repository: any CalendarRepository
     private var lastAction: RetryableAction?
-    // Monotonic tokens keep slower month fetches from overwriting newer navigation or mutations.
+    // Separate request and load tokens so mutations cannot leave isLoading stuck true.
     private var latestLoadRequestID = 0
+    private var latestLoadID = 0
 
     public init(
         listingID: String,
@@ -135,7 +136,8 @@ public final class HostCalendarViewModel {
 
         latestLoadRequestID += 1
         let requestID = latestLoadRequestID
-        currentMonth = targetMonth
+        latestLoadID += 1
+        let loadID = latestLoadID
         isLoading = true
         bannerError = nil
         isNetworkError = false
@@ -143,7 +145,7 @@ public final class HostCalendarViewModel {
         lastAction = .loadMonth(targetMonth)
 
         defer {
-            if latestLoadRequestID == requestID {
+            if latestLoadID == loadID {
                 isLoading = false
             }
         }
@@ -203,7 +205,7 @@ public final class HostCalendarViewModel {
     }
 
     public func blockSelectedDates() async {
-        guard !isMutating else {
+        guard !isLoading, !isMutating else {
             return
         }
 
@@ -232,7 +234,7 @@ public final class HostCalendarViewModel {
     }
 
     public func unblockSelectedDates() async {
-        guard !isMutating else {
+        guard !isLoading, !isMutating else {
             return
         }
 
