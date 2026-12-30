@@ -107,15 +107,17 @@ struct NotificationsScreen: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                NotificationsHeaderControls(
-                    selectedFilter: state.selectedFilter,
-                    totalCount: state.totalCount,
-                    unreadCount: state.unreadCount,
-                    isMarkingAllRead: state.isMarkingAllRead,
-                    canMarkAllRead: state.canMarkAllRead,
-                    onSelectFilter: onSelectFilter,
-                    onMarkAllRead: onMarkAllRead
-                )
+                if state.hasLoaded || state.totalCount > 0 {
+                    NotificationsHeaderControls(
+                        selectedFilter: state.selectedFilter,
+                        totalCount: state.totalCount,
+                        unreadCount: state.unreadCount,
+                        isMarkingAllRead: state.isMarkingAllRead,
+                        canMarkAllRead: state.canMarkAllRead,
+                        onSelectFilter: onSelectFilter,
+                        onMarkAllRead: onMarkAllRead
+                    )
+                }
                 feedbackSection
                 notificationsContent
             }
@@ -160,7 +162,10 @@ struct NotificationsScreen: View {
         } else if !state.hasLoaded, state.items.isEmpty, state.bannerError != nil {
             EmptyView()
         } else if state.items.isEmpty {
-            NotificationsEmptyCard(selectedFilter: state.selectedFilter)
+            NotificationsEmptyCard(
+                selectedFilter: state.selectedFilter,
+                unreadCount: state.unreadCount
+            )
         } else {
             NotificationsListSection(
                 items: state.items,
@@ -342,6 +347,7 @@ private struct NotificationsLoadingCard: View {
 
 private struct NotificationsEmptyCard: View {
     let selectedFilter: NotificationsFilter
+    let unreadCount: Int
 
     var body: some View {
         AuthCard {
@@ -367,7 +373,7 @@ private struct NotificationsEmptyCard: View {
         case .all:
             return "No notifications yet"
         case .unread:
-            return "You're all caught up"
+            return unreadCount > 0 ? "No recent unread notifications" : "You're all caught up"
         }
     }
 
@@ -377,6 +383,10 @@ private struct NotificationsEmptyCard: View {
             return
                 "Updates about booking requests, confirmations, cancellations, and new messages will appear here."
         case .unread:
+            if unreadCount > 0 {
+                return
+                    "Older unread notifications exist beyond the latest items. Use Mark all as read to clear them."
+            }
             return
                 "No unread notifications right now. Switch to All to browse earlier updates."
         }
@@ -387,7 +397,7 @@ private struct NotificationsEmptyCard: View {
         case .all:
             return "bell.slash"
         case .unread:
-            return "checkmark.circle"
+            return unreadCount > 0 ? "bell.badge" : "checkmark.circle"
         }
     }
 }

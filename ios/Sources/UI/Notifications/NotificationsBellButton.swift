@@ -54,7 +54,6 @@ struct NotificationsBellButton: View {
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
         .disabled(isDisabled)
         .accessibilityLabel(accessibilityLabelText)
         .accessibilityHint("Opens your notifications")
