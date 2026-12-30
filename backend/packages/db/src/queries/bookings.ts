@@ -3,10 +3,17 @@ import {
   PG_EXCLUSION_VIOLATION_CODE,
   calculateBookingExpiresAt,
   diffNights,
+  evaluateGuestCancellation,
+  formatUtcDate,
   getLastStayNight,
+  getStatusesForBookingGroup,
   isBookingExpiredAt,
   isCheckInInFutureUtc,
   type BookingStatus,
+  type BookingStatusGroup,
+  type CancelPenaltyType,
+  type CancellableGuestBookingStatus,
+  type CancellationPolicy,
   type ListingStatus,
   type PropertyType,
 } from "@mini-airbnb/core";
@@ -81,9 +88,12 @@ export interface HostBookingDetailWithOwnerRecord extends HostBookingDetailRecor
   readonly hostId: string;
 }
 
-export interface ListHostBookingsFilters {
+export interface ListBookingsFilters {
   readonly status?: BookingStatus;
+  readonly group?: BookingStatusGroup;
 }
+
+export type ListHostBookingsFilters = ListBookingsFilters;
 
 export interface BookingConfirmedNotificationRecord {
   readonly bookingId: string;
@@ -120,6 +130,42 @@ export interface BookingExpiredNotificationRecord {
   readonly checkOut: string;
   readonly nights: number;
   readonly expiresAt: Date;
+}
+
+export interface GuestCancelledBookingNotificationRecord {
+  readonly bookingId: string;
+  readonly hostEmail: string;
+  readonly hostName: string;
+  readonly guestName: string;
+  readonly listingTitle: string;
+  readonly checkIn: string;
+  readonly checkOut: string;
+  readonly nights: number;
+  readonly cancelReason: string | null;
+  readonly cancelPenaltyType: CancelPenaltyType;
+  readonly cancelPenaltyCents: number;
+}
+
+export interface HostCancelledBookingNotificationRecord {
+  readonly bookingId: string;
+  readonly guestEmail: string;
+  readonly guestName: string;
+  readonly hostName: string;
+  readonly listingTitle: string;
+  readonly checkIn: string;
+  readonly checkOut: string;
+  readonly nights: number;
+  readonly cancelReason: string;
+}
+
+export interface BookingCompletedNotificationRecord {
+  readonly bookingId: string;
+  readonly guestEmail: string;
+  readonly guestName: string;
+  readonly listingTitle: string;
+  readonly checkIn: string;
+  readonly checkOut: string;
+  readonly nights: number;
 }
 
 export interface CreateBookingRequestDbInput {
@@ -210,6 +256,81 @@ export interface ExpireOverduePendingBookingsResult {
   readonly expiredCount: number;
   readonly notifications: BookingExpiredNotificationRecord[];
 }
+
+export interface MaintenanceSweepOptions {
+  readonly listingId?: string;
+}
+
+export interface CompletePastConfirmedBookingsResult {
+  readonly completedCount: number;
+  readonly notifications: BookingCompletedNotificationRecord[];
+}
+
+export interface GetGuestBookingCancelPreviewDbInput {
+  readonly bookingId: string;
+  readonly guestId: string;
+  readonly now?: Date;
+}
+
+export interface GuestBookingCancelPreviewRecord {
+  readonly bookingId: string;
+  readonly status: CancellableGuestBookingStatus;
+  readonly cancellationPolicy: CancellationPolicy;
+  readonly cancelPenaltyType: CancelPenaltyType;
+  readonly cancelPenaltyCents: number;
+  readonly totalPriceCents: number;
+  readonly nightlyPriceSnapshotCents: number;
+  readonly freeCancelDeadline: Date | null;
+  readonly evaluatedAt: Date;
+}
+
+export type GetGuestBookingCancelPreviewResult =
+  | {
+      readonly kind: "preview";
+      readonly preview: GuestBookingCancelPreviewRecord;
+    }
+  | { readonly kind: "not_found" }
+  | { readonly kind: "forbidden" }
+  | { readonly kind: "expired" }
+  | { readonly kind: "invalid_state"; readonly status: BookingStatus };
+
+export interface CancelGuestBookingDbInput {
+  readonly bookingId: string;
+  readonly guestId: string;
+  readonly reason: string | null;
+  readonly now?: Date;
+}
+
+export type CancelGuestBookingResult =
+  | {
+      readonly kind: "cancelled";
+      readonly booking: GuestBookingDetailRecord;
+      readonly cancelledNotification: GuestCancelledBookingNotificationRecord;
+    }
+  | { readonly kind: "not_found" }
+  | { readonly kind: "forbidden" }
+  | {
+      readonly kind: "expired";
+      readonly expiredNotification: BookingExpiredNotificationRecord | null;
+    }
+  | { readonly kind: "invalid_state"; readonly status: BookingStatus };
+
+export interface CancelHostBookingDbInput {
+  readonly bookingId: string;
+  readonly hostId: string;
+  readonly reason: string;
+  readonly now?: Date;
+}
+
+export type CancelHostBookingResult =
+  | {
+      readonly kind: "cancelled";
+      readonly booking: HostBookingDetailRecord;
+      readonly cancelledNotification: HostCancelledBookingNotificationRecord;
+    }
+  | { readonly kind: "not_found" }
+  | { readonly kind: "forbidden" }
+  | { readonly kind: "invalid_state"; readonly status: BookingStatus };
 
 async function fetchCoverPhotoUrl(
   db: Database,
@@ -473,10 +594,30 @@ export async function createBookingRequest(
   });
 }
 
+function buildStatusFilterCondition(filters?: ListBookingsFilters) {
+  if (filters?.status !== undefined && filters?.group !== undefined) {
+    throw new RangeError("Cannot combine status and group booking filters.");
+  }
+  if (filters?.status !== undefined) {
+    return eq(bookings.status, filters.status);
+  }
+  if (filters?.group !== undefined) {
+    return inArray(bookings.status, [...getStatusesForBookingGroup(filters.group)]);
+  }
+  return undefined;
+}
+
 export async function listGuestBookings(
   db: Database,
   guestId: string,
+  filters?: ListBookingsFilters,
 ): Promise<GuestBookingSummaryRecord[]> {
+  const conditions = [eq(bookings.guestId, guestId)];
+  const statusCondition = buildStatusFilterCondition(filters);
+  if (statusCondition !== undefined) {
+    conditions.push(statusCondition);
+  }
+
   // Project only public listing and host columns so private address, instructions, email, and phone never leave PostgreSQL.
   const rows = await db
     .select({
@@ -497,7 +638,7 @@ export async function listGuestBookings(
     .from(bookings)
     .innerJoin(listings, eq(bookings.listingId, listings.id))
     .innerJoin(users, eq(listings.hostId, users.id))
-    .where(eq(bookings.guestId, guestId))
+    .where(and(...conditions))
     .orderBy(desc(bookings.createdAt), desc(bookings.id));
 
   if (rows.length === 0) {
@@ -603,11 +744,12 @@ export async function hasConfirmedOrCompletedBookingForListing(
 export async function listHostBookings(
   db: Database,
   hostId: string,
-  filters?: ListHostBookingsFilters,
+  filters?: ListBookingsFilters,
 ): Promise<HostBookingDetailRecord[]> {
   const conditions = [eq(listings.hostId, hostId)];
-  if (filters?.status !== undefined) {
-    conditions.push(eq(bookings.status, filters.status));
+  const statusCondition = buildStatusFilterCondition(filters);
+  if (statusCondition !== undefined) {
+    conditions.push(statusCondition);
   }
 
   // Project only public guest fields (id, fullName, avatarUrl) — never expose guest email or phone.
@@ -1147,11 +1289,402 @@ export async function declineHostBooking(
   });
 }
 
+export async function getGuestBookingCancelPreview(
+  db: Database,
+  input: GetGuestBookingCancelPreviewDbInput,
+): Promise<GetGuestBookingCancelPreviewResult> {
+  const now = input.now ?? new Date();
+  assertValidDate(now, "Cancellation preview timestamp");
+
+  const [row] = await db
+    .select({
+      id: bookings.id,
+      guestId: bookings.guestId,
+      status: bookings.status,
+      cancellationPolicySnapshot: bookings.cancellationPolicySnapshot,
+      checkIn: bookings.checkIn,
+      createdAt: bookings.createdAt,
+      expiresAt: bookings.expiresAt,
+      nightlyPriceSnapshotCents: bookings.nightlyPriceSnapshotCents,
+      totalPriceCents: bookings.totalPriceCents,
+    })
+    .from(bookings)
+    .where(eq(bookings.id, input.bookingId))
+    .limit(1);
+
+  if (!row) {
+    return { kind: "not_found" };
+  }
+
+  if (row.guestId !== input.guestId) {
+    return { kind: "forbidden" };
+  }
+
+  // Preview is strictly read-only: overdue pending bookings surface BOOKING_EXPIRED without mutating DB.
+  if (row.status === "pending" && isBookingExpiredAt(row.expiresAt, now)) {
+    return { kind: "expired" };
+  }
+
+  if (row.status !== "pending" && row.status !== "confirmed") {
+    return { kind: "invalid_state", status: row.status };
+  }
+
+  const evaluation = evaluateGuestCancellation({
+    status: row.status,
+    cancellationPolicy: row.cancellationPolicySnapshot,
+    checkIn: row.checkIn,
+    createdAt: row.createdAt,
+    now,
+    nightlyPriceSnapshotCents: row.nightlyPriceSnapshotCents,
+    totalPriceCents: row.totalPriceCents,
+  });
+
+  return {
+    kind: "preview",
+    preview: {
+      bookingId: row.id,
+      status: row.status,
+      cancellationPolicy: row.cancellationPolicySnapshot,
+      cancelPenaltyType: evaluation.cancelPenaltyType,
+      cancelPenaltyCents: evaluation.cancelPenaltyCents,
+      totalPriceCents: row.totalPriceCents,
+      nightlyPriceSnapshotCents: row.nightlyPriceSnapshotCents,
+      freeCancelDeadline: evaluation.freeCancelDeadline,
+      evaluatedAt: evaluation.evaluatedAt,
+    },
+  };
+}
+
+export async function cancelGuestBooking(
+  db: Database,
+  input: CancelGuestBookingDbInput,
+): Promise<CancelGuestBookingResult> {
+  const now = input.now ?? new Date();
+  assertValidDate(now, "Cancellation timestamp");
+
+  return db.transaction(async (tx) => {
+    const [initial] = await tx
+      .select({
+        bookingId: bookings.id,
+        listingId: bookings.listingId,
+        guestId: bookings.guestId,
+      })
+      .from(bookings)
+      .where(eq(bookings.id, input.bookingId))
+      .limit(1);
+
+    if (!initial) {
+      return { kind: "not_found" };
+    }
+
+    if (initial.guestId !== input.guestId) {
+      return { kind: "forbidden" };
+    }
+
+    // Lock the parent listing row first so cancellations serialize with concurrent approvals,
+    // declines, and calendar edits without PostgreSQL deadlocks (40P01).
+    const [listing] = await tx
+      .select({
+        id: listings.id,
+        hostId: listings.hostId,
+        title: listings.title,
+        propertyType: listings.propertyType,
+        city: listings.city,
+        neighborhood: listings.neighborhood,
+      })
+      .from(listings)
+      .where(eq(listings.id, initial.listingId))
+      .for("update");
+
+    if (!listing) {
+      return { kind: "not_found" };
+    }
+
+    const [current] = await tx
+      .select()
+      .from(bookings)
+      .where(eq(bookings.id, input.bookingId))
+      .limit(1);
+
+    if (!current) {
+      return { kind: "not_found" };
+    }
+
+    if (current.guestId !== input.guestId) {
+      return { kind: "forbidden" };
+    }
+
+    if (current.status === "pending" && isBookingExpiredAt(current.expiresAt, now)) {
+      const [expiredRow] = await tx
+        .update(bookings)
+        .set({
+          status: "expired",
+          updatedAt: now,
+        })
+        .where(and(eq(bookings.id, current.id), eq(bookings.status, "pending")))
+        .returning();
+
+      const expiredNotification = expiredRow
+        ? await buildExpiredNotification(tx, expiredRow, listing.title)
+        : null;
+
+      return {
+        kind: "expired",
+        expiredNotification,
+      };
+    }
+
+    if (current.status !== "pending" && current.status !== "confirmed") {
+      return { kind: "invalid_state", status: current.status };
+    }
+
+    const evaluation = evaluateGuestCancellation({
+      status: current.status,
+      cancellationPolicy: current.cancellationPolicySnapshot,
+      checkIn: current.checkIn,
+      createdAt: current.createdAt,
+      now,
+      nightlyPriceSnapshotCents: current.nightlyPriceSnapshotCents,
+      totalPriceCents: current.totalPriceCents,
+    });
+
+    const [cancelledRow] = await tx
+      .update(bookings)
+      .set({
+        status: "cancelled_by_guest",
+        cancelReason: input.reason,
+        cancelPenaltyType: evaluation.cancelPenaltyType,
+        cancelPenaltyCents: evaluation.cancelPenaltyCents,
+        cancelledAt: now,
+        updatedAt: now,
+      })
+      .where(and(eq(bookings.id, current.id), eq(bookings.status, current.status)))
+      .returning();
+
+    if (!cancelledRow) {
+      const [reloaded] = await tx
+        .select({ status: bookings.status })
+        .from(bookings)
+        .where(eq(bookings.id, current.id))
+        .limit(1);
+
+      if (current.status === "pending" && reloaded?.status === "expired") {
+        return { kind: "expired", expiredNotification: null };
+      }
+
+      return {
+        kind: "invalid_state",
+        status: reloaded?.status ?? current.status,
+      };
+    }
+
+    const participantRows = await tx
+      .select({
+        id: users.id,
+        fullName: users.fullName,
+        avatarUrl: users.avatarUrl,
+        email: users.email,
+      })
+      .from(users)
+      .where(inArray(users.id, [listing.hostId, cancelledRow.guestId]));
+
+    const hostUser = participantRows.find((row) => row.id === listing.hostId);
+    const guestUser = participantRows.find((row) => row.id === cancelledRow.guestId);
+    if (!hostUser || !guestUser) {
+      throw new Error("Booking participant user record not found.");
+    }
+
+    const coverPhotoUrl = await fetchCoverPhotoUrl(tx, listing.id);
+
+    return {
+      kind: "cancelled",
+      booking: {
+        booking: cancelledRow,
+        listing: {
+          id: listing.id,
+          title: listing.title,
+          propertyType: listing.propertyType,
+          city: listing.city,
+          neighborhood: listing.neighborhood,
+          coverPhotoUrl,
+        },
+        host: {
+          id: hostUser.id,
+          fullName: hostUser.fullName,
+          avatarUrl: hostUser.avatarUrl,
+        },
+        // Cancelled bookings immediately revoke private street address and check-in instructions.
+        privateAccess: null,
+      },
+      cancelledNotification: {
+        bookingId: cancelledRow.id,
+        hostEmail: hostUser.email,
+        hostName: hostUser.fullName,
+        guestName: guestUser.fullName,
+        listingTitle: listing.title,
+        checkIn: cancelledRow.checkIn,
+        checkOut: cancelledRow.checkOut,
+        nights: cancelledRow.nights,
+        cancelReason: cancelledRow.cancelReason,
+        cancelPenaltyType: evaluation.cancelPenaltyType,
+        cancelPenaltyCents: evaluation.cancelPenaltyCents,
+      },
+    };
+  });
+}
+
+export async function cancelHostBooking(
+  db: Database,
+  input: CancelHostBookingDbInput,
+): Promise<CancelHostBookingResult> {
+  const now = input.now ?? new Date();
+  assertValidDate(now, "Cancellation timestamp");
+
+  return db.transaction(async (tx) => {
+    const [initial] = await tx
+      .select({
+        bookingId: bookings.id,
+        listingId: bookings.listingId,
+        hostId: listings.hostId,
+      })
+      .from(bookings)
+      .innerJoin(listings, eq(bookings.listingId, listings.id))
+      .where(eq(bookings.id, input.bookingId))
+      .limit(1);
+
+    if (!initial) {
+      return { kind: "not_found" };
+    }
+
+    if (initial.hostId !== input.hostId) {
+      return { kind: "forbidden" };
+    }
+
+    // Lock the parent listing row first so host cancellations serialize with guest cancellations
+    // and calendar mutations without PostgreSQL deadlocks (40P01).
+    const [listing] = await tx
+      .select({
+        id: listings.id,
+        hostId: listings.hostId,
+        title: listings.title,
+        propertyType: listings.propertyType,
+        city: listings.city,
+        neighborhood: listings.neighborhood,
+      })
+      .from(listings)
+      .where(eq(listings.id, initial.listingId))
+      .for("update");
+
+    if (!listing) {
+      return { kind: "not_found" };
+    }
+
+    if (listing.hostId !== input.hostId) {
+      return { kind: "forbidden" };
+    }
+
+    const [current] = await tx
+      .select()
+      .from(bookings)
+      .where(eq(bookings.id, input.bookingId))
+      .limit(1);
+
+    if (!current) {
+      return { kind: "not_found" };
+    }
+
+    if (current.status !== "confirmed") {
+      return { kind: "invalid_state", status: current.status };
+    }
+
+    const [cancelledRow] = await tx
+      .update(bookings)
+      .set({
+        status: "cancelled_by_host",
+        cancelReason: input.reason,
+        cancelPenaltyType: null,
+        cancelPenaltyCents: null,
+        cancelledAt: now,
+        updatedAt: now,
+      })
+      .where(and(eq(bookings.id, current.id), eq(bookings.status, "confirmed")))
+      .returning();
+
+    if (!cancelledRow) {
+      const [reloaded] = await tx
+        .select({ status: bookings.status })
+        .from(bookings)
+        .where(eq(bookings.id, current.id))
+        .limit(1);
+
+      return {
+        kind: "invalid_state",
+        status: reloaded?.status ?? current.status,
+      };
+    }
+
+    const participantRows = await tx
+      .select({
+        id: users.id,
+        fullName: users.fullName,
+        avatarUrl: users.avatarUrl,
+        email: users.email,
+      })
+      .from(users)
+      .where(inArray(users.id, [listing.hostId, cancelledRow.guestId]));
+
+    const hostUser = participantRows.find((row) => row.id === listing.hostId);
+    const guestUser = participantRows.find((row) => row.id === cancelledRow.guestId);
+    if (!hostUser || !guestUser) {
+      throw new Error("Booking participant user record not found.");
+    }
+
+    const coverPhotoUrl = await fetchCoverPhotoUrl(tx, listing.id);
+
+    return {
+      kind: "cancelled",
+      booking: {
+        booking: cancelledRow,
+        listing: {
+          id: listing.id,
+          title: listing.title,
+          propertyType: listing.propertyType,
+          city: listing.city,
+          neighborhood: listing.neighborhood,
+          coverPhotoUrl,
+        },
+        guest: {
+          id: guestUser.id,
+          fullName: guestUser.fullName,
+          avatarUrl: guestUser.avatarUrl,
+        },
+      },
+      cancelledNotification: {
+        bookingId: cancelledRow.id,
+        guestEmail: guestUser.email,
+        guestName: guestUser.fullName,
+        hostName: hostUser.fullName,
+        listingTitle: listing.title,
+        checkIn: cancelledRow.checkIn,
+        checkOut: cancelledRow.checkOut,
+        nights: cancelledRow.nights,
+        cancelReason: input.reason,
+      },
+    };
+  });
+}
+
 export async function expireOverduePendingBookings(
   db: Database,
   now: Date = new Date(),
+  options?: MaintenanceSweepOptions,
 ): Promise<ExpireOverduePendingBookingsResult> {
   assertValidDate(now, "Maintenance timestamp");
+  const conditions = [eq(bookings.status, "pending"), lte(bookings.expiresAt, now)];
+  if (options?.listingId !== undefined) {
+    conditions.push(eq(bookings.listingId, options.listingId));
+  }
+
   // Single atomic UPDATE ensures repeated maintenance sweeps are strictly idempotent.
   const expiredRows = await db
     .update(bookings)
@@ -1159,7 +1692,7 @@ export async function expireOverduePendingBookings(
       status: "expired",
       updatedAt: now,
     })
-    .where(and(eq(bookings.status, "pending"), lte(bookings.expiresAt, now)))
+    .where(and(...conditions))
     .returning();
 
   if (expiredRows.length === 0) {
@@ -1214,6 +1747,86 @@ export async function expireOverduePendingBookings(
 
   return {
     expiredCount: expiredRows.length,
+    notifications,
+  };
+}
+
+export async function completePastConfirmedBookings(
+  db: Database,
+  now: Date = new Date(),
+  options?: MaintenanceSweepOptions,
+): Promise<CompletePastConfirmedBookingsResult> {
+  assertValidDate(now, "Maintenance timestamp");
+  const currentUtcDate = formatUtcDate(now);
+  const conditions = [
+    eq(bookings.status, "confirmed"),
+    lt(bookings.checkOut, currentUtcDate),
+  ];
+  if (options?.listingId !== undefined) {
+    conditions.push(eq(bookings.listingId, options.listingId));
+  }
+
+  // Single atomic UPDATE ensures post-checkout completion sweeps are strictly idempotent.
+  const completedRows = await db
+    .update(bookings)
+    .set({
+      status: "completed",
+      updatedAt: now,
+    })
+    .where(and(...conditions))
+    .returning();
+
+  if (completedRows.length === 0) {
+    return {
+      completedCount: 0,
+      notifications: [],
+    };
+  }
+
+  const listingIds = Array.from(new Set(completedRows.map((row) => row.listingId)));
+  const guestIds = Array.from(new Set(completedRows.map((row) => row.guestId)));
+
+  const [listingRows, guestRows] = await Promise.all([
+    db
+      .select({
+        id: listings.id,
+        title: listings.title,
+      })
+      .from(listings)
+      .where(inArray(listings.id, listingIds)),
+    db
+      .select({
+        id: users.id,
+        fullName: users.fullName,
+        email: users.email,
+      })
+      .from(users)
+      .where(inArray(users.id, guestIds)),
+  ]);
+
+  const listingTitleById = new Map(listingRows.map((row) => [row.id, row.title]));
+  const guestById = new Map(guestRows.map((row) => [row.id, row]));
+
+  const notifications: BookingCompletedNotificationRecord[] = completedRows.map((row) => {
+    const guest = guestById.get(row.guestId);
+    const listingTitle = listingTitleById.get(row.listingId);
+    if (!guest || listingTitle === undefined) {
+      throw new Error("Completed booking participant or listing record not found.");
+    }
+
+    return {
+      bookingId: row.id,
+      guestEmail: guest.email,
+      guestName: guest.fullName,
+      listingTitle,
+      checkIn: row.checkIn,
+      checkOut: row.checkOut,
+      nights: row.nights,
+    };
+  });
+
+  return {
+    completedCount: completedRows.length,
     notifications,
   };
 }

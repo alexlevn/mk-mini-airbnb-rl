@@ -1,4 +1,5 @@
 import nodemailer, { type Transporter } from "nodemailer";
+import type { CancelPenaltyType } from "./booking-schemas.js";
 import { formatDisplayDateUtc, formatUsdCents } from "./format.js";
 
 export const DEFAULT_FROM_EMAIL = "no-reply@mini-airbnb.local";
@@ -110,6 +111,37 @@ export interface BookingExpiredEmailParams {
 }
 
 export type BookingExpiredEmailMessage = BookingRequestEmailMessage;
+
+export interface BookingCancelledEmailParams {
+  readonly to: string;
+  readonly recipientName: string;
+  readonly actorName: string;
+  readonly cancelledBy: "guest" | "host";
+  readonly listingTitle: string;
+  readonly bookingId: string;
+  readonly checkIn: string;
+  readonly checkOut: string;
+  readonly nights: number;
+  readonly cancelReason: string | null;
+  readonly cancelPenaltyType: CancelPenaltyType | null;
+  readonly cancelPenaltyCents: number | null;
+  readonly webBaseUrl: string;
+}
+
+export type BookingCancelledEmailMessage = BookingRequestEmailMessage;
+
+export interface BookingCompletedEmailParams {
+  readonly to: string;
+  readonly guestName: string;
+  readonly listingTitle: string;
+  readonly bookingId: string;
+  readonly checkIn: string;
+  readonly checkOut: string;
+  readonly nights: number;
+  readonly webBaseUrl: string;
+}
+
+export type BookingCompletedEmailMessage = BookingRequestEmailMessage;
 
 function formatUtcTimestampForEmail(value: Date | string): string {
   const date = value instanceof Date ? value : new Date(value);
@@ -510,6 +542,176 @@ export async function sendBookingExpiredEmail(
   params: BookingExpiredEmailParams,
 ): Promise<void> {
   const message = buildBookingExpiredEmail(params);
+  await transport.sendMail({
+    from: message.from,
+    to: message.to,
+    subject: message.subject,
+    text: message.text,
+    html: message.html,
+  });
+}
+
+function formatCancellationPenaltySummary(
+  cancelPenaltyType: CancelPenaltyType | null,
+  cancelPenaltyCents: number | null,
+): string | null {
+  if (cancelPenaltyType === null || cancelPenaltyCents === null) {
+    return null;
+  }
+
+  const formattedAmount = formatUsdCents(cancelPenaltyCents);
+  return cancelPenaltyType === "free_cancel"
+    ? `Free cancellation (${formattedAmount})`
+    : `Late cancellation (${formattedAmount})`;
+}
+
+export function buildBookingCancelledEmail(
+  params: BookingCancelledEmailParams,
+): BookingCancelledEmailMessage {
+  const normalizedBaseUrl = params.webBaseUrl.replace(/\/+$/, "");
+  const isGuestCancel = params.cancelledBy === "guest";
+  const recipientGreeting =
+    params.recipientName.trim() || (isGuestCancel ? "Host" : "Guest");
+  const actorDisplayName =
+    params.actorName.trim() || (isGuestCancel ? "The guest" : "Your host");
+  const listingTitle =
+    sanitizeHeaderText(params.listingTitle) || (isGuestCancel ? "your listing" : "your stay");
+  const checkInDisplay = formatDisplayDateUtc(params.checkIn);
+  const checkOutDisplay = formatDisplayDateUtc(params.checkOut);
+  const nightsLabel = `${params.nights} ${params.nights === 1 ? "night" : "nights"}`;
+  const trimmedReason = params.cancelReason?.trim() ?? "";
+  const penaltySummary = isGuestCancel
+    ? formatCancellationPenaltySummary(params.cancelPenaltyType, params.cancelPenaltyCents)
+    : null;
+  const actionUrl = isGuestCancel
+    ? `${normalizedBaseUrl}/host/bookings`
+    : `${normalizedBaseUrl}/trips/${encodeURIComponent(params.bookingId)}`;
+  const actionLabel = isGuestCancel ? "View host bookings" : "View your trip details";
+
+  const subject = isGuestCancel
+    ? `Booking cancelled by guest: ${listingTitle}`
+    : `Booking cancelled by host: ${listingTitle}`;
+
+  const summaryLine = isGuestCancel
+    ? `${actorDisplayName} cancelled their booking for "${listingTitle}".`
+    : `${actorDisplayName} cancelled your confirmed booking for "${listingTitle}".`;
+
+  const textLines = [
+    `Hi ${recipientGreeting},`,
+    "",
+    summaryLine,
+    "",
+    `Dates: ${checkInDisplay} - ${checkOutDisplay} (${nightsLabel})`,
+    `Booking reference: ${params.bookingId}`,
+  ];
+
+  if (penaltySummary !== null) {
+    textLines.push(`Cancellation policy result: ${penaltySummary}`);
+  }
+
+  if (trimmedReason.length > 0) {
+    textLines.push(`Cancellation reason: ${trimmedReason}`);
+  }
+
+  textLines.push("", `${actionLabel}: ${actionUrl}`);
+
+  const summaryHtml = isGuestCancel
+    ? `<p><strong>${escapeHtml(actorDisplayName)}</strong> cancelled their booking for <strong>${escapeHtml(listingTitle)}</strong>.</p>`
+    : `<p><strong>${escapeHtml(actorDisplayName)}</strong> cancelled your confirmed booking for <strong>${escapeHtml(listingTitle)}</strong>.</p>`;
+
+  const htmlParts = [
+    `<p>Hi ${escapeHtml(recipientGreeting)},</p>`,
+    summaryHtml,
+    "<ul>",
+    `<li><strong>Dates:</strong> ${escapeHtml(`${checkInDisplay} - ${checkOutDisplay} (${nightsLabel})`)}</li>`,
+    `<li><strong>Booking reference:</strong> <code>${escapeHtml(params.bookingId)}</code></li>`,
+  ];
+
+  if (penaltySummary !== null) {
+    htmlParts.push(
+      `<li><strong>Cancellation policy result:</strong> ${escapeHtml(penaltySummary)}</li>`,
+    );
+  }
+
+  htmlParts.push("</ul>");
+
+  if (trimmedReason.length > 0) {
+    htmlParts.push(`<p><strong>Cancellation reason:</strong> ${escapeHtml(trimmedReason)}</p>`);
+  }
+
+  htmlParts.push(`<p><a href="${escapeHtml(actionUrl)}">${escapeHtml(actionLabel)}</a></p>`);
+
+  return {
+    from: DEFAULT_FROM_EMAIL,
+    to: params.to,
+    subject,
+    text: textLines.join("\n"),
+    html: htmlParts.join(""),
+  };
+}
+
+export async function sendBookingCancelledEmail(
+  transport: Pick<Transporter, "sendMail">,
+  params: BookingCancelledEmailParams,
+): Promise<void> {
+  const message = buildBookingCancelledEmail(params);
+  await transport.sendMail({
+    from: message.from,
+    to: message.to,
+    subject: message.subject,
+    text: message.text,
+    html: message.html,
+  });
+}
+
+export function buildBookingCompletedEmail(
+  params: BookingCompletedEmailParams,
+): BookingCompletedEmailMessage {
+  const normalizedBaseUrl = params.webBaseUrl.replace(/\/+$/, "");
+  const tripUrl = `${normalizedBaseUrl}/trips/${encodeURIComponent(params.bookingId)}`;
+  const guestGreeting = params.guestName.trim() || "Guest";
+  const listingTitle = sanitizeHeaderText(params.listingTitle) || "your stay";
+  const checkInDisplay = formatDisplayDateUtc(params.checkIn);
+  const checkOutDisplay = formatDisplayDateUtc(params.checkOut);
+  const nightsLabel = `${params.nights} ${params.nights === 1 ? "night" : "nights"}`;
+
+  const subject = `Stay completed: ${listingTitle}`;
+
+  const textLines = [
+    `Hi ${guestGreeting},`,
+    "",
+    `Your stay at "${listingTitle}" is now marked as completed.`,
+    "",
+    `Dates: ${checkInDisplay} - ${checkOutDisplay} (${nightsLabel})`,
+    `Booking reference: ${params.bookingId}`,
+    "",
+    `View your trip details: ${tripUrl}`,
+  ];
+
+  const htmlParts = [
+    `<p>Hi ${escapeHtml(guestGreeting)},</p>`,
+    `<p>Your stay at <strong>${escapeHtml(listingTitle)}</strong> is now marked as completed.</p>`,
+    "<ul>",
+    `<li><strong>Dates:</strong> ${escapeHtml(`${checkInDisplay} - ${checkOutDisplay} (${nightsLabel})`)}</li>`,
+    `<li><strong>Booking reference:</strong> <code>${escapeHtml(params.bookingId)}</code></li>`,
+    "</ul>",
+    `<p><a href="${escapeHtml(tripUrl)}">View your trip details</a></p>`,
+  ];
+
+  return {
+    from: DEFAULT_FROM_EMAIL,
+    to: params.to,
+    subject,
+    text: textLines.join("\n"),
+    html: htmlParts.join(""),
+  };
+}
+
+export async function sendBookingCompletedEmail(
+  transport: Pick<Transporter, "sendMail">,
+  params: BookingCompletedEmailParams,
+): Promise<void> {
+  const message = buildBookingCompletedEmail(params);
   await transport.sendMail({
     from: message.from,
     to: message.to,

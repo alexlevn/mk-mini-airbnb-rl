@@ -1283,13 +1283,32 @@ paths:
       security:
         - bearerAuth: []
         - cookieAuth: []
+      parameters:
+        - name: status
+          in: query
+          required: false
+          description: Optional exact booking status filter. Cannot be combined with `group`.
+          schema:
+            $ref: "#/components/schemas/BookingStatus"
+        - name: group
+          in: query
+          required: false
+          description: Optional booking status group filter (`pending`, `upcoming`, `completed`, `cancelled`). Cannot be combined with `status`.
+          schema:
+            $ref: "#/components/schemas/BookingStatusGroup"
       responses:
         "200":
-          description: Guest trip summaries; private street address and check-in instructions are omitted.
+          description: Guest trip summaries matching the optional status or group filter; private street address and check-in instructions are omitted.
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/GuestTripsResponse"
+        "400":
+          description: Invalid status/group query parameters or both `status` and `group` supplied together (`VALIDATION_ERROR`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "401":
           description: Missing, invalid, or revoked session (`UNAUTHORIZED`).
           content:
@@ -1344,6 +1363,120 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /api/v1/bookings/{bookingId}/cancel-preview:
+    get:
+      operationId: previewGuestBookingCancellation
+      summary: Preview cancellation penalty and free-cancellation deadline for a guest booking
+      tags:
+        - Bookings
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      parameters:
+        - name: bookingId
+          in: path
+          required: true
+          description: Booking UUID.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Read-only guest cancellation penalty evaluation using snapshotted policy and UTC time.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CancelBookingPreviewResponse"
+        "400":
+          description: Invalid booking UUID (`VALIDATION_ERROR`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Missing, invalid, or revoked session (`UNAUTHORIZED`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Authenticated user is not the booking guest (`FORBIDDEN`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Booking was not found (`NOT_FOUND`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Pending booking already expired (`BOOKING_EXPIRED`) or booking is in a terminal state (`BOOKING_INVALID_STATE`, `details.status`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /api/v1/bookings/{bookingId}/cancel:
+    post:
+      operationId: cancelGuestBooking
+      summary: Cancel a pending or confirmed booking as the guest and immediately release confirmed dates
+      tags:
+        - Bookings
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      parameters:
+        - name: bookingId
+          in: path
+          required: true
+          description: Booking UUID.
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GuestCancelBookingRequest"
+      responses:
+        "200":
+          description: Booking cancelled by guest (`cancelled_by_guest`); private full_address and check_in_instructions are omitted and host is notified by email.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BookingRequestResponse"
+        "400":
+          description: Invalid booking UUID or cancellation reason payload (`VALIDATION_ERROR`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Missing, invalid, or revoked session (`UNAUTHORIZED`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Authenticated user is not the booking guest (`FORBIDDEN`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Booking was not found (`NOT_FOUND`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Pending booking already expired (`BOOKING_EXPIRED`) or booking is in a terminal state (`BOOKING_INVALID_STATE`, `details.status`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /api/v1/host/bookings:
     get:
       operationId: listHostBookings
@@ -1357,18 +1490,24 @@ paths:
         - name: status
           in: query
           required: false
-          description: Optional booking status filter.
+          description: Optional exact booking status filter. Cannot be combined with `group`.
           schema:
             $ref: "#/components/schemas/BookingStatus"
+        - name: group
+          in: query
+          required: false
+          description: Optional booking status group filter (`pending`, `upcoming`, `completed`, `cancelled`). Cannot be combined with `status`.
+          schema:
+            $ref: "#/components/schemas/BookingStatusGroup"
       responses:
         "200":
-          description: Host bookings matching the optional status filter.
+          description: Host bookings matching the optional status or group filter.
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/HostBookingsResponse"
         "400":
-          description: Invalid status query parameter (`VALIDATION_ERROR`).
+          description: Invalid status/group query parameters or both `status` and `group` supplied together (`VALIDATION_ERROR`).
           content:
             application/json:
               schema:
@@ -1541,10 +1680,71 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /api/v1/host/bookings/{bookingId}/cancel:
+    post:
+      operationId: cancelHostBooking
+      summary: Cancel a confirmed booking as the host with a required reason and immediately release dates
+      tags:
+        - Host Bookings
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      parameters:
+        - name: bookingId
+          in: path
+          required: true
+          description: Booking UUID.
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/HostCancelBookingRequest"
+      responses:
+        "200":
+          description: Confirmed booking cancelled by host (`cancelled_by_host`) and guest notified by email.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HostBookingResponse"
+        "400":
+          description: Invalid booking UUID or missing/invalid cancellation reason (`VALIDATION_ERROR`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Missing, invalid, or revoked session (`UNAUTHORIZED`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Authenticated user does not own the booking's listing (`FORBIDDEN`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Booking was not found (`NOT_FOUND`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Booking is not in `confirmed` state (`BOOKING_INVALID_STATE`, `details.status`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /api/v1/internal/run-maintenance:
     post:
       operationId: runInternalMaintenance
-      summary: Run idempotent local/test booking maintenance jobs (24h pending expiration)
+      summary: Run idempotent local/test booking maintenance jobs (24h pending expiration and post-checkout stay completion)
+      description: Transitions overdue `pending` bookings (`expires_at <= now`) to `expired` and confirmed bookings past their UTC check-out date (`check_out < current UTC date`) to `completed` idempotently.
       tags:
         - Internal
       requestBody:
@@ -1561,7 +1761,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/RunMaintenanceResponse"
         "400":
-          description: Invalid timestamp payload or `now` override supplied outside test mode (`VALIDATION_ERROR`).
+          description: Invalid payload or test overrides (`now`, `listing_id`) supplied outside test mode (`VALIDATION_ERROR`).
           content:
             application/json:
               schema:
@@ -2802,11 +3002,94 @@ components:
         - cancelled_by_host
         - expired
         - completed
+    BookingStatusGroup:
+      type: string
+      enum:
+        - pending
+        - upcoming
+        - completed
+        - cancelled
     CancelPenaltyType:
       type: string
       enum:
         - free_cancel
         - late_cancel
+    CancelBookingPreview:
+      type: object
+      additionalProperties: false
+      required:
+        - booking_id
+        - status
+        - cancellation_policy
+        - cancel_penalty_type
+        - cancel_penalty_cents
+        - total_price_cents
+        - nightly_price_snapshot_cents
+        - free_cancel_deadline
+        - evaluated_at
+      properties:
+        booking_id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum:
+            - pending
+            - confirmed
+        cancellation_policy:
+          $ref: "#/components/schemas/CancellationPolicy"
+        cancel_penalty_type:
+          $ref: "#/components/schemas/CancelPenaltyType"
+        cancel_penalty_cents:
+          type: integer
+          format: int64
+          minimum: 0
+        total_price_cents:
+          type: integer
+          format: int64
+          minimum: 1
+        nightly_price_snapshot_cents:
+          type: integer
+          minimum: 1
+          maximum: 100000000
+        free_cancel_deadline:
+          type:
+            - string
+            - "null"
+          format: date-time
+          description: UTC deadline for free cancellation, or null when booking is pending or booked past the strict 14-day window.
+        evaluated_at:
+          type: string
+          format: date-time
+    CancelBookingPreviewResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - preview
+      properties:
+        preview:
+          $ref: "#/components/schemas/CancelBookingPreview"
+    GuestCancelBookingRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        cancel_reason:
+          type:
+            - string
+            - "null"
+          maxLength: 500
+          description: Optional cancellation reason (trimmed; empty string normalized to null).
+    HostCancelBookingRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - cancel_reason
+      properties:
+        cancel_reason:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: Required non-blank cancellation reason communicated to the guest.
     CreateBookingRequest:
       type: object
       additionalProperties: false
@@ -3278,6 +3561,10 @@ components:
           type: string
           format: date-time
           description: Optional ISO 8601 UTC timestamp override; accepted only when NODE_ENV=test.
+        listing_id:
+          type: string
+          format: uuid
+          description: Optional listing UUID scope to isolate parallel test suites; accepted only when NODE_ENV=test.
     RunMaintenanceResponse:
       type: object
       additionalProperties: false

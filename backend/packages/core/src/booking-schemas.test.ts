@@ -7,12 +7,17 @@ import {
   BOOKING_EXPIRY_HOURS,
   BOOKING_EXPIRY_MS,
   BOOKING_STATUSES,
+  BOOKING_STATUS_GROUPS,
   CANCEL_PENALTY_TYPES,
   DEFAULT_FROM_EMAIL,
+  MAX_CANCEL_REASON_LENGTH,
   MAX_GUEST_NOTE_LENGTH,
   MAX_HOST_DECLINE_REASON_LENGTH,
   PG_EXCLUSION_VIOLATION_CODE,
   bookingIdParamSchema,
+  bookingStatusGroupSchema,
+  buildBookingCancelledEmail,
+  buildBookingCompletedEmail,
   buildBookingConfirmedEmail,
   buildBookingDeclinedEmail,
   buildBookingExpiredEmail,
@@ -20,7 +25,11 @@ import {
   calculateBookingExpiresAt,
   createBookingRequestSchema,
   declineHostBookingSchema,
+  getStatusesForBookingGroup,
+  guestCancelBookingSchema,
+  guestTripsQuerySchema,
   hostBookingsQuerySchema,
+  hostCancelBookingSchema,
   isBookingExpiredAt,
   isCheckInInFutureUtc,
   rangesOverlapHalfOpen,
@@ -41,8 +50,21 @@ describe("booking-schemas constants and UTC helpers", () => {
       "completed",
     ]);
     expect(CANCEL_PENALTY_TYPES).toEqual(["free_cancel", "late_cancel"]);
+    expect(BOOKING_STATUS_GROUPS).toEqual(["pending", "upcoming", "completed", "cancelled"]);
     expect(MAX_GUEST_NOTE_LENGTH).toBe(500);
     expect(MAX_HOST_DECLINE_REASON_LENGTH).toBe(500);
+    expect(MAX_CANCEL_REASON_LENGTH).toBe(500);
+    expect(getStatusesForBookingGroup("pending")).toEqual(["pending"]);
+    expect(getStatusesForBookingGroup("upcoming")).toEqual(["confirmed"]);
+    expect(getStatusesForBookingGroup("completed")).toEqual(["completed"]);
+    expect(getStatusesForBookingGroup("cancelled")).toEqual([
+      "cancelled_by_guest",
+      "cancelled_by_host",
+      "declined",
+      "expired",
+    ]);
+    expect(bookingStatusGroupSchema.safeParse("upcoming").success).toBe(true);
+    expect(bookingStatusGroupSchema.safeParse("unknown").success).toBe(false);
     expect(AUTO_DECLINE_OVERLAP_REASON).toBe(
       "Dates are no longer available because another booking was confirmed.",
     );
@@ -321,19 +343,101 @@ describe("buildBookingRequestEmail", () => {
   });
 });
 
-describe("host booking & maintenance schemas", () => {
-  it("validates hostBookingsQuerySchema optional status filter", () => {
-    expect(hostBookingsQuerySchema.parse({})).toEqual({ status: undefined });
-    expect(hostBookingsQuerySchema.parse({ status: "" })).toEqual({ status: undefined });
-    expect(hostBookingsQuerySchema.parse({ status: "pending" })).toEqual({
-      status: "pending",
+describe("host booking, cancellation & maintenance schemas", () => {
+  it("validates guestTripsQuerySchema and hostBookingsQuerySchema status/group filters", () => {
+    for (const schema of [guestTripsQuerySchema, hostBookingsQuerySchema]) {
+      expect(schema.parse({})).toEqual({ status: undefined, group: undefined });
+      expect(schema.parse({ status: "", group: "   " })).toEqual({
+        status: undefined,
+        group: undefined,
+      });
+      expect(schema.parse({ status: "pending" })).toEqual({
+        status: "pending",
+        group: undefined,
+      });
+      expect(schema.parse({ status: "confirmed" })).toEqual({
+        status: "confirmed",
+        group: undefined,
+      });
+      expect(schema.parse({ group: "upcoming" })).toEqual({
+        status: undefined,
+        group: "upcoming",
+      });
+      expect(schema.parse({ group: "cancelled" })).toEqual({
+        status: undefined,
+        group: "cancelled",
+      });
+      expect(schema.safeParse({ status: "invalid_status" }).success).toBe(false);
+      expect(schema.safeParse({ group: "invalid_group" }).success).toBe(false);
+
+      // Combining both status and group must fail validation.
+      const combined = schema.safeParse({ status: "pending", group: "pending" });
+      expect(combined.success).toBe(false);
+      if (!combined.success) {
+        expect(combined.error.issues[0]?.message).toBe(
+          "Cannot combine status and group filters.",
+        );
+      }
+    }
+  });
+
+  it("validates and normalizes guestCancelBookingSchema", () => {
+    expect(guestCancelBookingSchema.parse({})).toEqual({ cancel_reason: null });
+    expect(guestCancelBookingSchema.parse({ cancel_reason: null })).toEqual({
+      cancel_reason: null,
     });
-    expect(hostBookingsQuerySchema.parse({ status: "confirmed" })).toEqual({
-      status: "confirmed",
+    expect(guestCancelBookingSchema.parse({ cancel_reason: "   \t  " })).toEqual({
+      cancel_reason: null,
     });
-    expect(hostBookingsQuerySchema.safeParse({ status: "invalid_status" }).success).toBe(
-      false,
-    );
+    expect(
+      guestCancelBookingSchema.parse({ cancel_reason: "  Flight rescheduled  " }),
+    ).toEqual({ cancel_reason: "Flight rescheduled" });
+    expect(
+      guestCancelBookingSchema.parse({
+        cancel_reason: "a".repeat(MAX_CANCEL_REASON_LENGTH),
+      }).cancel_reason,
+    ).toHaveLength(MAX_CANCEL_REASON_LENGTH);
+
+    expect(
+      guestCancelBookingSchema.safeParse({
+        cancel_reason: "a".repeat(MAX_CANCEL_REASON_LENGTH + 1),
+      }).success,
+    ).toBe(false);
+    expect(
+      guestCancelBookingSchema.safeParse({
+        cancel_reason: "bad\0reason",
+      }).success,
+    ).toBe(false);
+    expect(
+      guestCancelBookingSchema.safeParse({ cancel_reason: 42 }).success,
+    ).toBe(false);
+  });
+
+  it("validates hostCancelBookingSchema with mandatory non-blank cancel_reason", () => {
+    expect(
+      hostCancelBookingSchema.parse({ cancel_reason: "  Unexpected water leak  " }),
+    ).toEqual({ cancel_reason: "Unexpected water leak" });
+    expect(
+      hostCancelBookingSchema.parse({
+        cancel_reason: "b".repeat(MAX_CANCEL_REASON_LENGTH),
+      }).cancel_reason,
+    ).toHaveLength(MAX_CANCEL_REASON_LENGTH);
+
+    for (const invalidPayload of [
+      {},
+      { cancel_reason: null },
+      { cancel_reason: "" },
+      { cancel_reason: "   \n\t  " },
+      { cancel_reason: "b".repeat(MAX_CANCEL_REASON_LENGTH + 1) },
+      { cancel_reason: "bad\0host" },
+      { cancel_reason: 123 },
+    ]) {
+      const parsed = hostCancelBookingSchema.safeParse(invalidPayload);
+      expect(parsed.success).toBe(false);
+      if (!parsed.success) {
+        expect(parsed.error.issues[0]?.path).toEqual(["cancel_reason"]);
+      }
+    }
   });
 
   it("validates and normalizes declineHostBookingSchema", () => {
@@ -368,14 +472,23 @@ describe("host booking & maintenance schemas", () => {
     ).toBe(false);
   });
 
-  it("validates runMaintenanceBodySchema optional ISO 8601 UTC datetime", () => {
-    expect(runMaintenanceBodySchema.parse({})).toEqual({ now: undefined });
+  it("validates runMaintenanceBodySchema optional ISO 8601 UTC datetime and listing_id", () => {
+    expect(runMaintenanceBodySchema.parse({})).toEqual({
+      now: undefined,
+      listing_id: undefined,
+    });
     expect(
       runMaintenanceBodySchema.parse({ now: "2027-06-06T12:00:00.000Z" }),
-    ).toEqual({ now: "2027-06-06T12:00:00.000Z" });
+    ).toEqual({ now: "2027-06-06T12:00:00.000Z", listing_id: undefined });
     expect(
-      runMaintenanceBodySchema.parse({ now: "2027-06-06T14:00:00+02:00" }),
-    ).toEqual({ now: "2027-06-06T14:00:00+02:00" });
+      runMaintenanceBodySchema.parse({
+        now: "2027-06-06T14:00:00+02:00",
+        listing_id: VALID_LISTING_ID,
+      }),
+    ).toEqual({
+      now: "2027-06-06T14:00:00+02:00",
+      listing_id: VALID_LISTING_ID,
+    });
 
     for (const invalid of [
       "2027-06-06",
@@ -386,6 +499,11 @@ describe("host booking & maintenance schemas", () => {
     ]) {
       expect(runMaintenanceBodySchema.safeParse({ now: invalid }).success).toBe(false);
     }
+
+    expect(
+      runMaintenanceBodySchema.safeParse({ listing_id: "not-a-uuid" }).success,
+    ).toBe(false);
+    expect(runMaintenanceBodySchema.safeParse({ listing_id: 123 }).success).toBe(false);
   });
 });
 
@@ -514,6 +632,109 @@ describe("host decision & expiration email builders", () => {
     expect(message.html).toContain("Robin &amp; Co");
     expect(message.html).toContain("Aug 25, 2027, 15:30 UTC");
   });
+
+  it("builds guest-cancelled and host-cancelled emails with escaping, penalty info, and correct links", () => {
+    const guestFreeCancel = buildBookingCancelledEmail({
+      to: "host@example.com",
+      recipientName: "Alex <Host>",
+      actorName: 'Taylor "Guest" & Co',
+      cancelledBy: "guest",
+      listingTitle: "Sunny Loft\r\n<script>alert(1)</script>",
+      bookingId: "88888888-8888-4888-8888-888888888888",
+      checkIn: "2027-10-10",
+      checkOut: "2027-10-13",
+      nights: 3,
+      cancelReason: "Change of <b>plans</b>",
+      cancelPenaltyType: "free_cancel",
+      cancelPenaltyCents: 0,
+      webBaseUrl: "http://localhost:3514/",
+    });
+
+    expect(guestFreeCancel.from).toBe(DEFAULT_FROM_EMAIL);
+    expect(guestFreeCancel.to).toBe("host@example.com");
+    expect(guestFreeCancel.subject).not.toContain("\r");
+    expect(guestFreeCancel.subject).not.toContain("\n");
+    expect(guestFreeCancel.subject).toContain("Booking cancelled by guest:");
+    expect(guestFreeCancel.text).toContain("Free cancellation ($0)");
+    expect(guestFreeCancel.text).toContain("Cancellation reason: Change of <b>plans</b>");
+    expect(guestFreeCancel.text).toContain("http://localhost:3514/host/bookings");
+    expect(guestFreeCancel.html).not.toContain("<script>");
+    expect(guestFreeCancel.html).toContain("Change of &lt;b&gt;plans&lt;/b&gt;");
+    expect(guestFreeCancel.html).toContain("Free cancellation ($0)");
+
+    const guestLateCancel = buildBookingCancelledEmail({
+      to: "host@example.com",
+      recipientName: "Alex",
+      actorName: "Taylor",
+      cancelledBy: "guest",
+      listingTitle: "Sunny Loft",
+      bookingId: "88888888-8888-4888-8888-888888888888",
+      checkIn: "2027-10-10",
+      checkOut: "2027-10-13",
+      nights: 3,
+      cancelReason: null,
+      cancelPenaltyType: "late_cancel",
+      cancelPenaltyCents: 17_550,
+      webBaseUrl: "http://localhost:3514",
+    });
+
+    expect(guestLateCancel.text).toContain("Late cancellation ($175.50)");
+    expect(guestLateCancel.text).not.toContain("Cancellation reason:");
+    expect(guestLateCancel.html).not.toContain("Cancellation reason:");
+
+    const hostCancel = buildBookingCancelledEmail({
+      to: "guest@example.com",
+      recipientName: "Taylor <Guest>",
+      actorName: "Alex & Co",
+      cancelledBy: "host",
+      listingTitle: "Ocean View\nVilla",
+      bookingId: "99999999-9999-4999-8999-999999999999",
+      checkIn: "2027-11-01",
+      checkOut: "2027-11-04",
+      nights: 3,
+      cancelReason: "Emergency <pipe> repair",
+      cancelPenaltyType: null,
+      cancelPenaltyCents: null,
+      webBaseUrl: "http://localhost:3514",
+    });
+
+    expect(hostCancel.subject).toBe("Booking cancelled by host: Ocean View Villa");
+    expect(hostCancel.text).toContain("Cancellation reason: Emergency <pipe> repair");
+    expect(hostCancel.text).not.toContain("Cancellation policy result:");
+    expect(hostCancel.text).toContain(
+      "http://localhost:3514/trips/99999999-9999-4999-8999-999999999999",
+    );
+    expect(hostCancel.html).toContain("Emergency &lt;pipe&gt; repair");
+    expect(hostCancel.html).toContain(
+      "http://localhost:3514/trips/99999999-9999-4999-8999-999999999999",
+    );
+  });
+
+  it("builds stay-completed email with dates, trip link, and HTML escaping", () => {
+    const message = buildBookingCompletedEmail({
+      to: "guest@example.com",
+      guestName: "Sam <Guest> & Co",
+      listingTitle: "Forest <Retreat>\r\nSuite",
+      bookingId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      checkIn: "2027-12-01",
+      checkOut: "2027-12-05",
+      nights: 4,
+      webBaseUrl: "http://localhost:3514/",
+    });
+
+    expect(message.from).toBe(DEFAULT_FROM_EMAIL);
+    expect(message.to).toBe("guest@example.com");
+    expect(message.subject).toBe("Stay completed: Forest <Retreat> Suite");
+    expect(message.text).toContain("Dec 1, 2027 - Dec 5, 2027 (4 nights)");
+    expect(message.text).toContain(
+      "http://localhost:3514/trips/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    );
+    expect(message.html).toContain("Forest &lt;Retreat&gt; Suite");
+    expect(message.html).toContain("Sam &lt;Guest&gt; &amp; Co");
+    expect(message.html).toContain(
+      "http://localhost:3514/trips/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    );
+  });
 });
 
 interface OpenApiDocument {
@@ -547,13 +768,26 @@ describe("OpenAPI booking contract parity", () => {
 
     const tripsOp = spec.paths["/api/v1/bookings/trips"]?.get;
     expect(tripsOp?.operationId).toBe("listGuestTrips");
-    expect(tripsOp?.responses).toHaveProperty("200");
-    expect(tripsOp?.responses).toHaveProperty("401");
+    for (const status of ["200", "400", "401"]) {
+      expect(tripsOp?.responses).toHaveProperty(status);
+    }
 
     const detailOp = spec.paths["/api/v1/bookings/{bookingId}"]?.get;
     expect(detailOp?.operationId).toBe("getGuestBookingDetail");
     for (const status of ["200", "400", "401", "403", "404"]) {
       expect(detailOp?.responses).toHaveProperty(status);
+    }
+
+    const cancelPreviewOp = spec.paths["/api/v1/bookings/{bookingId}/cancel-preview"]?.get;
+    expect(cancelPreviewOp?.operationId).toBe("previewGuestBookingCancellation");
+    for (const status of ["200", "400", "401", "403", "404", "409"]) {
+      expect(cancelPreviewOp?.responses).toHaveProperty(status);
+    }
+
+    const guestCancelOp = spec.paths["/api/v1/bookings/{bookingId}/cancel"]?.post;
+    expect(guestCancelOp?.operationId).toBe("cancelGuestBooking");
+    for (const status of ["200", "400", "401", "403", "404", "409"]) {
+      expect(guestCancelOp?.responses).toHaveProperty(status);
     }
 
     const hostListOp = spec.paths["/api/v1/host/bookings"]?.get;
@@ -580,6 +814,12 @@ describe("OpenAPI booking contract parity", () => {
       expect(hostDeclineOp?.responses).toHaveProperty(status);
     }
 
+    const hostCancelOp = spec.paths["/api/v1/host/bookings/{bookingId}/cancel"]?.post;
+    expect(hostCancelOp?.operationId).toBe("cancelHostBooking");
+    for (const status of ["200", "400", "401", "403", "404", "409"]) {
+      expect(hostCancelOp?.responses).toHaveProperty(status);
+    }
+
     const maintenanceOp = spec.paths["/api/v1/internal/run-maintenance"]?.post;
     expect(maintenanceOp?.operationId).toBe("runInternalMaintenance");
     for (const status of ["200", "400", "404"]) {
@@ -587,6 +827,9 @@ describe("OpenAPI booking contract parity", () => {
     }
 
     expect(spec.components.schemas.BookingStatus?.enum).toEqual([...BOOKING_STATUSES]);
+    expect(spec.components.schemas.BookingStatusGroup?.enum).toEqual([
+      ...BOOKING_STATUS_GROUPS,
+    ]);
     expect(spec.components.schemas.CancelPenaltyType?.enum).toEqual([
       ...CANCEL_PENALTY_TYPES,
     ]);
@@ -598,6 +841,10 @@ describe("OpenAPI booking contract parity", () => {
       "GuestBookingDetail",
       "BookingRequestResponse",
       "GuestTripsResponse",
+      "CancelBookingPreview",
+      "CancelBookingPreviewResponse",
+      "GuestCancelBookingRequest",
+      "HostCancelBookingRequest",
       "BookingGuestSummary",
       "HostBookingDetail",
       "HostBookingsResponse",
@@ -668,6 +915,32 @@ describe("OpenAPI booking contract parity", () => {
       "expired_count",
       "completed_count",
       "ran_at",
+    ]);
+
+    const maintReqSchema = spec.components.schemas.RunMaintenanceRequest;
+    expect(maintReqSchema?.properties).toHaveProperty("now");
+    expect(maintReqSchema?.properties).toHaveProperty("listing_id");
+
+    const cancelPreviewSchema = spec.components.schemas.CancelBookingPreview;
+    expect(cancelPreviewSchema?.required).toEqual([
+      "booking_id",
+      "status",
+      "cancellation_policy",
+      "cancel_penalty_type",
+      "cancel_penalty_cents",
+      "total_price_cents",
+      "nightly_price_snapshot_cents",
+      "free_cancel_deadline",
+      "evaluated_at",
+    ]);
+    expect(cancelPreviewSchema?.properties?.cancel_penalty_cents?.format).toBe("int64");
+    expect(cancelPreviewSchema?.properties?.total_price_cents?.format).toBe("int64");
+
+    expect(spec.components.schemas.CancelBookingPreviewResponse?.required).toEqual([
+      "preview",
+    ]);
+    expect(spec.components.schemas.HostCancelBookingRequest?.required).toEqual([
+      "cancel_reason",
     ]);
   });
 });

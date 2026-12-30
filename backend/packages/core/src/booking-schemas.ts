@@ -15,12 +15,35 @@ export const BOOKING_STATUSES = [
 
 export type BookingStatus = (typeof BOOKING_STATUSES)[number];
 
+export const BOOKING_STATUS_GROUPS = [
+  "pending",
+  "upcoming",
+  "completed",
+  "cancelled",
+] as const;
+
+export type BookingStatusGroup = (typeof BOOKING_STATUS_GROUPS)[number];
+
+const BOOKING_GROUP_STATUSES: Readonly<Record<BookingStatusGroup, readonly BookingStatus[]>> = {
+  pending: ["pending"],
+  upcoming: ["confirmed"],
+  completed: ["completed"],
+  cancelled: ["cancelled_by_guest", "cancelled_by_host", "declined", "expired"],
+};
+
+export function getStatusesForBookingGroup(
+  group: BookingStatusGroup,
+): readonly BookingStatus[] {
+  return BOOKING_GROUP_STATUSES[group];
+}
+
 export const CANCEL_PENALTY_TYPES = ["free_cancel", "late_cancel"] as const;
 
 export type CancelPenaltyType = (typeof CANCEL_PENALTY_TYPES)[number];
 
 export const MAX_GUEST_NOTE_LENGTH = 500;
 export const MAX_HOST_DECLINE_REASON_LENGTH = 500;
+export const MAX_CANCEL_REASON_LENGTH = 500;
 export const AUTO_DECLINE_OVERLAP_REASON =
   "Dates are no longer available because another booking was confirmed.";
 export const PG_EXCLUSION_VIOLATION_CODE = "23P01";
@@ -43,6 +66,13 @@ export const bookingStatusSchema = z.enum(BOOKING_STATUSES, {
   errorMap: () => ({
     message:
       "Booking status must be pending, confirmed, declined, cancelled_by_guest, cancelled_by_host, expired, or completed.",
+  }),
+});
+
+export const bookingStatusGroupSchema = z.enum(BOOKING_STATUS_GROUPS, {
+  errorMap: () => ({
+    message:
+      "Booking status group must be pending, upcoming, completed, or cancelled.",
   }),
 });
 
@@ -163,11 +193,64 @@ export const createBookingRequestSchema = z
 
 export type CreateBookingRequestInput = z.infer<typeof createBookingRequestSchema>;
 
-export const hostBookingsQuerySchema = z.object({
-  status: z.preprocess(emptyStringToUndefined, bookingStatusSchema.optional()),
-});
+const bookingsFilterQuerySchema = z
+  .object({
+    status: z.preprocess(emptyStringToUndefined, bookingStatusSchema.optional()),
+    group: z.preprocess(emptyStringToUndefined, bookingStatusGroupSchema.optional()),
+  })
+  .superRefine((data, ctx) => {
+    if (data.status !== undefined && data.group !== undefined) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["group"],
+        message: "Cannot combine status and group filters.",
+      });
+    }
+  });
+
+export const guestTripsQuerySchema = bookingsFilterQuerySchema;
+
+export type GuestTripsQueryInput = z.infer<typeof guestTripsQuerySchema>;
+
+export const hostBookingsQuerySchema = bookingsFilterQuerySchema;
 
 export type HostBookingsQueryInput = z.infer<typeof hostBookingsQuerySchema>;
+
+const guestCancelReasonSchema = z
+  .string({ invalid_type_error: "Cancellation reason must be a string." })
+  .trim()
+  .max(
+    MAX_CANCEL_REASON_LENGTH,
+    `Cancellation reason must be at most ${MAX_CANCEL_REASON_LENGTH} characters.`,
+  )
+  .refine(noNullByte, "Cancellation reason contains invalid characters.")
+  .transform((value) => (value.length === 0 ? null : value))
+  .nullable()
+  .optional()
+  .transform((value) => value ?? null);
+
+export const guestCancelBookingSchema = z.object({
+  cancel_reason: guestCancelReasonSchema,
+});
+
+export type GuestCancelBookingInput = z.infer<typeof guestCancelBookingSchema>;
+
+export const hostCancelBookingSchema = z.object({
+  cancel_reason: z
+    .string({
+      required_error: "Cancellation reason is required.",
+      invalid_type_error: "Cancellation reason must be a string.",
+    })
+    .trim()
+    .min(1, "Cancellation reason is required.")
+    .max(
+      MAX_CANCEL_REASON_LENGTH,
+      `Cancellation reason must be at most ${MAX_CANCEL_REASON_LENGTH} characters.`,
+    )
+    .refine(noNullByte, "Cancellation reason contains invalid characters."),
+});
+
+export type HostCancelBookingInput = z.infer<typeof hostCancelBookingSchema>;
 
 const hostDeclineReasonSchema = z
   .string({ invalid_type_error: "Decline reason must be a string." })
@@ -201,6 +284,12 @@ export const runMaintenanceBodySchema = z.object({
       (value) => isValidIsoDate(value.slice(0, 10)) && Number.isFinite(Date.parse(value)),
       "Maintenance timestamp must be a valid calendar date and time.",
     )
+    .optional(),
+  listing_id: z
+    .string({
+      invalid_type_error: "Listing ID must be a UUID string.",
+    })
+    .uuid("Invalid listing identifier.")
     .optional(),
 });
 
