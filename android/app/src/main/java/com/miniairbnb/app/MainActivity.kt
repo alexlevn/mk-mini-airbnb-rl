@@ -18,6 +18,7 @@ class MainActivity : ComponentActivity() {
                 AuthRoute(
                     authRepository = container.authRepository,
                     profileRepository = container.profileRepository,
+                    listingRepository = container.listingRepository,
                     healthRepository = container.healthRepository,
                     apiBaseUrl = container.apiBaseUrl
                 )

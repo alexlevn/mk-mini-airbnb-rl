@@ -63,8 +63,11 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.miniairbnb.app.R
 import com.miniairbnb.app.data.AuthRepository
 import com.miniairbnb.app.data.HealthRepository
+import com.miniairbnb.app.data.ListingRepository
 import com.miniairbnb.app.data.ProfileRepository
 import com.miniairbnb.app.ui.health.HealthRoute
+import com.miniairbnb.app.ui.hostlistings.HostListingsRoute
+import com.miniairbnb.app.ui.hostlistings.HostListingsViewModel
 import com.miniairbnb.app.ui.profile.ProfileRoute
 import com.miniairbnb.app.ui.profile.ProfileViewModel
 import com.miniairbnb.app.ui.shell.MainShellScreen
@@ -74,6 +77,7 @@ import com.miniairbnb.app.ui.theme.MiniAirbnbTheme
 fun AuthRoute(
     authRepository: AuthRepository,
     profileRepository: ProfileRepository,
+    listingRepository: ListingRepository,
     healthRepository: HealthRepository,
     apiBaseUrl: String,
     modifier: Modifier = Modifier
@@ -135,6 +139,12 @@ fun AuthRoute(
                     onUserUpdated = viewModel::updateAuthenticatedUser
                 )
             )
+            val hostListingsViewModel: HostListingsViewModel = viewModel(
+                key = user.id,
+                factory = HostListingsViewModel.factory(
+                    repository = listingRepository
+                )
+            )
             val profileUiState by profileViewModel.uiState.collectAsStateWithLifecycle()
             var hasRequestedInitialProfileRefresh by rememberSaveable(user.id) {
                 mutableStateOf(false)
@@ -162,6 +172,14 @@ fun AuthRoute(
                 onRetryProfile = profileViewModel::retryLastAction,
                 onRetryAuth = viewModel::retryLastAction,
                 onOpenHealthStatus = { isHealthStatusVisible = true },
+                hostListingsContent = {
+                    HostListingsRoute(
+                        userId = user.id,
+                        viewModel = hostListingsViewModel,
+                        listingRepository = listingRepository,
+                        onOpenHealthStatus = { isHealthStatusVisible = true }
+                    )
+                },
                 modifier = modifier
             ) {
                 ProfileRoute(

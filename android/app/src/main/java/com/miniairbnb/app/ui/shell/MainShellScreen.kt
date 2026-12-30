@@ -96,6 +96,7 @@ fun MainShellScreen(
     onRetryProfile: () -> Unit,
     onRetryAuth: () -> Unit,
     onOpenHealthStatus: () -> Unit,
+    hostListingsContent: @Composable () -> Unit,
     modifier: Modifier = Modifier,
     profileContent: @Composable () -> Unit
 ) {
@@ -215,21 +216,33 @@ fun MainShellScreen(
                 }
 
                 MainShellTab.LISTINGS -> {
-                    ShellHomeTabContent(
-                        profileUiState = profileUiState,
-                        profileSubtitle = stringResource(R.string.shell_listings_profile_subtitle),
-                        sectionIcon = Icons.Outlined.Home,
-                        sectionHeading = stringResource(R.string.shell_listings_heading),
-                        sectionDescription = stringResource(R.string.shell_listings_description),
-                        authBannerError = authBannerError,
-                        isAuthNetworkError = isAuthNetworkError,
-                        canRetryAuth = canRetryAuth,
-                        isSigningOut = isSigningOut,
-                        onRetryProfile = onRetryProfile,
-                        onRetryAuth = onRetryAuth,
-                        onOpenProfile = { selectedTab = MainShellTab.PROFILE },
-                        onOpenHealthStatus = onOpenHealthStatus
-                    )
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        if (profileUiState.bannerError != null || authBannerError != null) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 20.dp, vertical = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                ShellFeedbackBanners(
+                                    profileUiState = profileUiState.copy(infoMessage = null),
+                                    authBannerError = authBannerError,
+                                    isAuthNetworkError = isAuthNetworkError,
+                                    canRetryAuth = canRetryAuth,
+                                    isSigningOut = isSigningOut,
+                                    onRetryProfile = onRetryProfile,
+                                    onRetryAuth = onRetryAuth
+                                )
+                            }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f)
+                        ) {
+                            hostListingsContent()
+                        }
+                    }
                 }
 
                 MainShellTab.BOOKINGS -> {
@@ -753,6 +766,7 @@ private fun MainShellGuestPreview() {
             onRetryProfile = {},
             onRetryAuth = {},
             onOpenHealthStatus = {},
+            hostListingsContent = {},
             profileContent = {}
         )
     }
@@ -786,6 +800,7 @@ private fun MainShellHostDarkPreview() {
             onRetryProfile = {},
             onRetryAuth = {},
             onOpenHealthStatus = {},
+            hostListingsContent = {},
             profileContent = {}
         )
     }
