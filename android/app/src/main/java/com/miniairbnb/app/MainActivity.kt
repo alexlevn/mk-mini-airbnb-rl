@@ -19,6 +19,7 @@ class MainActivity : ComponentActivity() {
                     authRepository = container.authRepository,
                     profileRepository = container.profileRepository,
                     listingRepository = container.listingRepository,
+                    calendarRepository = container.calendarRepository,
                     healthRepository = container.healthRepository,
                     apiBaseUrl = container.apiBaseUrl
                 )

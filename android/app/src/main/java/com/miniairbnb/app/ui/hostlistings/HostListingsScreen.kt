@@ -73,6 +73,7 @@ fun HostListingsScreen(
     resolveCoverUrl: (HostListing) -> String?,
     onCreateListing: () -> Unit,
     onEditListing: (HostListing) -> Unit,
+    onOpenCalendar: (HostListing) -> Unit,
     onRefresh: () -> Unit,
     onRetry: () -> Unit,
     onChangeStatus: (listingId: String, targetStatus: HostMutableListingStatus) -> Unit,
@@ -136,6 +137,7 @@ fun HostListingsScreen(
                         coverUrl = resolveCoverUrl(listing),
                         isUpdatingStatus = listing.id in uiState.updatingListingIds,
                         onOpenEditor = { onEditListing(listing) },
+                        onOpenCalendar = { onOpenCalendar(listing) },
                         onChangeStatus = { target -> onChangeStatus(listing.id, target) }
                     )
                 }
@@ -286,6 +288,7 @@ private fun HostListingCard(
     coverUrl: String?,
     isUpdatingStatus: Boolean,
     onOpenEditor: () -> Unit,
+    onOpenCalendar: () -> Unit,
     onChangeStatus: (HostMutableListingStatus) -> Unit
 ) {
     val photoCountText = pluralStringResource(
@@ -383,23 +386,42 @@ private fun HostListingCard(
                 )
             }
 
-            Row(
+            Column(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                OutlinedButton(
-                    onClick = onOpenEditor,
-                    enabled = !isUpdatingStatus,
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 48.dp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = stringResource(R.string.host_listings_action_edit),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    OutlinedButton(
+                        onClick = onOpenEditor,
+                        enabled = !isUpdatingStatus,
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.host_listings_action_edit),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    OutlinedButton(
+                        onClick = onOpenCalendar,
+                        enabled = !isUpdatingStatus,
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.host_listings_action_calendar),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
 
                 if (listing.status != ListingStatus.SUSPENDED) {
@@ -422,7 +444,7 @@ private fun HostListingCard(
                             onClick = { onChangeStatus(targetStatus) },
                             enabled = !isUpdatingStatus,
                             modifier = Modifier
-                                .weight(1f)
+                                .fillMaxWidth()
                                 .heightIn(min = 48.dp)
                         ) {
                             if (isUpdatingStatus) {
@@ -443,7 +465,7 @@ private fun HostListingCard(
                             onClick = { onChangeStatus(targetStatus) },
                             enabled = !isUpdatingStatus,
                             modifier = Modifier
-                                .weight(1f)
+                                .fillMaxWidth()
                                 .heightIn(min = 48.dp)
                         ) {
                             if (isUpdatingStatus) {
@@ -800,6 +822,7 @@ private fun HostListingsScreenLightPreview() {
                 resolveCoverUrl = { null },
                 onCreateListing = {},
                 onEditListing = {},
+                onOpenCalendar = {},
                 onRefresh = {},
                 onRetry = {},
                 onChangeStatus = { _, _ -> },
@@ -826,6 +849,7 @@ private fun HostListingsScreenDarkErrorPreview() {
                 resolveCoverUrl = { null },
                 onCreateListing = {},
                 onEditListing = {},
+                onOpenCalendar = {},
                 onRefresh = {},
                 onRetry = {},
                 onChangeStatus = { _, _ -> },

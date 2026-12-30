@@ -141,6 +141,7 @@
     <string name="host_listings_empty_title">No listings yet</string>
     <string name="host_listings_empty_description">Create your first stay, upload photos, and publish when you are ready to welcome guests.</string>
     <string name="host_listings_action_edit">Edit</string>
+    <string name="host_listings_action_calendar">Calendar</string>
     <string name="host_listings_action_publish">Publish</string>
     <string name="host_listings_action_unlist">Unlist</string>
     <string name="host_listings_action_updating">Updating…</string>
@@ -267,4 +268,46 @@
     <string name="listing_editor_action_updating_status">Updating status…</string>
     <string name="listing_publish_missing_heading">Complete before publishing</string>
     <string name="listing_publish_missing_item">• %1$s</string>
+
+    <string name="host_calendar_title">Availability calendar</string>
+    <string name="host_calendar_subtitle">Tap dates to select a single day or range, then block or unblock manual dates.</string>
+    <string name="host_calendar_action_back">Back to listings</string>
+    <string name="host_calendar_action_refresh">Refresh</string>
+    <string name="host_calendar_action_previous">Previous</string>
+    <string name="host_calendar_action_next">Next</string>
+    <string name="host_calendar_loading">Loading monthly calendar…</string>
+    <string name="host_calendar_loading_month">Updating month…</string>
+    <string name="host_calendar_unavailable">Calendar dates are unavailable right now. Tap Refresh or Retry to load this month.</string>
+    <string name="host_calendar_status_available">Available</string>
+    <string name="host_calendar_status_blocked">Blocked</string>
+    <string name="host_calendar_status_confirmed">Confirmed</string>
+    <string name="host_calendar_cell_badge_available">•</string>
+    <string name="host_calendar_cell_badge_blocked">Blk</string>
+    <string name="host_calendar_cell_badge_confirmed">Bkd</string>
+    <string name="host_calendar_day_desc">%1$s, %2$s</string>
+    <string name="host_calendar_day_desc_selected">%1$s, %2$s, selected</string>
+    <string name="host_calendar_day_desc_with_reason">%1$s, %2$s, reason: %3$s</string>
+    <string name="host_calendar_day_desc_selected_with_reason">%1$s, %2$s, selected, reason: %3$s</string>
+    <string name="host_calendar_selection_title">Selected dates</string>
+    <string name="host_calendar_selection_empty">Tap a date to select a single day, or tap two dates to select an inclusive range.</string>
+    <string name="host_calendar_selection_range">%1$s – %2$s</string>
+    <plurals name="host_calendar_selected_days_count">
+        <item quantity="one">%1$d day selected</item>
+        <item quantity="other">%1$d days selected</item>
+    </plurals>
+    <string name="host_calendar_existing_reason_heading">Current block reason</string>
+    <string name="host_calendar_existing_reason_item">• %1$s: %2$s</string>
+    <string name="host_calendar_label_reason">Block reason (optional)</string>
+    <string name="host_calendar_placeholder_reason">Maintenance, owner stay, or seasonal closure</string>
+    <plurals name="host_calendar_reason_helper">
+        <item quantity="one">Optional. Up to %2$d character (%1$d/%2$d).</item>
+        <item quantity="other">Optional. Up to %2$d characters (%1$d/%2$d).</item>
+    </plurals>
+    <string name="host_calendar_action_block">Block dates</string>
+    <string name="host_calendar_action_unblock">Unblock dates</string>
+    <string name="host_calendar_action_updating">Updating dates…</string>
+    <string name="host_calendar_action_clear_selection">Clear selection</string>
+    <string name="host_calendar_conflict_title">Confirmed booking conflict</string>
+    <string name="host_calendar_conflict_description">Confirmed booking dates cannot be blocked or unblocked manually:</string>
+    <string name="host_calendar_conflict_date_item">• %1$s</string>
 </resources>

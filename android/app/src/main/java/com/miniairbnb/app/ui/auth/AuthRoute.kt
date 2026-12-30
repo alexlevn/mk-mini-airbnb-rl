@@ -62,6 +62,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.miniairbnb.app.R
 import com.miniairbnb.app.data.AuthRepository
+import com.miniairbnb.app.data.CalendarRepository
 import com.miniairbnb.app.data.HealthRepository
 import com.miniairbnb.app.data.ListingRepository
 import com.miniairbnb.app.data.ProfileRepository
@@ -78,6 +79,7 @@ fun AuthRoute(
     authRepository: AuthRepository,
     profileRepository: ProfileRepository,
     listingRepository: ListingRepository,
+    calendarRepository: CalendarRepository,
     healthRepository: HealthRepository,
     apiBaseUrl: String,
     modifier: Modifier = Modifier
@@ -177,6 +179,7 @@ fun AuthRoute(
                         userId = user.id,
                         viewModel = hostListingsViewModel,
                         listingRepository = listingRepository,
+                        calendarRepository = calendarRepository,
                         onOpenHealthStatus = { isHealthStatusVisible = true }
                     )
                 },
