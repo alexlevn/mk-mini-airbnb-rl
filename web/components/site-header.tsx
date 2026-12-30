@@ -38,12 +38,14 @@ interface PrimaryNavItem {
 const GUEST_NAV_ITEMS: readonly PrimaryNavItem[] = [
   { href: "/", label: "Explore" },
   { href: "/trips", label: "Trips" },
+  { href: "/inbox", label: "Inbox" },
   { href: "/profile", label: "Profile" },
 ];
 
 const HOST_NAV_ITEMS: readonly PrimaryNavItem[] = [
   { href: "/host", label: "Host Hub" },
   { href: "/host/bookings", label: "Bookings" },
+  { href: "/inbox", label: "Inbox" },
   { href: "/profile", label: "Profile" },
 ];
 
