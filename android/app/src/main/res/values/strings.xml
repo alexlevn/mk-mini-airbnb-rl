@@ -606,4 +606,59 @@
     <string name="host_bookings_action_confirm_cancel">Confirm cancellation</string>
     <string name="host_bookings_action_cancelling">Cancelling…</string>
     <string name="host_bookings_action_keep_booking">Keep booking</string>
+
+    <string name="inbox_heading">Inbox</string>
+    <string name="inbox_subtitle">Messages with hosts and guests stay here across Guest and Host modes.</string>
+    <string name="inbox_action_refresh">Refresh</string>
+    <string name="inbox_action_refreshing">Refreshing…</string>
+    <string name="inbox_loading">Loading your conversations…</string>
+    <string name="inbox_empty_title">No conversations yet</string>
+    <string name="inbox_empty_description">Messages with hosts and guests stay here across both Guest and Host modes. Start a conversation from a listing or booking.</string>
+    <string name="inbox_action_explore_stays">Explore stays</string>
+    <string name="inbox_role_guest">As Guest</string>
+    <string name="inbox_role_host">As Host</string>
+    <string name="inbox_role_content_desc">Role: %1$s</string>
+    <plurals name="inbox_unread_badge">
+        <item quantity="one">%1$d unread</item>
+        <item quantity="other">%1$d unread</item>
+    </plurals>
+    <plurals name="inbox_unread_content_desc">
+        <item quantity="one">%1$d unread message</item>
+        <item quantity="other">%1$d unread messages</item>
+    </plurals>
+    <string name="inbox_counterpart_avatar_desc">%1$s profile photo</string>
+    <string name="inbox_listing_location">%1$s, %2$s</string>
+    <string name="inbox_booking_date_range">%1$s – %2$s</string>
+    <string name="inbox_preview_you">You: %1$s</string>
+    <string name="inbox_no_messages_preview">No messages yet. Tap to start the conversation.</string>
+
+    <string name="chat_title_fallback">Conversation</string>
+    <string name="chat_action_back">Back to inbox</string>
+    <string name="chat_role_host_subtitle">Host of this stay</string>
+    <string name="chat_role_guest_subtitle">Guest for this stay</string>
+    <string name="chat_listing_cover_desc">%1$s cover photo</string>
+    <string name="chat_property_and_location">%1$s · %2$s, %3$s</string>
+    <string name="chat_loading">Loading messages…</string>
+    <string name="chat_empty_title">No messages yet</string>
+    <string name="chat_empty_description">Send a message below to coordinate your stay.</string>
+    <string name="chat_forbidden_title">Access denied</string>
+    <string name="chat_forbidden_fallback">You do not have permission to view this conversation.</string>
+    <string name="chat_not_found_title">Not found</string>
+    <string name="chat_not_found_fallback">This conversation could not be found.</string>
+    <string name="chat_sender_you">You</string>
+    <string name="chat_sender_counterpart">Participant</string>
+    <string name="chat_message_read">Read</string>
+    <string name="chat_composer_label">Message</string>
+    <string name="chat_composer_placeholder">Write a message…</string>
+    <string name="chat_composer_counter">%1$d / %2$d</string>
+    <plurals name="chat_composer_counter_desc">
+        <item quantity="one">%1$d of %2$d character</item>
+        <item quantity="other">%1$d of %2$d characters</item>
+    </plurals>
+    <plurals name="chat_composer_too_long">
+        <item quantity="one">Message must be %1$d character or fewer.</item>
+        <item quantity="other">Message must be %1$d characters or fewer.</item>
+    </plurals>
+    <string name="chat_action_send">Send</string>
+    <string name="chat_action_sending">Sending…</string>
 </resources>
