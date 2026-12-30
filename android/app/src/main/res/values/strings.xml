@@ -668,4 +668,38 @@
     </plurals>
     <string name="chat_action_send">Send</string>
     <string name="chat_action_sending">Sending…</string>
+
+    <string name="notifications_title">Notifications</string>
+    <string name="notifications_action_back">Back</string>
+    <string name="notifications_action_refresh">Refresh notifications</string>
+    <string name="notifications_action_refreshing">Refreshing notifications</string>
+    <string name="notifications_filter_all">All (%1$d)</string>
+    <string name="notifications_filter_unread">Unread (%1$d)</string>
+    <plurals name="notifications_unread_summary">
+        <item quantity="one">%1$d unread</item>
+        <item quantity="other">%1$d unread</item>
+    </plurals>
+    <string name="notifications_all_caught_up">All caught up</string>
+    <string name="notifications_action_mark_all_read">Mark all as read</string>
+    <string name="notifications_action_marking_all_read">Marking all…</string>
+    <string name="notifications_loading">Loading notifications…</string>
+    <string name="notifications_empty_all_title">No notifications yet</string>
+    <string name="notifications_empty_all_description">Booking updates, stay reminders, and new message alerts will appear here.</string>
+    <string name="notifications_empty_unread_title">No unread notifications</string>
+    <string name="notifications_empty_unread_description">You are all caught up. Switch to All to review past updates.</string>
+    <string name="notifications_action_show_all">Show all notifications</string>
+    <string name="notifications_badge_unread">Unread</string>
+    <string name="notifications_action_mark_read">Mark read</string>
+    <string name="notifications_action_marking_read">Marking…</string>
+    <string name="notifications_open_booking">Open booking</string>
+    <string name="notifications_open_conversation">Open conversation</string>
+    <string name="notifications_open_listing">Open listing</string>
+    <string name="notifications_type_booking_requested">Booking request</string>
+    <string name="notifications_type_booking_confirmed">Booking confirmed</string>
+    <string name="notifications_type_booking_declined">Booking declined</string>
+    <string name="notifications_type_booking_cancelled">Booking cancelled</string>
+    <string name="notifications_type_booking_expired">Request expired</string>
+    <string name="notifications_type_booking_completed">Stay completed</string>
+    <string name="notifications_type_new_message">New message</string>
+    <string name="notifications_type_new_review">New review</string>
 </resources>
