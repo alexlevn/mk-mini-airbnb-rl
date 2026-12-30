@@ -18,12 +18,29 @@ interface BookingApi {
     ): Response<BookingRequestResponseDto>
 
     @GET("api/v1/bookings/trips")
-    suspend fun listGuestTrips(@Header("Authorization") authorization: String): Response<GuestTripsResponseDto>
+    suspend fun listGuestTrips(
+        @Header("Authorization") authorization: String,
+        @Query("status") status: String? = null,
+        @Query("group") group: String? = null
+    ): Response<GuestTripsResponseDto>
 
     @GET("api/v1/bookings/{bookingId}")
     suspend fun getGuestBookingDetail(
         @Header("Authorization") authorization: String,
         @Path("bookingId") bookingId: String
+    ): Response<BookingRequestResponseDto>
+
+    @GET("api/v1/bookings/{bookingId}/cancel-preview")
+    suspend fun previewGuestBookingCancellation(
+        @Header("Authorization") authorization: String,
+        @Path("bookingId") bookingId: String
+    ): Response<CancelBookingPreviewResponseDto>
+
+    @POST("api/v1/bookings/{bookingId}/cancel")
+    suspend fun cancelGuestBooking(
+        @Header("Authorization") authorization: String,
+        @Path("bookingId") bookingId: String,
+        @Body body: GuestCancelBookingRequestDto
     ): Response<BookingRequestResponseDto>
 }
 
@@ -31,7 +48,8 @@ interface HostBookingApi {
     @GET("api/v1/host/bookings")
     suspend fun listHostBookings(
         @Header("Authorization") authorization: String,
-        @Query("status") status: String? = null
+        @Query("status") status: String? = null,
+        @Query("group") group: String? = null
     ): Response<HostBookingsResponseDto>
 
     @GET("api/v1/host/bookings/{bookingId}")
@@ -51,6 +69,13 @@ interface HostBookingApi {
         @Header("Authorization") authorization: String,
         @Path("bookingId") bookingId: String,
         @Body body: DeclineHostBookingRequestDto
+    ): Response<HostBookingResponseDto>
+
+    @POST("api/v1/host/bookings/{bookingId}/cancel")
+    suspend fun cancelHostBooking(
+        @Header("Authorization") authorization: String,
+        @Path("bookingId") bookingId: String,
+        @Body body: HostCancelBookingRequestDto
     ): Response<HostBookingResponseDto>
 }
 
@@ -256,6 +281,47 @@ data class ConfirmHostBookingResponseDto(
 data class DeclineHostBookingRequestDto(
     @SerialName("host_decline_reason")
     val hostDeclineReason: String?
+)
+
+@Serializable
+data class CancelBookingPreviewDto(
+    @SerialName("booking_id")
+    val bookingId: String,
+    @SerialName("status")
+    val status: String,
+    @SerialName("cancellation_policy")
+    val cancellationPolicy: String,
+    @SerialName("cancel_penalty_type")
+    val cancelPenaltyType: String,
+    @SerialName("cancel_penalty_cents")
+    val cancelPenaltyCents: Long,
+    @SerialName("total_price_cents")
+    val totalPriceCents: Long,
+    @SerialName("nightly_price_snapshot_cents")
+    val nightlyPriceSnapshotCents: Long,
+    @SerialName("free_cancel_deadline")
+    val freeCancelDeadline: String? = null,
+    @SerialName("evaluated_at")
+    val evaluatedAt: String
+)
+
+@Serializable
+data class CancelBookingPreviewResponseDto(
+    @SerialName("preview")
+    val preview: CancelBookingPreviewDto
+)
+
+// Omit default on cancelReason so kotlinx.serialization sends explicit null when no reason is provided.
+@Serializable
+data class GuestCancelBookingRequestDto(
+    @SerialName("cancel_reason")
+    val cancelReason: String?
+)
+
+@Serializable
+data class HostCancelBookingRequestDto(
+    @SerialName("cancel_reason")
+    val cancelReason: String
 )
 
 @Serializable

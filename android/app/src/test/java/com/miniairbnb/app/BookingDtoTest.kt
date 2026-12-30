@@ -3,9 +3,12 @@ package com.miniairbnb.app
 import com.miniairbnb.app.data.BookingApi
 import com.miniairbnb.app.data.BookingListingSummaryDto
 import com.miniairbnb.app.data.BookingRequestResponseDto
+import com.miniairbnb.app.data.CancelBookingPreviewDto
+import com.miniairbnb.app.data.CancelBookingPreviewResponseDto
 import com.miniairbnb.app.data.CreateBookingRequestDto
 import com.miniairbnb.app.data.GuestBookingDetailDto
 import com.miniairbnb.app.data.GuestBookingSummaryDto
+import com.miniairbnb.app.data.GuestCancelBookingRequestDto
 import com.miniairbnb.app.data.GuestTripsResponseDto
 import com.miniairbnb.app.data.InMemoryTokenStore
 import com.miniairbnb.app.data.PublicListingHostDto
@@ -13,16 +16,22 @@ import com.miniairbnb.app.data.RemoteBookingRepository
 import com.miniairbnb.app.domain.BookingListingSummary
 import com.miniairbnb.app.domain.BookingResult
 import com.miniairbnb.app.domain.BookingStatus
+import com.miniairbnb.app.domain.BookingStatusGroup
+import com.miniairbnb.app.domain.CancelBookingPreview
 import com.miniairbnb.app.domain.CancelPenaltyType
 import com.miniairbnb.app.domain.CancellationPolicy
 import com.miniairbnb.app.domain.CreateBookingRequest
 import com.miniairbnb.app.domain.GuestBookingSummary
+import com.miniairbnb.app.domain.MAX_CANCEL_REASON_LENGTH
 import com.miniairbnb.app.domain.MAX_GUEST_NOTE_LENGTH
 import com.miniairbnb.app.domain.PropertyType
 import com.miniairbnb.app.domain.PublicListingHost
 import com.miniairbnb.app.domain.formatUtcTimestamp
+import com.miniairbnb.app.domain.normalizeCancelReason
 import com.miniairbnb.app.domain.normalizeGuestNote
+import com.miniairbnb.app.domain.validateGuestCancelReason
 import com.miniairbnb.app.domain.validateGuestNote
+import com.miniairbnb.app.domain.validateHostCancelReason
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
@@ -257,8 +266,8 @@ class BookingDtoTest {
         assertEquals(BookingStatus.COMPLETED, BookingStatus.fromApiValue("completed"))
         assertNull(BookingStatus.fromApiValue("unknown"))
         assertEquals("Pending approval", BookingStatus.PENDING.displayLabel)
-        assertEquals("Cancelled", BookingStatus.CANCELLED_BY_GUEST.displayLabel)
-        assertEquals("Cancelled", BookingStatus.CANCELLED_BY_HOST.displayLabel)
+        assertEquals("Cancelled by guest", BookingStatus.CANCELLED_BY_GUEST.displayLabel)
+        assertEquals("Cancelled by host", BookingStatus.CANCELLED_BY_HOST.displayLabel)
 
         assertEquals(CancelPenaltyType.FREE_CANCEL, CancelPenaltyType.fromApiValue("free_cancel"))
         assertEquals(CancelPenaltyType.LATE_CANCEL, CancelPenaltyType.fromApiValue("late_cancel"))
@@ -609,17 +618,404 @@ class BookingDtoTest {
         )
     }
 
+    @Test
+    fun `BookingStatusGroup matches statuses and cancel reason validators enforce contract`() {
+        assertEquals(BookingStatusGroup.PENDING, BookingStatusGroup.fromApiValue("pending"))
+        assertEquals(BookingStatusGroup.UPCOMING, BookingStatusGroup.fromApiValue("upcoming"))
+        assertEquals(BookingStatusGroup.COMPLETED, BookingStatusGroup.fromApiValue("completed"))
+        assertEquals(BookingStatusGroup.CANCELLED, BookingStatusGroup.fromApiValue("cancelled"))
+        assertNull(BookingStatusGroup.fromApiValue("other"))
+
+        assertEquals("Pending", BookingStatusGroup.PENDING.displayLabel)
+        assertEquals("Upcoming", BookingStatusGroup.UPCOMING.displayLabel)
+        assertEquals("Completed", BookingStatusGroup.COMPLETED.displayLabel)
+        assertEquals("Cancelled", BookingStatusGroup.CANCELLED.displayLabel)
+
+        assertEquals(
+            setOf(BookingStatus.PENDING),
+            BookingStatus.entries.filter { BookingStatusGroup.PENDING.matches(it) }.toSet()
+        )
+        assertEquals(
+            setOf(BookingStatus.CONFIRMED),
+            BookingStatus.entries.filter { BookingStatusGroup.UPCOMING.matches(it) }.toSet()
+        )
+        assertEquals(
+            setOf(BookingStatus.COMPLETED),
+            BookingStatus.entries.filter { BookingStatusGroup.COMPLETED.matches(it) }.toSet()
+        )
+        assertEquals(
+            setOf(
+                BookingStatus.CANCELLED_BY_GUEST,
+                BookingStatus.CANCELLED_BY_HOST,
+                BookingStatus.DECLINED,
+                BookingStatus.EXPIRED
+            ),
+            BookingStatus.entries.filter { BookingStatusGroup.CANCELLED.matches(it) }.toSet()
+        )
+
+        assertNull(normalizeCancelReason(null))
+        assertNull(normalizeCancelReason("   "))
+        assertEquals("Change of plans", normalizeCancelReason("  Change of plans  "))
+
+        assertNull(validateGuestCancelReason(null))
+        assertNull(validateGuestCancelReason("   "))
+        assertNull(validateGuestCancelReason("a".repeat(MAX_CANCEL_REASON_LENGTH)))
+        assertNull(validateGuestCancelReason("  " + "a".repeat(MAX_CANCEL_REASON_LENGTH) + "  "))
+        assertNotNull(validateGuestCancelReason("a".repeat(MAX_CANCEL_REASON_LENGTH + 1)))
+        assertNotNull(validateGuestCancelReason("bad\u0000reason"))
+
+        assertNotNull(validateHostCancelReason(null))
+        assertNotNull(validateHostCancelReason(""))
+        assertNotNull(validateHostCancelReason("   "))
+        assertNull(validateHostCancelReason("a".repeat(MAX_CANCEL_REASON_LENGTH)))
+        assertNull(validateHostCancelReason("  " + "a".repeat(MAX_CANCEL_REASON_LENGTH) + "  "))
+        assertNotNull(validateHostCancelReason("a".repeat(MAX_CANCEL_REASON_LENGTH + 1)))
+        assertNotNull(validateHostCancelReason("bad\u0000reason"))
+        assertNotNull(validateHostCancelReason("\u0000"))
+    }
+
+    @Test
+    fun `decodes cancel preview DTO and serializes guest cancel request matching openapi`() {
+        val previewJson = """
+            {
+              "preview": {
+                "booking_id": "$sampleBookingId",
+                "status": "confirmed",
+                "cancellation_policy": "moderate",
+                "cancel_penalty_type": "late_cancel",
+                "cancel_penalty_cents": 20250,
+                "total_price_cents": 40500,
+                "nightly_price_snapshot_cents": 12000,
+                "free_cancel_deadline": "2027-06-05T00:00:00.000Z",
+                "evaluated_at": "2027-06-08T14:30:00.000Z",
+                "future_extra_field": "ignored"
+              }
+            }
+        """.trimIndent()
+        val decoded = json.decodeFromString<CancelBookingPreviewResponseDto>(previewJson)
+        assertEquals(
+            CancelBookingPreviewDto(
+                bookingId = sampleBookingId,
+                status = "confirmed",
+                cancellationPolicy = "moderate",
+                cancelPenaltyType = "late_cancel",
+                cancelPenaltyCents = 20250L,
+                totalPriceCents = 40500L,
+                nightlyPriceSnapshotCents = 12000L,
+                freeCancelDeadline = "2027-06-05T00:00:00.000Z",
+                evaluatedAt = "2027-06-08T14:30:00.000Z"
+            ),
+            decoded.preview
+        )
+
+        val nullReasonJson = json.parseToJsonElement(
+            json.encodeToString(GuestCancelBookingRequestDto(cancelReason = null))
+        ).jsonObject
+        assertEquals(JsonNull, nullReasonJson["cancel_reason"])
+
+        val withReasonJson = json.parseToJsonElement(
+            json.encodeToString(GuestCancelBookingRequestDto(cancelReason = "Flight rescheduled"))
+        ).jsonObject
+        assertEquals("Flight rescheduled", withReasonJson["cancel_reason"]?.jsonPrimitive?.content)
+    }
+
+    @Test
+    fun `remote repository handles trips group filter, cancel preview, guest cancel, errors, and privacy guard`() =
+        runTest {
+            val samplePreviewDto = CancelBookingPreviewDto(
+                bookingId = sampleBookingId,
+                status = "confirmed",
+                cancellationPolicy = "moderate",
+                cancelPenaltyType = "late_cancel",
+                cancelPenaltyCents = 20250L,
+                totalPriceCents = 40500L,
+                nightlyPriceSnapshotCents = 12000L,
+                freeCancelDeadline = "2027-06-05T00:00:00.000Z",
+                evaluatedAt = "2027-06-08T14:30:00.000Z"
+            )
+            val cancelledDetailDto = sampleDetailDto.copy(
+                status = "cancelled_by_guest",
+                cancelReason = "Flight rescheduled",
+                cancelPenaltyType = "late_cancel",
+                cancelPenaltyCents = 20250L,
+                cancelledAt = "2027-06-08T14:31:00.000Z",
+                updatedAt = "2027-06-08T14:31:00.000Z",
+                fullAddress = null,
+                checkInInstructions = null
+            )
+            val fakeApi = FakeBookingApi(
+                createResponse = Response.success(201, BookingRequestResponseDto(booking = sampleDetailDto)),
+                tripsResponse = Response.success(GuestTripsResponseDto(trips = listOf(sampleSummaryDto))),
+                detailResponse = Response.success(BookingRequestResponseDto(booking = sampleDetailDto)),
+                cancelPreviewResponse = Response.success(CancelBookingPreviewResponseDto(preview = samplePreviewDto)),
+                cancelBookingResponse = Response.success(BookingRequestResponseDto(booking = cancelledDetailDto))
+            )
+            val repository = RemoteBookingRepository(
+                api = fakeApi,
+                tokenStore = InMemoryTokenStore(initialToken = "guest-session-token"),
+                json = json,
+                apiBaseUrl = apiBaseUrl
+            )
+            val jsonMediaType = "application/json".toMediaType()
+
+            // fetchGuestTrips forwards optional group query parameter
+            assertTrue(repository.fetchGuestTrips(group = BookingStatusGroup.UPCOMING) is BookingResult.Success)
+            assertEquals("upcoming", fakeApi.lastTripsGroup)
+            assertNull(fakeApi.lastTripsStatus)
+
+            // 200 cancel-preview maps confirmed and pending (null deadline) previews
+            val previewResult = repository.fetchGuestBookingCancelPreview(" $sampleBookingId ")
+            assertEquals("Bearer guest-session-token", fakeApi.lastCancelPreviewAuth)
+            assertEquals(sampleBookingId, fakeApi.lastCancelPreviewBookingId)
+            assertEquals(
+                BookingResult.Success(
+                    CancelBookingPreview(
+                        bookingId = sampleBookingId,
+                        status = BookingStatus.CONFIRMED,
+                        cancellationPolicy = CancellationPolicy.MODERATE,
+                        cancelPenaltyType = CancelPenaltyType.LATE_CANCEL,
+                        cancelPenaltyCents = 20250L,
+                        totalPriceCents = 40500L,
+                        nightlyPriceSnapshotCents = 12000L,
+                        freeCancelDeadline = "2027-06-05T00:00:00.000Z",
+                        evaluatedAt = "2027-06-08T14:30:00.000Z"
+                    )
+                ),
+                previewResult
+            )
+
+            fakeApi.cancelPreviewResponse = Response.success(
+                CancelBookingPreviewResponseDto(
+                    preview = samplePreviewDto.copy(
+                        status = "pending",
+                        cancelPenaltyType = "free_cancel",
+                        cancelPenaltyCents = 0L,
+                        freeCancelDeadline = null
+                    )
+                )
+            )
+            val pendingPreview = (repository.fetchGuestBookingCancelPreview(sampleBookingId) as BookingResult.Success)
+                .data
+            assertEquals(BookingStatus.PENDING, pendingPreview.status)
+            assertEquals(CancelPenaltyType.FREE_CANCEL, pendingPreview.cancelPenaltyType)
+            assertEquals(0L, pendingPreview.cancelPenaltyCents)
+            assertNull(pendingPreview.freeCancelDeadline)
+
+            // 200 cancelGuestBooking trims reason and sends explicit null when blank
+            val cancelResult = repository.cancelGuestBooking(" $sampleBookingId ", "  Flight rescheduled  ")
+            assertEquals("Bearer guest-session-token", fakeApi.lastCancelBookingAuth)
+            assertEquals(sampleBookingId, fakeApi.lastCancelBookingId)
+            assertEquals(GuestCancelBookingRequestDto("Flight rescheduled"), fakeApi.lastCancelBookingBody)
+            val cancelled = (cancelResult as BookingResult.Success).data
+            assertEquals(BookingStatus.CANCELLED_BY_GUEST, cancelled.status)
+            assertEquals("Flight rescheduled", cancelled.cancelReason)
+            assertEquals(CancelPenaltyType.LATE_CANCEL, cancelled.cancelPenaltyType)
+            assertEquals(20250L, cancelled.cancelPenaltyCents)
+            assertEquals("2027-06-08T14:31:00.000Z", cancelled.cancelledAt)
+            assertNull(cancelled.fullAddress)
+            assertNull(cancelled.checkInInstructions)
+
+            repository.cancelGuestBooking(sampleBookingId, "   ")
+            assertEquals(GuestCancelBookingRequestDto(null), fakeApi.lastCancelBookingBody)
+
+            // Reject leaked full_address or check_in_instructions after guest cancellation
+            fakeApi.cancelBookingResponse = Response.success(
+                BookingRequestResponseDto(
+                    booking = cancelledDetailDto.copy(fullAddress = "2450 Chestnut St, Apt 4B")
+                )
+            )
+            assertEquals(
+                "INVALID_RESPONSE",
+                (repository.cancelGuestBooking(sampleBookingId) as BookingResult.ApiError).code
+            )
+
+            fakeApi.cancelBookingResponse = Response.success(
+                BookingRequestResponseDto(
+                    booking = cancelledDetailDto.copy(checkInInstructions = "Keypad 4821")
+                )
+            )
+            assertEquals(
+                "INVALID_RESPONSE",
+                (repository.cancelGuestBooking(sampleBookingId) as BookingResult.ApiError).code
+            )
+
+            // 409 BOOKING_INVALID_STATE and BOOKING_EXPIRED on preview & cancel
+            val invalidStateJson = """
+                {
+                  "error": {
+                    "code": "BOOKING_INVALID_STATE",
+                    "message": "Booking is already completed.",
+                    "details": { "status": "completed" }
+                  }
+                }
+            """.trimIndent()
+            fakeApi.cancelPreviewResponse = Response.error(
+                409,
+                invalidStateJson.toResponseBody(jsonMediaType)
+            )
+            assertEquals(
+                BookingResult.Conflict(
+                    message = "Booking is already completed.",
+                    unavailableDates = emptyList(),
+                    code = "BOOKING_INVALID_STATE"
+                ),
+                repository.fetchGuestBookingCancelPreview(sampleBookingId)
+            )
+
+            fakeApi.cancelBookingResponse = Response.error(
+                409,
+                """{"error":{"code":"BOOKING_EXPIRED","message":"Pending booking has expired."}}"""
+                    .toResponseBody(jsonMediaType)
+            )
+            assertEquals(
+                BookingResult.Conflict(
+                    message = "Pending booking has expired.",
+                    unavailableDates = emptyList(),
+                    code = "BOOKING_EXPIRED"
+                ),
+                repository.cancelGuestBooking(sampleBookingId)
+            )
+
+            // 409 with empty body uses cancellation fallback message
+            fakeApi.cancelBookingResponse = Response.error(409, "".toResponseBody(jsonMediaType))
+            val fallbackConflict = repository.cancelGuestBooking(sampleBookingId) as BookingResult.Conflict
+            assertEquals("This booking can no longer be cancelled.", fallbackConflict.message)
+
+            // 400 VALIDATION_ERROR, 403 FORBIDDEN, 404 NOT_FOUND, 401 UNAUTHORIZED
+            val cancelValidationJson = """
+                {
+                  "error": {
+                    "code": "VALIDATION_ERROR",
+                    "message": "Invalid cancel reason.",
+                    "details": {
+                      "issues": [
+                        { "path": "cancel_reason", "message": "Must be 500 characters or fewer." }
+                      ]
+                    }
+                  }
+                }
+            """.trimIndent()
+            fakeApi.cancelBookingResponse = Response.error(
+                400,
+                cancelValidationJson.toResponseBody(jsonMediaType)
+            )
+            assertEquals(
+                BookingResult.ApiError(
+                    code = "VALIDATION_ERROR",
+                    message = "Invalid cancel reason.",
+                    fieldErrors = mapOf("cancel_reason" to "Must be 500 characters or fewer.")
+                ),
+                repository.cancelGuestBooking(sampleBookingId, "reason")
+            )
+
+            fakeApi.cancelPreviewResponse = Response.error(
+                403,
+                """{"error":{"code":"FORBIDDEN","message":"Not the booking guest."}}"""
+                    .toResponseBody(jsonMediaType)
+            )
+            assertEquals(
+                BookingResult.Forbidden(message = "Not the booking guest.", code = "FORBIDDEN"),
+                repository.fetchGuestBookingCancelPreview(sampleBookingId)
+            )
+
+            fakeApi.cancelPreviewResponse = Response.error(
+                404,
+                """{"error":{"code":"NOT_FOUND","message":"Booking not found."}}"""
+                    .toResponseBody(jsonMediaType)
+            )
+            assertEquals(
+                BookingResult.NotFound(message = "Booking not found."),
+                repository.fetchGuestBookingCancelPreview(sampleBookingId)
+            )
+
+            fakeApi.cancelBookingResponse = Response.error(
+                401,
+                """{"error":{"code":"UNAUTHORIZED","message":"Session expired."}}"""
+                    .toResponseBody(jsonMediaType)
+            )
+            assertEquals(BookingResult.Unauthorized, repository.cancelGuestBooking(sampleBookingId))
+
+            // Reject invalid preview DTO shapes
+            val invalidPreviews = listOf(
+                samplePreviewDto.copy(bookingId = ""),
+                samplePreviewDto.copy(status = "cancelled_by_guest"),
+                samplePreviewDto.copy(status = "completed"),
+                samplePreviewDto.copy(cancelPenaltyCents = -1L),
+                samplePreviewDto.copy(totalPriceCents = 0L),
+                samplePreviewDto.copy(nightlyPriceSnapshotCents = 0L),
+                samplePreviewDto.copy(evaluatedAt = "   "),
+                samplePreviewDto.copy(freeCancelDeadline = "   ")
+            )
+            for (invalidPreview in invalidPreviews) {
+                fakeApi.cancelPreviewResponse = Response.success(
+                    CancelBookingPreviewResponseDto(preview = invalidPreview)
+                )
+                assertEquals(
+                    "INVALID_RESPONSE",
+                    (repository.fetchGuestBookingCancelPreview(sampleBookingId) as BookingResult.ApiError).code
+                )
+            }
+
+            // Path traversal rejected before calling API
+            assertEquals(
+                "VALIDATION_ERROR",
+                (repository.fetchGuestBookingCancelPreview("../bad") as BookingResult.ApiError).code
+            )
+            assertEquals(
+                "VALIDATION_ERROR",
+                (repository.cancelGuestBooking("../bad") as BookingResult.ApiError).code
+            )
+
+            // IOException maps to NetworkError; CancellationException is rethrown
+            fakeApi.throwOnCancelPreview = IOException("network down")
+            assertTrue(repository.fetchGuestBookingCancelPreview(sampleBookingId) is BookingResult.NetworkError)
+            fakeApi.throwOnCancelPreview = CancellationException("cancelled")
+            var previewCancelled = false
+            try {
+                repository.fetchGuestBookingCancelPreview(sampleBookingId)
+            } catch (_: CancellationException) {
+                previewCancelled = true
+            }
+            assertTrue(previewCancelled)
+            fakeApi.throwOnCancelPreview = null
+
+            fakeApi.throwOnCancelBooking = IOException("timeout")
+            assertTrue(repository.cancelGuestBooking(sampleBookingId) is BookingResult.NetworkError)
+            fakeApi.throwOnCancelBooking = CancellationException("cancelled")
+            var cancelCancelled = false
+            try {
+                repository.cancelGuestBooking(sampleBookingId)
+            } catch (_: CancellationException) {
+                cancelCancelled = true
+            }
+            assertTrue(cancelCancelled)
+        }
+
     private class FakeBookingApi(
         var createResponse: Response<BookingRequestResponseDto>,
         var tripsResponse: Response<GuestTripsResponseDto>,
-        var detailResponse: Response<BookingRequestResponseDto>
+        var detailResponse: Response<BookingRequestResponseDto>,
+        var cancelPreviewResponse: Response<CancelBookingPreviewResponseDto> = Response.error(
+            404,
+            "".toResponseBody("application/json".toMediaType())
+        ),
+        var cancelBookingResponse: Response<BookingRequestResponseDto> = detailResponse
     ) : BookingApi {
         var lastCreateAuth: String? = null
         var lastCreateBody: CreateBookingRequestDto? = null
         var lastTripsAuth: String? = null
+        var lastTripsStatus: String? = null
+        var lastTripsGroup: String? = null
         var lastDetailAuth: String? = null
         var lastDetailBookingId: String? = null
+        var lastCancelPreviewAuth: String? = null
+        var lastCancelPreviewBookingId: String? = null
+        var lastCancelBookingAuth: String? = null
+        var lastCancelBookingId: String? = null
+        var lastCancelBookingBody: GuestCancelBookingRequestDto? = null
         var throwOnCreate: Throwable? = null
+        var throwOnCancelPreview: Throwable? = null
+        var throwOnCancelBooking: Throwable? = null
 
         override suspend fun createBookingRequest(
             authorization: String,
@@ -631,8 +1027,14 @@ class BookingDtoTest {
             return createResponse
         }
 
-        override suspend fun listGuestTrips(authorization: String): Response<GuestTripsResponseDto> {
+        override suspend fun listGuestTrips(
+            authorization: String,
+            status: String?,
+            group: String?
+        ): Response<GuestTripsResponseDto> {
             lastTripsAuth = authorization
+            lastTripsStatus = status
+            lastTripsGroup = group
             return tripsResponse
         }
 
@@ -643,6 +1045,28 @@ class BookingDtoTest {
             lastDetailAuth = authorization
             lastDetailBookingId = bookingId
             return detailResponse
+        }
+
+        override suspend fun previewGuestBookingCancellation(
+            authorization: String,
+            bookingId: String
+        ): Response<CancelBookingPreviewResponseDto> {
+            lastCancelPreviewAuth = authorization
+            lastCancelPreviewBookingId = bookingId
+            throwOnCancelPreview?.let { throw it }
+            return cancelPreviewResponse
+        }
+
+        override suspend fun cancelGuestBooking(
+            authorization: String,
+            bookingId: String,
+            body: GuestCancelBookingRequestDto
+        ): Response<BookingRequestResponseDto> {
+            lastCancelBookingAuth = authorization
+            lastCancelBookingId = bookingId
+            lastCancelBookingBody = body
+            throwOnCancelBooking?.let { throw it }
+            return cancelBookingResponse
         }
     }
 }

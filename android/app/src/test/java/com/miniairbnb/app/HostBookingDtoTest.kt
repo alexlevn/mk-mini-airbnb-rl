@@ -3,15 +3,18 @@ package com.miniairbnb.app
 import com.miniairbnb.app.data.BookingApi
 import com.miniairbnb.app.data.BookingListingSummaryDto
 import com.miniairbnb.app.data.BookingRequestResponseDto
+import com.miniairbnb.app.data.CancelBookingPreviewResponseDto
 import com.miniairbnb.app.data.ConfirmHostBookingResponseDto
 import com.miniairbnb.app.data.CreateBookingRequestDto
 import com.miniairbnb.app.data.DeclineHostBookingRequestDto
 import com.miniairbnb.app.data.GuestBookingDetailDto
+import com.miniairbnb.app.data.GuestCancelBookingRequestDto
 import com.miniairbnb.app.data.GuestTripsResponseDto
 import com.miniairbnb.app.data.HostBookingApi
 import com.miniairbnb.app.data.HostBookingDetailDto
 import com.miniairbnb.app.data.HostBookingResponseDto
 import com.miniairbnb.app.data.HostBookingsResponseDto
+import com.miniairbnb.app.data.HostCancelBookingRequestDto
 import com.miniairbnb.app.data.InMemoryTokenStore
 import com.miniairbnb.app.data.PublicListingHostDto
 import com.miniairbnb.app.data.RemoteBookingRepository
@@ -19,6 +22,7 @@ import com.miniairbnb.app.data.RemoteHostBookingRepository
 import com.miniairbnb.app.domain.BookingListingSummary
 import com.miniairbnb.app.domain.BookingResult
 import com.miniairbnb.app.domain.BookingStatus
+import com.miniairbnb.app.domain.BookingStatusGroup
 import com.miniairbnb.app.domain.CancellationPolicy
 import com.miniairbnb.app.domain.ConfirmHostBookingOutcome
 import com.miniairbnb.app.domain.HostBookingDetail
@@ -615,6 +619,162 @@ class HostBookingDtoTest {
             )
         }
 
+    @Test
+    fun `RemoteHostBookingRepository supports group filter and host cancellation with error mapping`() = runTest {
+        val withReasonJson = json.parseToJsonElement(
+            json.encodeToString(HostCancelBookingRequestDto(cancelReason = "Emergency plumbing repair"))
+        ).jsonObject
+        assertEquals("Emergency plumbing repair", withReasonJson["cancel_reason"]?.jsonPrimitive?.content)
+
+        val tokenStore = InMemoryTokenStore(initialToken = "host-session-token")
+        val cancelledByHostDto = sampleHostBookingDto.copy(
+            status = "cancelled_by_host",
+            cancelReason = "Emergency plumbing repair",
+            cancelPenaltyType = null,
+            cancelPenaltyCents = null,
+            cancelledAt = "2027-06-08T16:00:00.000Z",
+            updatedAt = "2027-06-08T16:00:00.000Z"
+        )
+        val fakeApi = FakeHostBookingApi(
+            listResponse = Response.success(HostBookingsResponseDto(listOf(sampleHostBookingDto))),
+            detailResponse = Response.success(HostBookingResponseDto(sampleHostBookingDto)),
+            confirmResponse = Response.success(
+                ConfirmHostBookingResponseDto(booking = sampleHostBookingDto, autoDeclinedCount = 0)
+            ),
+            declineResponse = Response.success(HostBookingResponseDto(sampleHostBookingDto)),
+            cancelResponse = Response.success(HostBookingResponseDto(cancelledByHostDto))
+        )
+        val repository = RemoteHostBookingRepository(
+            api = fakeApi,
+            tokenStore = tokenStore,
+            json = json,
+            apiBaseUrl = apiBaseUrl
+        )
+
+        // fetchHostBookings forwards optional group parameter
+        assertTrue(repository.fetchHostBookings(group = BookingStatusGroup.CANCELLED) is BookingResult.Success)
+        assertNull(fakeApi.lastListStatus)
+        assertEquals("cancelled", fakeApi.lastListGroup)
+
+        // 200 cancelHostBooking trims reason and maps cancelled_by_host detail
+        val cancelResult = repository.cancelHostBooking(" $sampleBookingId ", "  Emergency plumbing repair  ")
+        assertEquals("Bearer host-session-token", fakeApi.lastCancelAuth)
+        assertEquals(sampleBookingId, fakeApi.lastCancelBookingId)
+        assertEquals(HostCancelBookingRequestDto("Emergency plumbing repair"), fakeApi.lastCancelBody)
+        val cancelled = (cancelResult as BookingResult.Success).data
+        assertEquals(BookingStatus.CANCELLED_BY_HOST, cancelled.status)
+        assertEquals("Emergency plumbing repair", cancelled.cancelReason)
+        assertNull(cancelled.cancelPenaltyType)
+        assertNull(cancelled.cancelPenaltyCents)
+        assertEquals("2027-06-08T16:00:00.000Z", cancelled.cancelledAt)
+
+        // 400 VALIDATION_ERROR with cancel_reason issue
+        val hostCancelValidationBody = """
+            {
+              "error": {
+                "code": "VALIDATION_ERROR",
+                "message": "Cancellation reason is required.",
+                "details": {
+                  "issues": [
+                    { "path": "cancel_reason", "message": "Cancellation reason is required." }
+                  ]
+                }
+              }
+            }
+        """.trimIndent()
+        fakeApi.cancelResponse = errorResponse(
+            status = 400,
+            body = hostCancelValidationBody
+        )
+        assertEquals(
+            BookingResult.ApiError(
+                code = "VALIDATION_ERROR",
+                message = "Cancellation reason is required.",
+                fieldErrors = mapOf("cancel_reason" to "Cancellation reason is required.")
+            ),
+            repository.cancelHostBooking(sampleBookingId, "   ")
+        )
+        assertEquals(HostCancelBookingRequestDto(""), fakeApi.lastCancelBody)
+
+        // 409 BOOKING_INVALID_STATE
+        val hostInvalidStateBody = """
+            {
+              "error": {
+                "code": "BOOKING_INVALID_STATE",
+                "message": "Only confirmed bookings can be cancelled by the host.",
+                "details": { "status": "pending" }
+              }
+            }
+        """.trimIndent()
+        fakeApi.cancelResponse = errorResponse(
+            status = 409,
+            body = hostInvalidStateBody
+        )
+        assertEquals(
+            BookingResult.Conflict(
+                message = "Only confirmed bookings can be cancelled by the host.",
+                unavailableDates = emptyList(),
+                code = "BOOKING_INVALID_STATE"
+            ),
+            repository.cancelHostBooking(sampleBookingId, "Emergency plumbing repair")
+        )
+
+        // 403 FORBIDDEN & 404 NOT_FOUND & 401 UNAUTHORIZED
+        fakeApi.cancelResponse = errorResponse(
+            status = 403,
+            body = """{"error":{"code":"FORBIDDEN","message":"Not the listing host."}}"""
+        )
+        assertEquals(
+            BookingResult.Forbidden(message = "Not the listing host.", code = "FORBIDDEN"),
+            repository.cancelHostBooking(sampleBookingId, "Emergency plumbing repair")
+        )
+
+        fakeApi.cancelResponse = errorResponse(
+            status = 404,
+            body = """{"error":{"code":"NOT_FOUND","message":"Booking not found."}}"""
+        )
+        assertEquals(
+            BookingResult.NotFound(message = "Booking not found."),
+            repository.cancelHostBooking(sampleBookingId, "Emergency plumbing repair")
+        )
+
+        fakeApi.cancelResponse = errorResponse(
+            status = 401,
+            body = """{"error":{"code":"UNAUTHORIZED","message":"Session expired."}}"""
+        )
+        assertEquals(
+            BookingResult.Unauthorized,
+            repository.cancelHostBooking(sampleBookingId, "Emergency plumbing repair")
+        )
+
+        // Reject path traversal ID and invalid response body
+        assertEquals(
+            "VALIDATION_ERROR",
+            (repository.cancelHostBooking("../bad", "Emergency plumbing repair") as BookingResult.ApiError).code
+        )
+        fakeApi.cancelResponse = Response.success(
+            HostBookingResponseDto(cancelledByHostDto.copy(totalPriceCents = 999999L))
+        )
+        assertEquals(
+            "INVALID_RESPONSE",
+            (repository.cancelHostBooking(sampleBookingId, "Emergency plumbing repair") as BookingResult.ApiError).code
+        )
+
+        // IOException maps to NetworkError; CancellationException is rethrown
+        fakeApi.throwOnCancel = IOException("connection lost")
+        assertTrue(
+            repository.cancelHostBooking(sampleBookingId, "Emergency plumbing repair") is BookingResult.NetworkError
+        )
+        fakeApi.throwOnCancel = CancellationException("cancelled")
+        var caughtCancellation = false
+        try {
+            repository.cancelHostBooking(sampleBookingId, "Emergency plumbing repair")
+        } catch (_: CancellationException) {
+            caughtCancellation = true
+        }
+        assertTrue(caughtCancellation)
+    }
+
     private fun <T> errorResponse(status: Int, body: String): Response<T> =
         Response.error(status, body.toResponseBody(jsonMediaType))
 
@@ -670,12 +830,27 @@ class HostBookingDtoTest {
             body: CreateBookingRequestDto
         ): Response<BookingRequestResponseDto> = detailResponse
 
-        override suspend fun listGuestTrips(authorization: String): Response<GuestTripsResponseDto> =
-            Response.success(GuestTripsResponseDto(emptyList()))
+        override suspend fun listGuestTrips(
+            authorization: String,
+            status: String?,
+            group: String?
+        ): Response<GuestTripsResponseDto> = Response.success(GuestTripsResponseDto(emptyList()))
 
         override suspend fun getGuestBookingDetail(
             authorization: String,
             bookingId: String
+        ): Response<BookingRequestResponseDto> = detailResponse
+
+        override suspend fun previewGuestBookingCancellation(
+            authorization: String,
+            bookingId: String
+        ): Response<CancelBookingPreviewResponseDto> =
+            Response.error(404, "".toResponseBody("application/json".toMediaType()))
+
+        override suspend fun cancelGuestBooking(
+            authorization: String,
+            bookingId: String,
+            body: GuestCancelBookingRequestDto
         ): Response<BookingRequestResponseDto> = detailResponse
     }
 
@@ -683,21 +858,29 @@ class HostBookingDtoTest {
         var listResponse: Response<HostBookingsResponseDto>,
         var detailResponse: Response<HostBookingResponseDto>,
         var confirmResponse: Response<ConfirmHostBookingResponseDto>,
-        var declineResponse: Response<HostBookingResponseDto>
+        var declineResponse: Response<HostBookingResponseDto>,
+        var cancelResponse: Response<HostBookingResponseDto> = declineResponse
     ) : HostBookingApi {
         var lastListAuth: String? = null
         var lastListStatus: String? = null
+        var lastListGroup: String? = null
         var lastDetailBookingId: String? = null
         var lastConfirmAuth: String? = null
         var lastDeclineBody: DeclineHostBookingRequestDto? = null
+        var lastCancelAuth: String? = null
+        var lastCancelBookingId: String? = null
+        var lastCancelBody: HostCancelBookingRequestDto? = null
         var throwOnConfirm: Throwable? = null
+        var throwOnCancel: Throwable? = null
 
         override suspend fun listHostBookings(
             authorization: String,
-            status: String?
+            status: String?,
+            group: String?
         ): Response<HostBookingsResponseDto> {
             lastListAuth = authorization
             lastListStatus = status
+            lastListGroup = group
             return listResponse
         }
 
@@ -725,6 +908,18 @@ class HostBookingDtoTest {
         ): Response<HostBookingResponseDto> {
             lastDeclineBody = body
             return declineResponse
+        }
+
+        override suspend fun cancelHostBooking(
+            authorization: String,
+            bookingId: String,
+            body: HostCancelBookingRequestDto
+        ): Response<HostBookingResponseDto> {
+            lastCancelAuth = authorization
+            lastCancelBookingId = bookingId
+            lastCancelBody = body
+            throwOnCancel?.let { throw it }
+            return cancelResponse
         }
     }
 }

@@ -2,6 +2,7 @@ package com.miniairbnb.app.data
 
 import com.miniairbnb.app.domain.BookingResult
 import com.miniairbnb.app.domain.BookingStatus
+import com.miniairbnb.app.domain.BookingStatusGroup
 import com.miniairbnb.app.domain.CancelPenaltyType
 import com.miniairbnb.app.domain.CancellationPolicy
 import com.miniairbnb.app.domain.ConfirmHostBookingOutcome
@@ -14,13 +15,18 @@ import retrofit2.Response
 interface HostBookingRepository {
     fun resolveMediaUrl(path: String?): String?
 
-    suspend fun fetchHostBookings(status: BookingStatus? = null): BookingResult<List<HostBookingDetail>>
+    suspend fun fetchHostBookings(
+        status: BookingStatus? = null,
+        group: BookingStatusGroup? = null
+    ): BookingResult<List<HostBookingDetail>>
 
     suspend fun fetchHostBookingDetail(bookingId: String): BookingResult<HostBookingDetail>
 
     suspend fun confirmHostBooking(bookingId: String): BookingResult<ConfirmHostBookingOutcome>
 
     suspend fun declineHostBooking(bookingId: String, reason: String? = null): BookingResult<HostBookingDetail>
+
+    suspend fun cancelHostBooking(bookingId: String, reason: String): BookingResult<HostBookingDetail>
 }
 
 class RemoteHostBookingRepository(
@@ -32,14 +38,18 @@ class RemoteHostBookingRepository(
     override fun resolveMediaUrl(path: String?): String? =
         path?.let { resolveDomainMediaUrl(relativePath = it, apiBaseUrl = apiBaseUrl) }
 
-    override suspend fun fetchHostBookings(status: BookingStatus?): BookingResult<List<HostBookingDetail>> {
+    override suspend fun fetchHostBookings(
+        status: BookingStatus?,
+        group: BookingStatusGroup?
+    ): BookingResult<List<HostBookingDetail>> {
         val token = readValidBookingTokenOrClear(tokenStore) ?: return BookingResult.Unauthorized
 
         return when (
             val call = executeBookingRequest {
                 api.listHostBookings(
                     authorization = bookingBearerHeader(token),
-                    status = status?.apiValue
+                    status = status?.apiValue,
+                    group = group?.apiValue
                 )
             }
         ) {
@@ -95,6 +105,28 @@ class RemoteHostBookingRepository(
         return when (
             val call = executeBookingRequest {
                 api.declineHostBooking(
+                    authorization = bookingBearerHeader(token),
+                    bookingId = trimmedId,
+                    body = body
+                )
+            }
+        ) {
+            BookingRawCallResult.NetworkFailure -> BookingResult.NetworkError()
+            BookingRawCallResult.InvalidPayload -> invalidBookingResponseError()
+            is BookingRawCallResult.Http -> handleHostBookingResponse(call.response)
+        }
+    }
+
+    override suspend fun cancelHostBooking(bookingId: String, reason: String): BookingResult<HostBookingDetail> {
+        val token = readValidBookingTokenOrClear(tokenStore) ?: return BookingResult.Unauthorized
+        val trimmedId = sanitizeBookingPathId(bookingId) ?: return invalidBookingIdError()
+        val body = HostCancelBookingRequestDto(
+            cancelReason = reason.trim()
+        )
+
+        return when (
+            val call = executeBookingRequest {
+                api.cancelHostBooking(
                     authorization = bookingBearerHeader(token),
                     bookingId = trimmedId,
                     body = body

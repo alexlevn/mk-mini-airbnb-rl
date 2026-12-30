@@ -3,6 +3,8 @@ package com.miniairbnb.app.data
 import com.miniairbnb.app.domain.BookingListingSummary
 import com.miniairbnb.app.domain.BookingResult
 import com.miniairbnb.app.domain.BookingStatus
+import com.miniairbnb.app.domain.BookingStatusGroup
+import com.miniairbnb.app.domain.CancelBookingPreview
 import com.miniairbnb.app.domain.CancelPenaltyType
 import com.miniairbnb.app.domain.CancellationPolicy
 import com.miniairbnb.app.domain.CreateBookingRequest
@@ -16,6 +18,7 @@ import com.miniairbnb.app.domain.PublicListingHost
 import com.miniairbnb.app.domain.calculateStayNights
 import com.miniairbnb.app.domain.calculateStayQuoteCents
 import com.miniairbnb.app.domain.isValidIsoCalendarDate
+import com.miniairbnb.app.domain.normalizeCancelReason
 import com.miniairbnb.app.domain.normalizeGuestNote
 import com.miniairbnb.app.domain.resolveMediaUrl as resolveDomainMediaUrl
 import java.io.IOException
@@ -29,9 +32,13 @@ interface BookingRepository {
 
     suspend fun createBookingRequest(request: CreateBookingRequest): BookingResult<GuestBookingDetail>
 
-    suspend fun fetchGuestTrips(): BookingResult<List<GuestBookingSummary>>
+    suspend fun fetchGuestTrips(group: BookingStatusGroup? = null): BookingResult<List<GuestBookingSummary>>
 
     suspend fun fetchGuestBookingDetail(bookingId: String): BookingResult<GuestBookingDetail>
+
+    suspend fun fetchGuestBookingCancelPreview(bookingId: String): BookingResult<CancelBookingPreview>
+
+    suspend fun cancelGuestBooking(bookingId: String, reason: String? = null): BookingResult<GuestBookingDetail>
 }
 
 class RemoteBookingRepository(
@@ -67,12 +74,15 @@ class RemoteBookingRepository(
         }
     }
 
-    override suspend fun fetchGuestTrips(): BookingResult<List<GuestBookingSummary>> {
+    override suspend fun fetchGuestTrips(group: BookingStatusGroup?): BookingResult<List<GuestBookingSummary>> {
         val token = readValidBookingTokenOrClear(tokenStore) ?: return BookingResult.Unauthorized
 
         return when (
             val call = executeBookingRequest {
-                api.listGuestTrips(authorization = bookingBearerHeader(token))
+                api.listGuestTrips(
+                    authorization = bookingBearerHeader(token),
+                    group = group?.apiValue
+                )
             }
         ) {
             BookingRawCallResult.NetworkFailure -> BookingResult.NetworkError()
@@ -96,6 +106,46 @@ class RemoteBookingRepository(
             BookingRawCallResult.NetworkFailure -> BookingResult.NetworkError()
             BookingRawCallResult.InvalidPayload -> invalidBookingResponseError()
             is BookingRawCallResult.Http -> handleBookingDetailResponse(call.response)
+        }
+    }
+
+    override suspend fun fetchGuestBookingCancelPreview(bookingId: String): BookingResult<CancelBookingPreview> {
+        val token = readValidBookingTokenOrClear(tokenStore) ?: return BookingResult.Unauthorized
+        val trimmedId = sanitizeBookingPathId(bookingId) ?: return invalidBookingIdError()
+
+        return when (
+            val call = executeBookingRequest {
+                api.previewGuestBookingCancellation(
+                    authorization = bookingBearerHeader(token),
+                    bookingId = trimmedId
+                )
+            }
+        ) {
+            BookingRawCallResult.NetworkFailure -> BookingResult.NetworkError()
+            BookingRawCallResult.InvalidPayload -> invalidBookingResponseError()
+            is BookingRawCallResult.Http -> handleCancelPreviewResponse(call.response)
+        }
+    }
+
+    override suspend fun cancelGuestBooking(bookingId: String, reason: String?): BookingResult<GuestBookingDetail> {
+        val token = readValidBookingTokenOrClear(tokenStore) ?: return BookingResult.Unauthorized
+        val trimmedId = sanitizeBookingPathId(bookingId) ?: return invalidBookingIdError()
+        val body = GuestCancelBookingRequestDto(
+            cancelReason = normalizeCancelReason(reason)
+        )
+
+        return when (
+            val call = executeBookingRequest {
+                api.cancelGuestBooking(
+                    authorization = bookingBearerHeader(token),
+                    bookingId = trimmedId,
+                    body = body
+                )
+            }
+        ) {
+            BookingRawCallResult.NetworkFailure -> BookingResult.NetworkError()
+            BookingRawCallResult.InvalidPayload -> invalidBookingResponseError()
+            is BookingRawCallResult.Http -> handleCancelBookingResponse(call.response)
         }
     }
 
@@ -143,6 +193,66 @@ class RemoteBookingRepository(
             json = json,
             allowNotFound = true,
             defaultConflictMessage = DEFAULT_CONFLICT_MESSAGE
+        )
+    }
+
+    private fun handleCancelPreviewResponse(
+        response: Response<CancelBookingPreviewResponseDto>
+    ): BookingResult<CancelBookingPreview> {
+        if (response.code() == BOOKING_HTTP_OK) {
+            val mapped = response.body()?.preview?.toDomainOrNull() ?: return invalidBookingResponseError()
+            return BookingResult.Success(mapped)
+        }
+        return mapBookingHttpError(
+            response = response,
+            json = json,
+            allowNotFound = true,
+            defaultConflictMessage = DEFAULT_CANCELLATION_CONFLICT_MESSAGE
+        )
+    }
+
+    private fun handleCancelBookingResponse(
+        response: Response<BookingRequestResponseDto>
+    ): BookingResult<GuestBookingDetail> {
+        if (response.code() == BOOKING_HTTP_OK) {
+            val mapped = response.body()?.booking?.toDomainOrNull() ?: return invalidBookingResponseError()
+            return BookingResult.Success(mapped)
+        }
+        return mapBookingHttpError(
+            response = response,
+            json = json,
+            allowNotFound = true,
+            defaultConflictMessage = DEFAULT_CANCELLATION_CONFLICT_MESSAGE
+        )
+    }
+
+    private fun CancelBookingPreviewDto.toDomainOrNull(): CancelBookingPreview? {
+        val parsedStatus = BookingStatus.fromApiValue(status) ?: return null
+        val parsedPolicy = CancellationPolicy.fromWireValue(cancellationPolicy) ?: return null
+        val parsedPenaltyType = CancelPenaltyType.fromApiValue(cancelPenaltyType) ?: return null
+
+        if (
+            bookingId.isBlank() ||
+            (parsedStatus != BookingStatus.PENDING && parsedStatus != BookingStatus.CONFIRMED) ||
+            cancelPenaltyCents < 0L ||
+            totalPriceCents <= 0L ||
+            nightlyPriceSnapshotCents <= 0L ||
+            evaluatedAt.isBlank() ||
+            (freeCancelDeadline != null && freeCancelDeadline.isBlank())
+        ) {
+            return null
+        }
+
+        return CancelBookingPreview(
+            bookingId = bookingId,
+            status = parsedStatus,
+            cancellationPolicy = parsedPolicy,
+            cancelPenaltyType = parsedPenaltyType,
+            cancelPenaltyCents = cancelPenaltyCents,
+            totalPriceCents = totalPriceCents,
+            nightlyPriceSnapshotCents = nightlyPriceSnapshotCents,
+            freeCancelDeadline = freeCancelDeadline?.trim()?.takeIf { it.isNotEmpty() },
+            evaluatedAt = evaluatedAt
         )
     }
 
@@ -274,6 +384,7 @@ class RemoteBookingRepository(
 
     private companion object {
         const val DEFAULT_CONFLICT_MESSAGE = "Selected dates are no longer available."
+        const val DEFAULT_CANCELLATION_CONFLICT_MESSAGE = "This booking can no longer be cancelled."
     }
 }
 

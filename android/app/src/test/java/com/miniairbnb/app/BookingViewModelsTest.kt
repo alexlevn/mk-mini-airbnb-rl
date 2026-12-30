@@ -4,6 +4,8 @@ import com.miniairbnb.app.data.BookingRepository
 import com.miniairbnb.app.domain.BookingListingSummary
 import com.miniairbnb.app.domain.BookingResult
 import com.miniairbnb.app.domain.BookingStatus
+import com.miniairbnb.app.domain.BookingStatusGroup
+import com.miniairbnb.app.domain.CancelBookingPreview
 import com.miniairbnb.app.domain.CancellationPolicy
 import com.miniairbnb.app.domain.CreateBookingRequest
 import com.miniairbnb.app.domain.GuestBookingDetail
@@ -686,7 +688,7 @@ class BookingViewModelsTest {
             return createResponses.removeFirstOrNull() ?: BookingResult.NetworkError()
         }
 
-        override suspend fun fetchGuestTrips(): BookingResult<List<GuestBookingSummary>> {
+        override suspend fun fetchGuestTrips(group: BookingStatusGroup?): BookingResult<List<GuestBookingSummary>> {
             tripsCallCount += 1
             onFetchGuestTrips?.let { return it() }
             return tripsResponses.removeFirstOrNull() ?: BookingResult.Success(emptyList())
@@ -697,5 +699,11 @@ class BookingViewModelsTest {
             onFetchGuestBookingDetail?.let { return it(bookingId) }
             return detailResponses.removeFirstOrNull() ?: BookingResult.NotFound()
         }
+
+        override suspend fun fetchGuestBookingCancelPreview(bookingId: String): BookingResult<CancelBookingPreview> =
+            BookingResult.NotFound()
+
+        override suspend fun cancelGuestBooking(bookingId: String, reason: String?): BookingResult<GuestBookingDetail> =
+            BookingResult.NetworkError()
     }
 }

@@ -4,6 +4,7 @@ import com.miniairbnb.app.data.HostBookingRepository
 import com.miniairbnb.app.domain.BookingListingSummary
 import com.miniairbnb.app.domain.BookingResult
 import com.miniairbnb.app.domain.BookingStatus
+import com.miniairbnb.app.domain.BookingStatusGroup
 import com.miniairbnb.app.domain.CancellationPolicy
 import com.miniairbnb.app.domain.ConfirmHostBookingOutcome
 import com.miniairbnb.app.domain.HostBookingDetail
@@ -592,7 +593,10 @@ class HostBookingsViewModelTest {
         override fun resolveMediaUrl(path: String?): String? =
             path?.let { resolveDomainMediaUrl(relativePath = it, apiBaseUrl = apiBaseUrl) }
 
-        override suspend fun fetchHostBookings(status: BookingStatus?): BookingResult<List<HostBookingDetail>> {
+        override suspend fun fetchHostBookings(
+            status: BookingStatus?,
+            group: BookingStatusGroup?
+        ): BookingResult<List<HostBookingDetail>> {
             listCallCount += 1
             onFetchHostBookings?.let { return it(status) }
             return listResponses.removeFirstOrNull() ?: BookingResult.Success(emptyList())
@@ -612,5 +616,8 @@ class HostBookingsViewModelTest {
             onDeclineHostBooking?.let { return it(bookingId, reason) }
             return declineResponses.removeFirstOrNull() ?: BookingResult.NetworkError()
         }
+
+        override suspend fun cancelHostBooking(bookingId: String, reason: String): BookingResult<HostBookingDetail> =
+            BookingResult.NetworkError()
     }
 }

@@ -9,6 +9,7 @@ import java.util.Locale
 
 const val MAX_GUEST_NOTE_LENGTH = 500
 const val MAX_DECLINE_REASON_LENGTH = 500
+const val MAX_CANCEL_REASON_LENGTH = 500
 const val DEFAULT_BOOKING_NETWORK_ERROR_MESSAGE = "Unable to connect. Check your connection and try again."
 
 private val UTC_TIMESTAMP_DISPLAY_FORMATTER: DateTimeFormatter =
@@ -18,13 +19,39 @@ enum class BookingStatus(val apiValue: String, val displayLabel: String) {
     PENDING("pending", "Pending approval"),
     CONFIRMED("confirmed", "Confirmed"),
     DECLINED("declined", "Declined"),
-    CANCELLED_BY_GUEST("cancelled_by_guest", "Cancelled"),
-    CANCELLED_BY_HOST("cancelled_by_host", "Cancelled"),
+    CANCELLED_BY_GUEST("cancelled_by_guest", "Cancelled by guest"),
+    CANCELLED_BY_HOST("cancelled_by_host", "Cancelled by host"),
     EXPIRED("expired", "Expired"),
     COMPLETED("completed", "Completed");
 
     companion object {
         fun fromApiValue(value: String): BookingStatus? = entries.firstOrNull { it.apiValue == value }
+    }
+}
+
+enum class BookingStatusGroup(val apiValue: String, val displayLabel: String) {
+    PENDING("pending", "Pending"),
+    UPCOMING("upcoming", "Upcoming"),
+    COMPLETED("completed", "Completed"),
+    CANCELLED("cancelled", "Cancelled");
+
+    fun matches(status: BookingStatus): Boolean = when (this) {
+        PENDING -> status == BookingStatus.PENDING
+        UPCOMING -> status == BookingStatus.CONFIRMED
+        COMPLETED -> status == BookingStatus.COMPLETED
+        CANCELLED -> when (status) {
+            BookingStatus.CANCELLED_BY_GUEST,
+            BookingStatus.CANCELLED_BY_HOST,
+            BookingStatus.DECLINED,
+            BookingStatus.EXPIRED -> true
+            BookingStatus.PENDING,
+            BookingStatus.CONFIRMED,
+            BookingStatus.COMPLETED -> false
+        }
+    }
+
+    companion object {
+        fun fromApiValue(value: String): BookingStatusGroup? = entries.firstOrNull { it.apiValue == value }
     }
 }
 
@@ -171,6 +198,26 @@ data class DeclineHostBookingRequest(
     val hostDeclineReason: String? = null
 )
 
+data class CancelBookingPreview(
+    val bookingId: String,
+    val status: BookingStatus,
+    val cancellationPolicy: CancellationPolicy,
+    val cancelPenaltyType: CancelPenaltyType,
+    val cancelPenaltyCents: Long,
+    val totalPriceCents: Long,
+    val nightlyPriceSnapshotCents: Long,
+    val freeCancelDeadline: String?,
+    val evaluatedAt: String
+)
+
+data class GuestCancelBookingRequest(
+    val cancelReason: String? = null
+)
+
+data class HostCancelBookingRequest(
+    val cancelReason: String
+)
+
 sealed interface BookingResult<out T> {
     data class Success<out T>(val data: T) : BookingResult<T>
 
@@ -231,6 +278,38 @@ fun validateDeclineReason(rawReason: String?): String? {
         "Decline reason must be $MAX_DECLINE_REASON_LENGTH characters or fewer."
     } else {
         null
+    }
+}
+
+fun normalizeCancelReason(rawReason: String?): String? = rawReason?.trim()?.takeIf { it.isNotEmpty() }
+
+fun validateGuestCancelReason(rawReason: String?): String? {
+    if (rawReason == null) {
+        return null
+    }
+    if (rawReason.contains('\u0000')) {
+        return "Cancellation reason contains invalid characters."
+    }
+    return if (rawReason.trim().length > MAX_CANCEL_REASON_LENGTH) {
+        "Cancellation reason must be $MAX_CANCEL_REASON_LENGTH characters or fewer."
+    } else {
+        null
+    }
+}
+
+fun validateHostCancelReason(rawReason: String?): String? {
+    if (rawReason == null) {
+        return "Please provide a reason for cancelling this booking."
+    }
+    if (rawReason.contains('\u0000')) {
+        return "Cancellation reason contains invalid characters."
+    }
+    val trimmed = rawReason.trim()
+    return when {
+        trimmed.isEmpty() -> "Please provide a reason for cancelling this booking."
+        trimmed.length > MAX_CANCEL_REASON_LENGTH ->
+            "Cancellation reason must be $MAX_CANCEL_REASON_LENGTH characters or fewer."
+        else -> null
     }
 }
 
