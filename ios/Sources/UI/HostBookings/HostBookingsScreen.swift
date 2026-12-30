@@ -796,42 +796,27 @@ private struct HostBookingStayDetails: View {
                 .fixedSize(horizontal: false, vertical: true)
 
             if let expiresLabel {
-                Label {
-                    Text(expiresLabel)
-                        .font(AppTheme.Fonts.metricLabel)
-                        .foregroundStyle(AppTheme.Colors.warningForeground)
-                        .fixedSize(horizontal: false, vertical: true)
-                } icon: {
-                    Image(systemName: "clock")
-                        .foregroundStyle(AppTheme.Colors.warningForeground)
-                        .accessibilityHidden(true)
-                }
+                HostBookingTimestampRow(
+                    label: expiresLabel,
+                    symbolName: "clock",
+                    foreground: AppTheme.Colors.warningForeground
+                )
             }
 
             if let confirmedAtLabel {
-                Label {
-                    Text(confirmedAtLabel)
-                        .font(AppTheme.Fonts.metricLabel)
-                        .foregroundStyle(AppTheme.Colors.successForeground)
-                        .fixedSize(horizontal: false, vertical: true)
-                } icon: {
-                    Image(systemName: "checkmark.circle")
-                        .foregroundStyle(AppTheme.Colors.successForeground)
-                        .accessibilityHidden(true)
-                }
+                HostBookingTimestampRow(
+                    label: confirmedAtLabel,
+                    symbolName: "checkmark.circle",
+                    foreground: AppTheme.Colors.successForeground
+                )
             }
 
             if let cancelledAtLabel {
-                Label {
-                    Text(cancelledAtLabel)
-                        .font(AppTheme.Fonts.metricLabel)
-                        .foregroundStyle(AppTheme.Colors.dangerForeground)
-                        .fixedSize(horizontal: false, vertical: true)
-                } icon: {
-                    Image(systemName: "xmark.circle")
-                        .foregroundStyle(AppTheme.Colors.dangerForeground)
-                        .accessibilityHidden(true)
-                }
+                HostBookingTimestampRow(
+                    label: cancelledAtLabel,
+                    symbolName: "xmark.circle",
+                    foreground: AppTheme.Colors.dangerForeground
+                )
             }
 
             if let cancelPenalty {
@@ -857,6 +842,26 @@ private struct HostBookingStayDetails: View {
             .font(AppTheme.Fonts.cardTitle)
             .foregroundStyle(AppTheme.Colors.primaryText)
             .monospacedDigit()
+    }
+}
+
+private struct HostBookingTimestampRow: View {
+    let label: String
+    let symbolName: String
+    let foreground: Color
+
+    var body: some View {
+        Label {
+            Text(label)
+                .font(AppTheme.Fonts.metricLabel)
+                .foregroundStyle(foreground)
+                .fixedSize(horizontal: false, vertical: true)
+        } icon: {
+            Image(systemName: symbolName)
+                .foregroundStyle(foreground)
+                .accessibilityHidden(true)
+        }
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -1030,14 +1035,14 @@ private struct HostBookingDecisionActions: View {
     }
 }
 
-private struct HostBookingDeclineComposer: View {
+private struct HostBookingReasonField: View {
+    let label: LocalizedStringKey
+    let placeholder: LocalizedStringKey
+    let accessibilityLabel: String
     @Binding var reasonInput: String
     let isFocused: FocusState<Bool>.Binding
     let meta: HostBookingComposerMeta
-    let isSubmitting: Bool
     let isDisabled: Bool
-    let onSubmitDecline: () -> Void
-    let onCancel: () -> Void
 
     private var fieldBorderColor: Color {
         if meta.validationError != nil {
@@ -1049,7 +1054,7 @@ private struct HostBookingDeclineComposer: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text("Decline reason (optional)")
+                Text(label)
                     .font(AppTheme.Fonts.metricLabel)
                     .foregroundStyle(AppTheme.Colors.primaryText)
 
@@ -1067,7 +1072,7 @@ private struct HostBookingDeclineComposer: View {
             }
 
             TextField(
-                "Share an optional reason with the guest",
+                placeholder,
                 text: $reasonInput,
                 axis: .vertical
             )
@@ -1085,7 +1090,7 @@ private struct HostBookingDeclineComposer: View {
                     lineWidth: (isFocused.wrappedValue || meta.validationError != nil) ? 1 : 0.5
                 )
             )
-            .accessibilityLabel("Decline reason (optional)")
+            .accessibilityLabel(accessibilityLabel)
 
             if let validationError = meta.validationError {
                 Label {
@@ -1099,6 +1104,30 @@ private struct HostBookingDeclineComposer: View {
                 .foregroundStyle(AppTheme.Colors.dangerForeground)
                 .accessibilityElement(children: .combine)
             }
+        }
+    }
+}
+
+private struct HostBookingDeclineComposer: View {
+    @Binding var reasonInput: String
+    let isFocused: FocusState<Bool>.Binding
+    let meta: HostBookingComposerMeta
+    let isSubmitting: Bool
+    let isDisabled: Bool
+    let onSubmitDecline: () -> Void
+    let onCancel: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HostBookingReasonField(
+                label: "Decline reason (optional)",
+                placeholder: "Share an optional reason with the guest",
+                accessibilityLabel: "Decline reason (optional)",
+                reasonInput: $reasonInput,
+                isFocused: isFocused,
+                meta: meta,
+                isDisabled: isDisabled
+            )
 
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 10) {
@@ -1173,13 +1202,6 @@ private struct HostBookingCancelComposer: View {
     let onSubmitCancel: () -> Void
     let onKeepBooking: () -> Void
 
-    private var fieldBorderColor: Color {
-        if meta.validationError != nil {
-            return AppTheme.Colors.dangerForeground
-        }
-        return isFocused.wrappedValue ? AppTheme.Colors.accent : AppTheme.Colors.border
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             VStack(alignment: .leading, spacing: 4) {
@@ -1196,57 +1218,15 @@ private struct HostBookingCancelComposer: View {
                 .fixedSize(horizontal: false, vertical: true)
             }
 
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text("Cancellation reason (required)")
-                    .font(AppTheme.Fonts.metricLabel)
-                    .foregroundStyle(AppTheme.Colors.primaryText)
-
-                Spacer(minLength: 8)
-
-                Text("\(meta.characterCount) / \(meta.maxLength)")
-                    .font(AppTheme.Fonts.metricLabel)
-                    .monospacedDigit()
-                    .foregroundStyle(
-                        meta.isOverLimit
-                            ? AppTheme.Colors.dangerForeground
-                            : AppTheme.Colors.secondaryText
-                    )
-                    .accessibilityLabel("\(meta.characterCount) of \(meta.maxLength) characters")
-            }
-
-            TextField(
-                "Explain why you need to cancel this confirmed stay",
-                text: $reasonInput,
-                axis: .vertical
+            HostBookingReasonField(
+                label: "Cancellation reason (required)",
+                placeholder: "Explain why you need to cancel this confirmed stay",
+                accessibilityLabel: "Cancellation reason (required)",
+                reasonInput: $reasonInput,
+                isFocused: isFocused,
+                meta: meta,
+                isDisabled: isDisabled
             )
-            .font(AppTheme.Fonts.subheadline)
-            .lineLimit(3...5)
-            .focused(isFocused)
-            .disabled(isDisabled)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 10)
-            .frame(minHeight: 44, alignment: .topLeading)
-            .background(AppTheme.Colors.subtleSurface, in: AppTheme.Shapes.subtlePanel)
-            .overlay(
-                AppTheme.Shapes.subtlePanel.stroke(
-                    fieldBorderColor,
-                    lineWidth: (isFocused.wrappedValue || meta.validationError != nil) ? 1 : 0.5
-                )
-            )
-            .accessibilityLabel("Cancellation reason (required)")
-
-            if let validationError = meta.validationError {
-                Label {
-                    Text(validationError)
-                        .font(AppTheme.Fonts.metricLabel)
-                        .fixedSize(horizontal: false, vertical: true)
-                } icon: {
-                    Image(systemName: "exclamationmark.circle.fill")
-                        .accessibilityHidden(true)
-                }
-                .foregroundStyle(AppTheme.Colors.dangerForeground)
-                .accessibilityElement(children: .combine)
-            }
 
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 10) {
