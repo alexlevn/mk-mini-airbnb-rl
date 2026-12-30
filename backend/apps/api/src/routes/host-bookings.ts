@@ -3,14 +3,15 @@ import {
   bookingIdParamSchema,
   declineHostBookingSchema,
   hostBookingsQuerySchema,
+  hostCancelBookingSchema,
   type BookingConfirmedEmailParams,
   type BookingDeclinedEmailParams,
-  type BookingExpiredEmailParams,
   type BookingStatus,
   type CancelPenaltyType,
   type CancellationPolicy,
 } from "@mini-airbnb/core";
 import {
+  cancelHostBooking,
   confirmHostBooking,
   declineHostBooking,
   findHostBookingDetailById,
@@ -20,15 +21,20 @@ import {
   type DbInstance,
   type HostBookingDetailRecord,
 } from "@mini-airbnb/db";
-import { parseOptionalBody, type ParseBodyResult } from "../lib/parse-body.js";
+import { parseBody, parseOptionalBody, type ParseBodyResult } from "../lib/parse-body.js";
 import { requireUser, type AppEnv } from "../middleware/auth-guard.js";
 import { jsonError } from "../middleware/error-handler.js";
 import { assertResourceOwner } from "../middleware/ownership-guard.js";
-import { toBookingListingSummaryDto, type BookingListingSummaryDto } from "./bookings.js";
+import {
+  toBookingListingSummaryDto,
+  type BookingListingSummaryDto,
+  type SendBookingCancelledEmailFn,
+  type SendBookingExpiredEmailFn,
+} from "./bookings.js";
 
 export type SendBookingConfirmedEmailFn = (params: BookingConfirmedEmailParams) => Promise<void>;
 export type SendBookingDeclinedEmailFn = (params: BookingDeclinedEmailParams) => Promise<void>;
-export type SendBookingExpiredEmailFn = (params: BookingExpiredEmailParams) => Promise<void>;
+export type { SendBookingCancelledEmailFn, SendBookingExpiredEmailFn };
 
 export interface BookingGuestSummaryDto {
   readonly id: string;
@@ -82,6 +88,7 @@ export interface HostBookingRouteDeps {
   readonly sendBookingConfirmedEmail: SendBookingConfirmedEmailFn;
   readonly sendBookingDeclinedEmail: SendBookingDeclinedEmailFn;
   readonly sendBookingExpiredEmail: SendBookingExpiredEmailFn;
+  readonly sendBookingCancelledEmail: SendBookingCancelledEmailFn;
   readonly confirmedDatesProvider?: ConfirmedDatesProvider;
   readonly now?: () => Date;
 }
@@ -172,9 +179,10 @@ export function hostBookingRoutes(deps: HostBookingRouteDeps): Hono<AppEnv> {
 
     const parsedQuery = hostBookingsQuerySchema.safeParse({
       status: c.req.query("status"),
+      group: c.req.query("group"),
     });
     if (!parsedQuery.success) {
-      return jsonError(c, 400, "VALIDATION_ERROR", "Invalid booking status filter.", {
+      return jsonError(c, 400, "VALIDATION_ERROR", "Invalid booking filter.", {
         issues: parsedQuery.error.issues.map((issue) => ({
           path: issue.path.join("."),
           message: issue.message,
@@ -182,11 +190,7 @@ export function hostBookingRoutes(deps: HostBookingRouteDeps): Hono<AppEnv> {
       });
     }
 
-    const rows = await listHostBookings(
-      deps.db,
-      authUser.id,
-      parsedQuery.data.status !== undefined ? { status: parsedQuery.data.status } : undefined,
-    );
+    const rows = await listHostBookings(deps.db, authUser.id, parsedQuery.data);
 
     const response: HostBookingsResponseDto = {
       bookings: rows.map(toHostBookingDetailDto),
@@ -407,6 +411,74 @@ export function hostBookingRoutes(deps: HostBookingRouteDeps): Hono<AppEnv> {
           checkOut: declined.checkOut,
           nights: declined.nights,
           declineReason: declined.declineReason,
+          webBaseUrl: deps.webBaseUrl,
+        });
+
+        const response: HostBookingResponseDto = {
+          booking: toHostBookingDetailDto(result.booking),
+        };
+        return c.json(response, 200);
+      }
+    }
+  });
+
+  router.post("/:bookingId/cancel", requireUser, async (c) => {
+    const authUser = c.get("authUser");
+    if (!authUser) {
+      return jsonError(c, 401, "UNAUTHORIZED", "Authentication is required.", {});
+    }
+
+    const bookingId = parseBookingIdParam(c);
+    if (!bookingId.ok) {
+      return bookingId.response;
+    }
+
+    const parsedBody = await parseBody(c.req.raw, hostCancelBookingSchema);
+    if (!parsedBody.ok) {
+      return mapParseBodyError(c, parsedBody);
+    }
+
+    const result = await cancelHostBooking(deps.db, {
+      bookingId: bookingId.id,
+      hostId: authUser.id,
+      reason: parsedBody.data.cancel_reason,
+      now: getNow(),
+    });
+
+    switch (result.kind) {
+      case "not_found":
+        return jsonError(c, 404, "NOT_FOUND", "Booking not found.", {});
+      case "forbidden":
+        return jsonError(
+          c,
+          403,
+          "FORBIDDEN",
+          "You do not have permission to manage this booking.",
+          {},
+        );
+      case "invalid_state":
+        return jsonError(
+          c,
+          409,
+          "BOOKING_INVALID_STATE",
+          "Only confirmed bookings can be cancelled by the host.",
+          { status: result.status },
+        );
+      case "cancelled": {
+        const notification = result.cancelledNotification;
+        await deps.sendBookingCancelledEmail({
+          to: notification.guestEmail,
+          recipientName: notification.guestName,
+          actorName: notification.hostName,
+          cancelledBy: "host",
+          listingTitle: notification.listingTitle,
+          bookingId: notification.bookingId,
+          checkIn: notification.checkIn,
+          checkOut: notification.checkOut,
+          nights: notification.nights,
+          cancelReason: notification.cancelReason,
+          cancelPenaltyType: null,
+          cancelPenaltyCents: null,
           webBaseUrl: deps.webBaseUrl,
         });
 

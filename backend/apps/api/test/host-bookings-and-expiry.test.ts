@@ -844,20 +844,22 @@ describe("Host Bookings, Anti-Double-Booking, Address Unlock & Expiry Maintenanc
     const booking2 = await createBooking(appT24, guest2.token, listing.id, "2027-08-05", "2027-08-07");
     const booking3 = await createBooking(appT24, guest3.token, listing.id, "2027-08-09", "2027-08-11");
 
-    // Run maintenance at T0 + 25h: only booking1 should expire.
+    // Run maintenance at T0 + 25h scoped to this test listing so shared test DB rows cannot skew counts.
     const maint1Res = await sendJson(appT0, "POST", "/api/v1/internal/run-maintenance", {
       now: tPlus25h.toISOString(),
+      listing_id: listing.id,
     });
     expect(maint1Res.status).toBe(200);
     expect(maint1Res.headers.get("cache-control")).toBe("no-store");
     const maint1Body = (await maint1Res.json()) as RunMaintenanceResponseDto;
-    expect(maint1Body.expired_count).toBeGreaterThanOrEqual(1);
+    expect(maint1Body.expired_count).toBe(1);
     expect(maint1Body.completed_count).toBe(0);
     expect(maint1Body.ran_at).toBe(tPlus25h.toISOString());
 
     // Idempotent second run at the same timestamp expires 0 bookings.
     const maint2Res = await sendJson(appT0, "POST", "/api/v1/internal/run-maintenance", {
       now: tPlus25h.toISOString(),
+      listing_id: listing.id,
     });
     expect(maint2Res.status).toBe(200);
     const maint2Body = (await maint2Res.json()) as RunMaintenanceResponseDto;

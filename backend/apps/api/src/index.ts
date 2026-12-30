@@ -3,8 +3,10 @@ import { serve } from "@hono/node-server";
 import {
   createMailerTransport,
   parseConfig,
+  sendBookingCompletedEmail,
   sendBookingExpiredEmail,
   startPeriodicMaintenanceJob,
+  type BookingCompletedEmailParams,
   type BookingExpiredEmailParams,
 } from "@mini-airbnb/core";
 import { createDbPool, pingDatabase } from "@mini-airbnb/db";
@@ -26,6 +28,8 @@ const mailerConfig = {
 const maintenanceMailerTransport = createMailerTransport(mailerConfig);
 const sendExpiredEmail = (params: BookingExpiredEmailParams): Promise<void> =>
   sendBookingExpiredEmail(maintenanceMailerTransport, params);
+const sendCompletedEmail = (params: BookingCompletedEmailParams): Promise<void> =>
+  sendBookingCompletedEmail(maintenanceMailerTransport, params);
 
 const app = createApp({
   db,
@@ -37,6 +41,7 @@ const app = createApp({
   uploadsDir: config.uploadsDir,
   cookieSecure: config.nodeEnv === "production",
   sendBookingExpiredEmail: sendExpiredEmail,
+  sendBookingCompletedEmail: sendCompletedEmail,
 });
 
 const maintenanceJob = startPeriodicMaintenanceJob({
@@ -47,6 +52,7 @@ const maintenanceJob = startPeriodicMaintenanceJob({
         db,
         webBaseUrl: config.webBaseUrl,
         sendBookingExpiredEmail: sendExpiredEmail,
+        sendBookingCompletedEmail: sendCompletedEmail,
       },
       now,
     ),

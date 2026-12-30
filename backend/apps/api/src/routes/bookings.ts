@@ -2,29 +2,39 @@ import { Hono, type Context } from "hono";
 import {
   bookingIdParamSchema,
   createBookingRequestSchema,
+  guestCancelBookingSchema,
+  guestTripsQuerySchema,
+  type BookingCancelledEmailParams,
+  type BookingExpiredEmailParams,
   type BookingRequestEmailParams,
   type BookingStatus,
   type CancelPenaltyType,
+  type CancellableGuestBookingStatus,
   type CancellationPolicy,
   type PropertyType,
 } from "@mini-airbnb/core";
 import {
+  cancelGuestBooking,
   createBookingRequest,
   findGuestBookingDetailById,
+  getGuestBookingCancelPreview,
   listGuestBookings,
   type BookingHostSummaryRecord,
   type BookingListingSummaryRecord,
   type ConfirmedDatesProvider,
   type DbInstance,
+  type GuestBookingCancelPreviewRecord,
   type GuestBookingDetailRecord,
   type GuestBookingSummaryRecord,
 } from "@mini-airbnb/db";
-import { parseBody, type ParseBodyResult } from "../lib/parse-body.js";
+import { parseBody, parseOptionalBody, type ParseBodyResult } from "../lib/parse-body.js";
 import { requireUser, type AppEnv } from "../middleware/auth-guard.js";
 import { jsonError } from "../middleware/error-handler.js";
 import type { PublicListingHostDto } from "./listings.js";
 
 export type SendBookingRequestEmailFn = (params: BookingRequestEmailParams) => Promise<void>;
+export type SendBookingCancelledEmailFn = (params: BookingCancelledEmailParams) => Promise<void>;
+export type SendBookingExpiredEmailFn = (params: BookingExpiredEmailParams) => Promise<void>;
 
 export interface BookingListingSummaryDto {
   readonly id: string;
@@ -75,10 +85,28 @@ export interface GuestTripsResponseDto {
   readonly trips: GuestBookingSummaryDto[];
 }
 
+export interface CancelBookingPreviewDto {
+  readonly booking_id: string;
+  readonly status: CancellableGuestBookingStatus;
+  readonly cancellation_policy: CancellationPolicy;
+  readonly cancel_penalty_type: CancelPenaltyType;
+  readonly cancel_penalty_cents: number;
+  readonly total_price_cents: number;
+  readonly nightly_price_snapshot_cents: number;
+  readonly free_cancel_deadline: string | null;
+  readonly evaluated_at: string;
+}
+
+export interface CancelBookingPreviewResponseDto {
+  readonly preview: CancelBookingPreviewDto;
+}
+
 export interface BookingRouteDeps {
   readonly db: DbInstance;
   readonly webBaseUrl: string;
   readonly sendBookingRequestEmail: SendBookingRequestEmailFn;
+  readonly sendBookingCancelledEmail: SendBookingCancelledEmailFn;
+  readonly sendBookingExpiredEmail: SendBookingExpiredEmailFn;
   readonly confirmedDatesProvider?: ConfirmedDatesProvider;
   readonly now?: () => Date;
 }
@@ -154,6 +182,42 @@ export function toGuestBookingDetailDto(record: GuestBookingDetailRecord): Guest
   }
 
   return base;
+}
+
+export function toCancelBookingPreviewDto(
+  record: GuestBookingCancelPreviewRecord,
+): CancelBookingPreviewDto {
+  return {
+    booking_id: record.bookingId,
+    status: record.status,
+    cancellation_policy: record.cancellationPolicy,
+    cancel_penalty_type: record.cancelPenaltyType,
+    cancel_penalty_cents: record.cancelPenaltyCents,
+    total_price_cents: record.totalPriceCents,
+    nightly_price_snapshot_cents: record.nightlyPriceSnapshotCents,
+    free_cancel_deadline: record.freeCancelDeadline
+      ? record.freeCancelDeadline.toISOString()
+      : null,
+    evaluated_at: record.evaluatedAt.toISOString(),
+  };
+}
+
+function parseBookingIdParam(
+  c: Context<AppEnv>,
+): { readonly ok: true; readonly id: string } | { readonly ok: false; readonly response: Response } {
+  const parsed = bookingIdParamSchema.safeParse(c.req.param("bookingId"));
+  if (!parsed.success) {
+    return {
+      ok: false,
+      response: jsonError(c, 400, "VALIDATION_ERROR", "Invalid booking identifier.", {
+        issues: parsed.error.issues.map((issue) => ({
+          path: "bookingId",
+          message: issue.message,
+        })),
+      }),
+    };
+  }
+  return { ok: true, id: parsed.data };
 }
 
 function mapParseBodyError<T>(
@@ -286,7 +350,20 @@ export function bookingRoutes(deps: BookingRouteDeps): Hono<AppEnv> {
       return jsonError(c, 401, "UNAUTHORIZED", "Authentication is required.", {});
     }
 
-    const rows = await listGuestBookings(deps.db, authUser.id);
+    const parsedQuery = guestTripsQuerySchema.safeParse({
+      status: c.req.query("status"),
+      group: c.req.query("group"),
+    });
+    if (!parsedQuery.success) {
+      return jsonError(c, 400, "VALIDATION_ERROR", "Invalid booking filter.", {
+        issues: parsedQuery.error.issues.map((issue) => ({
+          path: issue.path.join("."),
+          message: issue.message,
+        })),
+      });
+    }
+
+    const rows = await listGuestBookings(deps.db, authUser.id, parsedQuery.data);
     const response: GuestTripsResponseDto = {
       trips: rows.map(toGuestBookingSummaryDto),
     };
@@ -299,17 +376,12 @@ export function bookingRoutes(deps: BookingRouteDeps): Hono<AppEnv> {
       return jsonError(c, 401, "UNAUTHORIZED", "Authentication is required.", {});
     }
 
-    const parsedId = bookingIdParamSchema.safeParse(c.req.param("bookingId"));
-    if (!parsedId.success) {
-      return jsonError(c, 400, "VALIDATION_ERROR", "Invalid booking identifier.", {
-        issues: parsedId.error.issues.map((issue) => ({
-          path: "bookingId",
-          message: issue.message,
-        })),
-      });
+    const bookingId = parseBookingIdParam(c);
+    if (!bookingId.ok) {
+      return bookingId.response;
     }
 
-    const record = await findGuestBookingDetailById(deps.db, parsedId.data);
+    const record = await findGuestBookingDetailById(deps.db, bookingId.id);
     if (!record) {
       return jsonError(c, 404, "NOT_FOUND", "Booking not found.", {});
     }
@@ -322,6 +394,138 @@ export function bookingRoutes(deps: BookingRouteDeps): Hono<AppEnv> {
       booking: toGuestBookingDetailDto(record),
     };
     return c.json(response, 200);
+  });
+
+  router.get("/:bookingId/cancel-preview", requireUser, async (c) => {
+    const authUser = c.get("authUser");
+    if (!authUser) {
+      return jsonError(c, 401, "UNAUTHORIZED", "Authentication is required.", {});
+    }
+
+    const bookingId = parseBookingIdParam(c);
+    if (!bookingId.ok) {
+      return bookingId.response;
+    }
+
+    const result = await getGuestBookingCancelPreview(deps.db, {
+      bookingId: bookingId.id,
+      guestId: authUser.id,
+      now: getNow(),
+    });
+
+    switch (result.kind) {
+      case "not_found":
+        return jsonError(c, 404, "NOT_FOUND", "Booking not found.", {});
+      case "forbidden":
+        return jsonError(
+          c,
+          403,
+          "FORBIDDEN",
+          "You do not have permission to manage this booking.",
+          {},
+        );
+      case "expired":
+        return jsonError(c, 409, "BOOKING_EXPIRED", "This booking request has expired.", {});
+      case "invalid_state":
+        return jsonError(
+          c,
+          409,
+          "BOOKING_INVALID_STATE",
+          "Only pending or confirmed bookings can be cancelled.",
+          { status: result.status },
+        );
+      case "preview": {
+        const response: CancelBookingPreviewResponseDto = {
+          preview: toCancelBookingPreviewDto(result.preview),
+        };
+        return c.json(response, 200);
+      }
+    }
+  });
+
+  router.post("/:bookingId/cancel", requireUser, async (c) => {
+    const authUser = c.get("authUser");
+    if (!authUser) {
+      return jsonError(c, 401, "UNAUTHORIZED", "Authentication is required.", {});
+    }
+
+    const bookingId = parseBookingIdParam(c);
+    if (!bookingId.ok) {
+      return bookingId.response;
+    }
+
+    const parsedBody = await parseOptionalBody(c.req.raw, guestCancelBookingSchema);
+    if (!parsedBody.ok) {
+      return mapParseBodyError(c, parsedBody);
+    }
+
+    const result = await cancelGuestBooking(deps.db, {
+      bookingId: bookingId.id,
+      guestId: authUser.id,
+      reason: parsedBody.data.cancel_reason ?? null,
+      now: getNow(),
+    });
+
+    switch (result.kind) {
+      case "not_found":
+        return jsonError(c, 404, "NOT_FOUND", "Booking not found.", {});
+      case "forbidden":
+        return jsonError(
+          c,
+          403,
+          "FORBIDDEN",
+          "You do not have permission to manage this booking.",
+          {},
+        );
+      case "expired": {
+        if (result.expiredNotification !== null) {
+          const notification = result.expiredNotification;
+          await deps.sendBookingExpiredEmail({
+            to: notification.guestEmail,
+            guestName: notification.guestName,
+            listingTitle: notification.listingTitle,
+            bookingId: notification.bookingId,
+            checkIn: notification.checkIn,
+            checkOut: notification.checkOut,
+            nights: notification.nights,
+            expiresAt: notification.expiresAt,
+            webBaseUrl: deps.webBaseUrl,
+          });
+        }
+        return jsonError(c, 409, "BOOKING_EXPIRED", "This booking request has expired.", {});
+      }
+      case "invalid_state":
+        return jsonError(
+          c,
+          409,
+          "BOOKING_INVALID_STATE",
+          "Only pending or confirmed bookings can be cancelled.",
+          { status: result.status },
+        );
+      case "cancelled": {
+        const notification = result.cancelledNotification;
+        await deps.sendBookingCancelledEmail({
+          to: notification.hostEmail,
+          recipientName: notification.hostName,
+          actorName: notification.guestName,
+          cancelledBy: "guest",
+          listingTitle: notification.listingTitle,
+          bookingId: notification.bookingId,
+          checkIn: notification.checkIn,
+          checkOut: notification.checkOut,
+          nights: notification.nights,
+          cancelReason: notification.cancelReason,
+          cancelPenaltyType: notification.cancelPenaltyType,
+          cancelPenaltyCents: notification.cancelPenaltyCents,
+          webBaseUrl: deps.webBaseUrl,
+        });
+
+        const response: BookingRequestResponseDto = {
+          booking: toGuestBookingDetailDto(result.booking),
+        };
+        return c.json(response, 200);
+      }
+    }
   });
 
   return router;
