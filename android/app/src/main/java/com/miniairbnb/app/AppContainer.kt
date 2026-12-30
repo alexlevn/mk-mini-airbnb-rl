@@ -3,6 +3,8 @@ package com.miniairbnb.app
 import android.content.Context
 import com.miniairbnb.app.data.AuthApi
 import com.miniairbnb.app.data.AuthRepository
+import com.miniairbnb.app.data.CalendarApi
+import com.miniairbnb.app.data.CalendarRepository
 import com.miniairbnb.app.data.HealthApi
 import com.miniairbnb.app.data.HealthRepository
 import com.miniairbnb.app.data.InMemoryTokenStore
@@ -12,6 +14,7 @@ import com.miniairbnb.app.data.ListingRepository
 import com.miniairbnb.app.data.ProfileApi
 import com.miniairbnb.app.data.ProfileRepository
 import com.miniairbnb.app.data.RemoteAuthRepository
+import com.miniairbnb.app.data.RemoteCalendarRepository
 import com.miniairbnb.app.data.RemoteHealthRepository
 import com.miniairbnb.app.data.RemoteListingRepository
 import com.miniairbnb.app.data.RemoteProfileRepository
@@ -68,6 +71,10 @@ class AppContainer(
         retrofit.create(ListingApi::class.java)
     }
 
+    private val calendarApi: CalendarApi by lazy {
+        retrofit.create(CalendarApi::class.java)
+    }
+
     val tokenStore: TokenStore by lazy {
         appContext?.let { KeystoreTokenStore(context = it) } ?: InMemoryTokenStore()
     }
@@ -98,6 +105,14 @@ class AppContainer(
             tokenStore = tokenStore,
             json = json,
             apiBaseUrl = apiBaseUrl
+        )
+    }
+
+    val calendarRepository: CalendarRepository by lazy {
+        RemoteCalendarRepository(
+            api = calendarApi,
+            tokenStore = tokenStore,
+            json = json
         )
     }
 
