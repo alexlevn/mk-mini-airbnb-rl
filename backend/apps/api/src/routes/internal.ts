@@ -3,6 +3,8 @@ import {
   runMaintenanceBodySchema,
   type BookingCompletedEmailParams,
   type MaintenanceRunResult,
+  type NotificationEvent,
+  type NotificationService,
 } from "@mini-airbnb/core";
 import {
   completePastConfirmedBookings,
@@ -13,7 +15,6 @@ import {
 import { parseOptionalBody, type ParseBodyResult } from "../lib/parse-body.js";
 import type { AppEnv } from "../middleware/auth-guard.js";
 import { jsonError } from "../middleware/error-handler.js";
-import type { SendBookingExpiredEmailFn } from "./bookings.js";
 
 export type NodeEnvMode = "development" | "test" | "production";
 export type SendBookingCompletedEmailFn = (params: BookingCompletedEmailParams) => Promise<void>;
@@ -26,9 +27,7 @@ export interface RunMaintenanceResponseDto {
 
 export interface MaintenanceExecutionDeps {
   readonly db: DbInstance;
-  readonly webBaseUrl: string;
-  readonly sendBookingExpiredEmail: SendBookingExpiredEmailFn;
-  readonly sendBookingCompletedEmail: SendBookingCompletedEmailFn;
+  readonly notificationService: NotificationService;
   readonly now?: () => Date;
 }
 
@@ -56,11 +55,12 @@ export async function runMaintenanceOnce(
   const expired = await expireOverduePendingBookings(deps.db, effectiveNow, options);
   const completed = await completePastConfirmedBookings(deps.db, effectiveNow, options);
 
-  let firstNotificationError: Error | null = null;
-  for (const notification of expired.notifications) {
-    try {
-      await deps.sendBookingExpiredEmail({
-        to: notification.guestEmail,
+  const events: NotificationEvent[] = [
+    ...expired.notifications.map(
+      (notification): NotificationEvent => ({
+        type: "booking_expired",
+        recipientUserId: notification.guestId,
+        recipientEmail: notification.guestEmail,
         guestName: notification.guestName,
         listingTitle: notification.listingTitle,
         bookingId: notification.bookingId,
@@ -68,39 +68,27 @@ export async function runMaintenanceOnce(
         checkOut: notification.checkOut,
         nights: notification.nights,
         expiresAt: notification.expiresAt,
-        webBaseUrl: deps.webBaseUrl,
-      });
-    } catch (err) {
-      // Attempt remaining maintenance emails even if one fails, then surface the failure without swallowing it.
-      if (firstNotificationError === null) {
-        firstNotificationError =
-          err instanceof Error ? err : new Error("Failed to send booking expiration email.");
-      }
-    }
-  }
-
-  for (const notification of completed.notifications) {
-    try {
-      await deps.sendBookingCompletedEmail({
-        to: notification.guestEmail,
+        createdAt: effectiveNow,
+      }),
+    ),
+    ...completed.notifications.map(
+      (notification): NotificationEvent => ({
+        type: "booking_completed",
+        recipientUserId: notification.guestId,
+        recipientEmail: notification.guestEmail,
         guestName: notification.guestName,
         listingTitle: notification.listingTitle,
         bookingId: notification.bookingId,
         checkIn: notification.checkIn,
         checkOut: notification.checkOut,
         nights: notification.nights,
-        webBaseUrl: deps.webBaseUrl,
-      });
-    } catch (err) {
-      if (firstNotificationError === null) {
-        firstNotificationError =
-          err instanceof Error ? err : new Error("Failed to send booking completion email.");
-      }
-    }
-  }
+        createdAt: effectiveNow,
+      }),
+    ),
+  ];
 
-  if (firstNotificationError !== null) {
-    throw firstNotificationError;
+  if (events.length > 0) {
+    await deps.notificationService.dispatchBatch(events);
   }
 
   return {

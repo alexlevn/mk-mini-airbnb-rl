@@ -2,14 +2,20 @@ import fs from "node:fs";
 import { serve } from "@hono/node-server";
 import {
   createMailerTransport,
+  createNotificationService,
   parseConfig,
+  sendBookingCancelledEmail,
   sendBookingCompletedEmail,
+  sendBookingConfirmedEmail,
+  sendBookingDeclinedEmail,
   sendBookingExpiredEmail,
+  sendBookingRequestEmail,
+  sendNewMessageEmail,
+  sendNewReviewEmail,
+  sendPasswordResetEmail,
   startPeriodicMaintenanceJob,
-  type BookingCompletedEmailParams,
-  type BookingExpiredEmailParams,
 } from "@mini-airbnb/core";
-import { createDbPool, pingDatabase } from "@mini-airbnb/db";
+import { createDbPool, createNotification, pingDatabase } from "@mini-airbnb/db";
 import { createApp } from "./app.js";
 import { runMaintenanceOnce } from "./routes/internal.js";
 
@@ -25,11 +31,23 @@ const mailerConfig = {
   host: config.smtpHost,
   port: config.smtpPort,
 };
-const maintenanceMailerTransport = createMailerTransport(mailerConfig);
-const sendExpiredEmail = (params: BookingExpiredEmailParams): Promise<void> =>
-  sendBookingExpiredEmail(maintenanceMailerTransport, params);
-const sendCompletedEmail = (params: BookingCompletedEmailParams): Promise<void> =>
-  sendBookingCompletedEmail(maintenanceMailerTransport, params);
+const mailerTransport = createMailerTransport(mailerConfig);
+const notificationService = createNotificationService({
+  createNotification: async (input) => {
+    await createNotification(db, input);
+  },
+  webBaseUrl: config.webBaseUrl,
+  emailSenders: {
+    sendBookingRequestEmail: (params) => sendBookingRequestEmail(mailerTransport, params),
+    sendBookingConfirmedEmail: (params) => sendBookingConfirmedEmail(mailerTransport, params),
+    sendBookingDeclinedEmail: (params) => sendBookingDeclinedEmail(mailerTransport, params),
+    sendBookingExpiredEmail: (params) => sendBookingExpiredEmail(mailerTransport, params),
+    sendBookingCancelledEmail: (params) => sendBookingCancelledEmail(mailerTransport, params),
+    sendBookingCompletedEmail: (params) => sendBookingCompletedEmail(mailerTransport, params),
+    sendNewMessageEmail: (params) => sendNewMessageEmail(mailerTransport, params),
+    sendNewReviewEmail: (params) => sendNewReviewEmail(mailerTransport, params),
+  },
+});
 
 const app = createApp({
   db,
@@ -40,8 +58,8 @@ const app = createApp({
   webBaseUrl: config.webBaseUrl,
   uploadsDir: config.uploadsDir,
   cookieSecure: config.nodeEnv === "production",
-  sendBookingExpiredEmail: sendExpiredEmail,
-  sendBookingCompletedEmail: sendCompletedEmail,
+  sendResetEmail: (params) => sendPasswordResetEmail(mailerTransport, params),
+  notificationService,
 });
 
 const maintenanceJob = startPeriodicMaintenanceJob({
@@ -50,9 +68,7 @@ const maintenanceJob = startPeriodicMaintenanceJob({
     runMaintenanceOnce(
       {
         db,
-        webBaseUrl: config.webBaseUrl,
-        sendBookingExpiredEmail: sendExpiredEmail,
-        sendBookingCompletedEmail: sendCompletedEmail,
+        notificationService,
       },
       now,
     ),

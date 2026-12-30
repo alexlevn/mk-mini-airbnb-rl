@@ -9,6 +9,8 @@ import {
   type BookingStatus,
   type CancelPenaltyType,
   type CancellationPolicy,
+  type NotificationEvent,
+  type NotificationService,
 } from "@mini-airbnb/core";
 import {
   cancelHostBooking,
@@ -84,11 +86,7 @@ export interface ConfirmHostBookingResponseDto {
 
 export interface HostBookingRouteDeps {
   readonly db: DbInstance;
-  readonly webBaseUrl: string;
-  readonly sendBookingConfirmedEmail: SendBookingConfirmedEmailFn;
-  readonly sendBookingDeclinedEmail: SendBookingDeclinedEmailFn;
-  readonly sendBookingExpiredEmail: SendBookingExpiredEmailFn;
-  readonly sendBookingCancelledEmail: SendBookingCancelledEmailFn;
+  readonly notificationService: NotificationService;
   readonly confirmedDatesProvider?: ConfirmedDatesProvider;
   readonly now?: () => Date;
 }
@@ -233,12 +231,13 @@ export function hostBookingRoutes(deps: HostBookingRouteDeps): Hono<AppEnv> {
       return bookingId.response;
     }
 
+    const now = getNow();
     const result = await confirmHostBooking(
       deps.db,
       {
         bookingId: bookingId.id,
         hostId: authUser.id,
-        now: getNow(),
+        now,
       },
       deps.confirmedDatesProvider,
     );
@@ -251,8 +250,10 @@ export function hostBookingRoutes(deps: HostBookingRouteDeps): Hono<AppEnv> {
       case "expired": {
         if (result.expiredNotification !== null) {
           const notification = result.expiredNotification;
-          await deps.sendBookingExpiredEmail({
-            to: notification.guestEmail,
+          await deps.notificationService.dispatch({
+            type: "booking_expired",
+            recipientUserId: notification.guestId,
+            recipientEmail: notification.guestEmail,
             guestName: notification.guestName,
             listingTitle: notification.listingTitle,
             bookingId: notification.bookingId,
@@ -260,7 +261,7 @@ export function hostBookingRoutes(deps: HostBookingRouteDeps): Hono<AppEnv> {
             checkOut: notification.checkOut,
             nights: notification.nights,
             expiresAt: notification.expiresAt,
-            webBaseUrl: deps.webBaseUrl,
+            createdAt: now,
           });
         }
         return jsonError(c, 409, "BOOKING_EXPIRED", "This booking request has expired.", {});
@@ -291,10 +292,11 @@ export function hostBookingRoutes(deps: HostBookingRouteDeps): Hono<AppEnv> {
         );
       case "confirmed": {
         const confirmed = result.confirmedNotification;
-        let firstNotificationError: Error | null = null;
-        try {
-          await deps.sendBookingConfirmedEmail({
-            to: confirmed.guestEmail,
+        const events: NotificationEvent[] = [
+          {
+            type: "booking_confirmed",
+            recipientUserId: confirmed.guestId,
+            recipientEmail: confirmed.guestEmail,
             guestName: confirmed.guestName,
             hostName: confirmed.hostName,
             listingTitle: confirmed.listingTitle,
@@ -306,17 +308,13 @@ export function hostBookingRoutes(deps: HostBookingRouteDeps): Hono<AppEnv> {
             totalPriceCents: confirmed.totalPriceCents,
             fullAddress: confirmed.fullAddress,
             checkInInstructions: confirmed.checkInInstructions,
-            webBaseUrl: deps.webBaseUrl,
-          });
-        } catch (err) {
-          firstNotificationError =
-            err instanceof Error ? err : new Error("Failed to send booking confirmation email.");
-        }
-
-        for (const declined of result.autoDeclinedNotifications) {
-          try {
-            await deps.sendBookingDeclinedEmail({
-              to: declined.guestEmail,
+            createdAt: now,
+          },
+          ...result.autoDeclinedNotifications.map(
+            (declined): NotificationEvent => ({
+              type: "booking_declined",
+              recipientUserId: declined.guestId,
+              recipientEmail: declined.guestEmail,
               guestName: declined.guestName,
               listingTitle: declined.listingTitle,
               bookingId: declined.bookingId,
@@ -324,19 +322,12 @@ export function hostBookingRoutes(deps: HostBookingRouteDeps): Hono<AppEnv> {
               checkOut: declined.checkOut,
               nights: declined.nights,
               declineReason: declined.declineReason,
-              webBaseUrl: deps.webBaseUrl,
-            });
-          } catch (err) {
-            if (firstNotificationError === null) {
-              firstNotificationError =
-                err instanceof Error ? err : new Error("Failed to send booking decline email.");
-            }
-          }
-        }
+              createdAt: now,
+            }),
+          ),
+        ];
 
-        if (firstNotificationError !== null) {
-          throw firstNotificationError;
-        }
+        await deps.notificationService.dispatchBatch(events);
 
         const response: ConfirmHostBookingResponseDto = {
           booking: toHostBookingDetailDto(result.booking),
@@ -363,11 +354,12 @@ export function hostBookingRoutes(deps: HostBookingRouteDeps): Hono<AppEnv> {
       return mapParseBodyError(c, parsedBody);
     }
 
+    const now = getNow();
     const result = await declineHostBooking(deps.db, {
       bookingId: bookingId.id,
       hostId: authUser.id,
       reason: parsedBody.data.host_decline_reason ?? null,
-      now: getNow(),
+      now,
     });
 
     switch (result.kind) {
@@ -378,8 +370,10 @@ export function hostBookingRoutes(deps: HostBookingRouteDeps): Hono<AppEnv> {
       case "expired": {
         if (result.expiredNotification !== null) {
           const notification = result.expiredNotification;
-          await deps.sendBookingExpiredEmail({
-            to: notification.guestEmail,
+          await deps.notificationService.dispatch({
+            type: "booking_expired",
+            recipientUserId: notification.guestId,
+            recipientEmail: notification.guestEmail,
             guestName: notification.guestName,
             listingTitle: notification.listingTitle,
             bookingId: notification.bookingId,
@@ -387,7 +381,7 @@ export function hostBookingRoutes(deps: HostBookingRouteDeps): Hono<AppEnv> {
             checkOut: notification.checkOut,
             nights: notification.nights,
             expiresAt: notification.expiresAt,
-            webBaseUrl: deps.webBaseUrl,
+            createdAt: now,
           });
         }
         return jsonError(c, 409, "BOOKING_EXPIRED", "This booking request has expired.", {});
@@ -402,8 +396,10 @@ export function hostBookingRoutes(deps: HostBookingRouteDeps): Hono<AppEnv> {
         );
       case "declined": {
         const declined = result.declinedNotification;
-        await deps.sendBookingDeclinedEmail({
-          to: declined.guestEmail,
+        await deps.notificationService.dispatch({
+          type: "booking_declined",
+          recipientUserId: declined.guestId,
+          recipientEmail: declined.guestEmail,
           guestName: declined.guestName,
           listingTitle: declined.listingTitle,
           bookingId: declined.bookingId,
@@ -411,7 +407,7 @@ export function hostBookingRoutes(deps: HostBookingRouteDeps): Hono<AppEnv> {
           checkOut: declined.checkOut,
           nights: declined.nights,
           declineReason: declined.declineReason,
-          webBaseUrl: deps.webBaseUrl,
+          createdAt: now,
         });
 
         const response: HostBookingResponseDto = {
@@ -438,11 +434,12 @@ export function hostBookingRoutes(deps: HostBookingRouteDeps): Hono<AppEnv> {
       return mapParseBodyError(c, parsedBody);
     }
 
+    const now = getNow();
     const result = await cancelHostBooking(deps.db, {
       bookingId: bookingId.id,
       hostId: authUser.id,
       reason: parsedBody.data.cancel_reason,
-      now: getNow(),
+      now,
     });
 
     switch (result.kind) {
@@ -466,8 +463,10 @@ export function hostBookingRoutes(deps: HostBookingRouteDeps): Hono<AppEnv> {
         );
       case "cancelled": {
         const notification = result.cancelledNotification;
-        await deps.sendBookingCancelledEmail({
-          to: notification.guestEmail,
+        await deps.notificationService.dispatch({
+          type: "booking_cancelled",
+          recipientUserId: notification.guestId,
+          recipientEmail: notification.guestEmail,
           recipientName: notification.guestName,
           actorName: notification.hostName,
           cancelledBy: "host",
@@ -479,7 +478,7 @@ export function hostBookingRoutes(deps: HostBookingRouteDeps): Hono<AppEnv> {
           cancelReason: notification.cancelReason,
           cancelPenaltyType: null,
           cancelPenaltyCents: null,
-          webBaseUrl: deps.webBaseUrl,
+          createdAt: now,
         });
 
         const response: HostBookingResponseDto = {

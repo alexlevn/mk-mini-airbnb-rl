@@ -6,6 +6,7 @@ import {
   type BookingStatus,
   type ConversationRole,
   type NewMessageEmailParams,
+  type NotificationService,
 } from "@mini-airbnb/core";
 import {
   createOrOpenConversation,
@@ -101,8 +102,7 @@ export interface MarkConversationReadResponseDto {
 
 export interface ConversationRouteDeps {
   readonly db: DbInstance;
-  readonly webBaseUrl: string;
-  readonly sendNewMessageEmail: SendNewMessageEmailFn;
+  readonly notificationService: NotificationService;
   readonly now?: () => Date;
 }
 
@@ -395,8 +395,10 @@ export function conversationRoutes(deps: ConversationRouteDeps): Hono<AppEnv> {
         );
       case "sent": {
         const { emailNotification } = result;
-        await deps.sendNewMessageEmail({
-          to: emailNotification.recipientEmail,
+        await deps.notificationService.dispatch({
+          type: "new_message",
+          recipientUserId: emailNotification.recipientUserId,
+          recipientEmail: emailNotification.recipientEmail,
           recipientName: emailNotification.recipientName,
           senderName: emailNotification.senderName,
           senderRole: emailNotification.senderRole,
@@ -404,7 +406,7 @@ export function conversationRoutes(deps: ConversationRouteDeps): Hono<AppEnv> {
           conversationId: emailNotification.conversationId,
           messageBody: emailNotification.messageBody,
           sentAt: emailNotification.sentAt,
-          webBaseUrl: deps.webBaseUrl,
+          createdAt: emailNotification.sentAt,
         });
 
         const response: SendConversationMessageResponseDto = {

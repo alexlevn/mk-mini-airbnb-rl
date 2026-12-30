@@ -3,6 +3,7 @@ import { cors } from "hono/cors";
 import {
   DEFAULT_CONFIG,
   createMailerTransport,
+  createNotificationService,
   sendBookingCancelledEmail as sendBookingCancelledEmailViaTransport,
   sendBookingCompletedEmail as sendBookingCompletedEmailViaTransport,
   sendBookingConfirmedEmail as sendBookingConfirmedEmailViaTransport,
@@ -10,10 +11,17 @@ import {
   sendBookingExpiredEmail as sendBookingExpiredEmailViaTransport,
   sendBookingRequestEmail as sendBookingRequestEmailViaTransport,
   sendNewMessageEmail as sendNewMessageEmailViaTransport,
+  sendNewReviewEmail as sendNewReviewEmailViaTransport,
   sendPasswordResetEmail,
   type MailerConfig,
+  type NewReviewEmailParams,
+  type NotificationService,
 } from "@mini-airbnb/core";
-import type { ConfirmedDatesProvider, DbInstance } from "@mini-airbnb/db";
+import {
+  createNotification,
+  type ConfirmedDatesProvider,
+  type DbInstance,
+} from "@mini-airbnb/db";
 import { optionalUser, type AppEnv } from "./middleware/auth-guard.js";
 import { handleAppError, handleNotFound } from "./middleware/error-handler.js";
 import { authRoutes, type SendResetEmailFn } from "./routes/auth.js";
@@ -37,8 +45,11 @@ import {
   type SendBookingCompletedEmailFn,
 } from "./routes/internal.js";
 import { hostListingRoutes, publicListingRoutes } from "./routes/listings.js";
+import { notificationRoutes } from "./routes/notifications.js";
 import { profileRoutes, userProfileRoutes } from "./routes/profile.js";
 import { uploadRoutes } from "./routes/uploads.js";
+
+export type SendNewReviewEmailFn = (params: NewReviewEmailParams) => Promise<void>;
 
 export interface AppDeps {
   readonly db: DbInstance;
@@ -57,6 +68,8 @@ export interface AppDeps {
   readonly sendBookingCancelledEmail?: SendBookingCancelledEmailFn;
   readonly sendBookingCompletedEmail?: SendBookingCompletedEmailFn;
   readonly sendNewMessageEmail?: SendNewMessageEmailFn;
+  readonly sendNewReviewEmail?: SendNewReviewEmailFn;
+  readonly notificationService?: NotificationService;
   readonly confirmedDatesProvider?: ConfirmedDatesProvider;
   readonly now?: () => Date;
 }
@@ -76,15 +89,17 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
   const webBaseUrl = deps.webBaseUrl ?? DEFAULT_CONFIG.webBaseUrl;
   const uploadsDir = deps.uploadsDir ?? DEFAULT_CONFIG.uploadsDir;
   const cookieSecure = deps.cookieSecure ?? false;
-  const needsDefaultMailer =
-    !deps.sendResetEmail ||
-    !deps.sendBookingRequestEmail ||
-    !deps.sendBookingConfirmedEmail ||
-    !deps.sendBookingDeclinedEmail ||
-    !deps.sendBookingExpiredEmail ||
-    !deps.sendBookingCancelledEmail ||
-    !deps.sendBookingCompletedEmail ||
-    !deps.sendNewMessageEmail;
+  const needsDefaultNotificationMailer =
+    !deps.notificationService &&
+    (!deps.sendBookingRequestEmail ||
+      !deps.sendBookingConfirmedEmail ||
+      !deps.sendBookingDeclinedEmail ||
+      !deps.sendBookingExpiredEmail ||
+      !deps.sendBookingCancelledEmail ||
+      !deps.sendBookingCompletedEmail ||
+      !deps.sendNewMessageEmail ||
+      !deps.sendNewReviewEmail);
+  const needsDefaultMailer = !deps.sendResetEmail || needsDefaultNotificationMailer;
   const mailerTransport = needsDefaultMailer ? createMailerTransport(deps.mailerConfig) : null;
   const sendResetEmail: SendResetEmailFn =
     deps.sendResetEmail ??
@@ -149,6 +164,32 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
         throw new Error("Mailer transport is not configured.");
       }
       return sendNewMessageEmailViaTransport(mailerTransport, params);
+    });
+  const sendNewReviewEmail: SendNewReviewEmailFn =
+    deps.sendNewReviewEmail ??
+    ((params) => {
+      if (!mailerTransport) {
+        throw new Error("Mailer transport is not configured.");
+      }
+      return sendNewReviewEmailViaTransport(mailerTransport, params);
+    });
+  const notificationService: NotificationService =
+    deps.notificationService ??
+    createNotificationService({
+      createNotification: async (input) => {
+        await createNotification(deps.db, input);
+      },
+      webBaseUrl,
+      emailSenders: {
+        sendBookingRequestEmail,
+        sendBookingConfirmedEmail,
+        sendBookingDeclinedEmail,
+        sendBookingExpiredEmail,
+        sendBookingCancelledEmail,
+        sendBookingCompletedEmail,
+        sendNewMessageEmail,
+        sendNewReviewEmail,
+      },
     });
 
   app.use(
@@ -239,10 +280,7 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
     "/api/v1/bookings",
     bookingRoutes({
       db: deps.db,
-      webBaseUrl,
-      sendBookingRequestEmail,
-      sendBookingCancelledEmail,
-      sendBookingExpiredEmail,
+      notificationService,
       confirmedDatesProvider: deps.confirmedDatesProvider,
       now: deps.now,
     }),
@@ -252,11 +290,7 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
     "/api/v1/host/bookings",
     hostBookingRoutes({
       db: deps.db,
-      webBaseUrl,
-      sendBookingConfirmedEmail,
-      sendBookingDeclinedEmail,
-      sendBookingExpiredEmail,
-      sendBookingCancelledEmail,
+      notificationService,
       confirmedDatesProvider: deps.confirmedDatesProvider,
       now: deps.now,
     }),
@@ -266,8 +300,15 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
     "/api/v1/conversations",
     conversationRoutes({
       db: deps.db,
-      webBaseUrl,
-      sendNewMessageEmail,
+      notificationService,
+      now: deps.now,
+    }),
+  );
+
+  app.route(
+    "/api/v1/notifications",
+    notificationRoutes({
+      db: deps.db,
       now: deps.now,
     }),
   );
@@ -277,9 +318,7 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
     internalRoutes({
       db: deps.db,
       nodeEnv,
-      webBaseUrl,
-      sendBookingExpiredEmail,
-      sendBookingCompletedEmail,
+      notificationService,
       now: deps.now,
     }),
   );
