@@ -20,6 +20,7 @@ struct MainShellView: View {
     let onOpenHealthStatus: () -> Void
 
     private let listingRepository: any ListingRepository
+    private let calendarRepository: any CalendarRepository
 
     @State private var profileViewModel: ProfileViewModel
     @State private var selectedTab: MainShellTab
@@ -31,6 +32,7 @@ struct MainShellView: View {
         user: AuthUser,
         profileRepository: any ProfileRepository,
         listingRepository: any ListingRepository,
+        calendarRepository: any CalendarRepository,
         isSigningOut: Bool,
         authBannerError: String?,
         isAuthNetworkError: Bool,
@@ -41,6 +43,7 @@ struct MainShellView: View {
     ) {
         self.user = user
         self.listingRepository = listingRepository
+        self.calendarRepository = calendarRepository
         self.isSigningOut = isSigningOut
         self.authBannerError = authBannerError
         self.isAuthNetworkError = isAuthNetworkError
@@ -166,6 +169,7 @@ struct MainShellView: View {
         NavigationStack(path: $listingsPath) {
             HostListingsRoute(
                 listingRepository: listingRepository,
+                calendarRepository: calendarRepository,
                 navigationPath: $listingsPath,
                 header: {
                     ShellFeedbackSection(
@@ -726,6 +730,36 @@ private struct PreviewListingRepository: ListingRepository {
     }
 }
 
+private final class PreviewCalendarRepository: CalendarRepository, Sendable {
+    func fetchHostListingCalendar(
+        listingID: String,
+        month: String?
+    ) async throws -> HostCalendarMonthResponse {
+        HostCalendarMonthResponse(
+            listingID: listingID,
+            month: month ?? CalendarMonthMath.currentUtcMonth(),
+            days: []
+        )
+    }
+
+    func blockHostListingDates(
+        listingID: String,
+        startDate: String,
+        endDate: String,
+        reason: String?
+    ) async throws -> BlockDatesResponse {
+        BlockDatesResponse(listingID: listingID, blockedDates: [])
+    }
+
+    func unblockHostListingDates(
+        listingID: String,
+        startDate: String,
+        endDate: String
+    ) async throws -> UnblockDatesResponse {
+        UnblockDatesResponse(listingID: listingID, unblockedDates: [])
+    }
+}
+
 #Preview("Guest Shell - Light") {
     let previewUser = AuthUser(
         id: "usr-1",
@@ -742,6 +776,7 @@ private struct PreviewListingRepository: ListingRepository {
         user: previewUser,
         profileRepository: PreviewProfileRepository(user: previewUser),
         listingRepository: PreviewListingRepository(listings: []),
+        calendarRepository: PreviewCalendarRepository(),
         isSigningOut: false,
         authBannerError: nil,
         isAuthNetworkError: false,
@@ -769,6 +804,7 @@ private struct PreviewListingRepository: ListingRepository {
         user: previewUser,
         profileRepository: PreviewProfileRepository(user: previewUser),
         listingRepository: PreviewListingRepository(listings: []),
+        calendarRepository: PreviewCalendarRepository(),
         isSigningOut: false,
         authBannerError: nil,
         isAuthNetworkError: false,

@@ -5,6 +5,7 @@ import SwiftUI
 enum HostListingsDestination: Hashable {
     case create
     case edit(listingID: String)
+    case calendar(listingID: String, listingTitle: String)
 }
 
 struct HostListingsRoute<Header: View, Footer: View>: View {
@@ -15,11 +16,13 @@ struct HostListingsRoute<Header: View, Footer: View>: View {
     @Binding private var navigationPath: [HostListingsDestination]
 
     private let listingRepository: any ListingRepository
+    private let calendarRepository: any CalendarRepository
     @ViewBuilder private let header: () -> Header
     @ViewBuilder private let footer: () -> Footer
 
     init(
         listingRepository: any ListingRepository,
+        calendarRepository: any CalendarRepository,
         navigationPath: Binding<[HostListingsDestination]>,
         @ViewBuilder header: @escaping () -> Header,
         @ViewBuilder footer: @escaping () -> Footer
@@ -27,6 +30,7 @@ struct HostListingsRoute<Header: View, Footer: View>: View {
         _viewModel = State(initialValue: HostListingsViewModel(repository: listingRepository))
         _navigationPath = navigationPath
         self.listingRepository = listingRepository
+        self.calendarRepository = calendarRepository
         self.header = header
         self.footer = footer
     }
@@ -39,6 +43,9 @@ struct HostListingsRoute<Header: View, Footer: View>: View {
             },
             onSelectListing: { listingID in
                 navigationPath.append(.edit(listingID: listingID))
+            },
+            onOpenCalendar: { item in
+                navigationPath.append(.calendar(listingID: item.id, listingTitle: item.title))
             },
             onRefresh: {
                 enqueue(.loadListings)
@@ -79,6 +86,12 @@ struct HostListingsRoute<Header: View, Footer: View>: View {
                     onListingSaved: { savedListing in
                         viewModel.upsertListing(savedListing)
                     }
+                )
+            case .calendar(let listingID, let listingTitle):
+                HostCalendarRoute(
+                    repository: calendarRepository,
+                    listingID: listingID,
+                    listingTitle: listingTitle.isEmpty ? "Listing calendar" : listingTitle
                 )
             }
         }

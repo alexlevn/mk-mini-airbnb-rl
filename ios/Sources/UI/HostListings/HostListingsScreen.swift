@@ -47,6 +47,7 @@ struct HostListingsScreen<Header: View, Footer: View>: View {
     let state: HostListingsScreenState
     let onCreateListing: () -> Void
     let onSelectListing: (String) -> Void
+    let onOpenCalendar: (HostListingCardItem) -> Void
     let onRefresh: () -> Void
     let onRetry: () -> Void
     @ViewBuilder let header: () -> Header
@@ -107,7 +108,8 @@ struct HostListingsScreen<Header: View, Footer: View>: View {
                 ForEach(state.items) { item in
                     HostListingCard(
                         item: item,
-                        onSelect: { onSelectListing(item.id) }
+                        onEdit: { onSelectListing(item.id) },
+                        onOpenCalendar: { onOpenCalendar(item) }
                     )
                 }
             }
@@ -120,12 +122,14 @@ extension HostListingsScreen where Header == EmptyView, Footer == EmptyView {
         state: HostListingsScreenState,
         onCreateListing: @escaping () -> Void,
         onSelectListing: @escaping (String) -> Void,
+        onOpenCalendar: @escaping (HostListingCardItem) -> Void,
         onRefresh: @escaping () -> Void,
         onRetry: @escaping () -> Void
     ) {
         self.state = state
         self.onCreateListing = onCreateListing
         self.onSelectListing = onSelectListing
+        self.onOpenCalendar = onOpenCalendar
         self.onRefresh = onRefresh
         self.onRetry = onRetry
         self.header = { EmptyView() }
@@ -241,10 +245,11 @@ private struct HostListingsEmptyCard: View {
 
 private struct HostListingCard: View {
     let item: HostListingCardItem
-    let onSelect: () -> Void
+    let onEdit: () -> Void
+    let onOpenCalendar: () -> Void
 
     var body: some View {
-        Button(action: onSelect) {
+        VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 12) {
                 ListingCoverImage(url: item.coverPhotoURL)
 
@@ -266,28 +271,34 @@ private struct HostListingCard: View {
                         priceText
                         Spacer(minLength: 8)
                         photoCountLabel
-                        chevronIcon
                     }
 
                     VStack(alignment: .leading, spacing: 6) {
                         priceText
-                        HStack(spacing: 8) {
-                            photoCountLabel
-                            Spacer(minLength: 8)
-                            chevronIcon
-                        }
+                        photoCountLabel
                     }
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(16)
-            .background(AppTheme.Colors.cardSurface, in: AppTheme.Shapes.card)
-            .overlay(AppTheme.Shapes.card.stroke(AppTheme.Colors.border, lineWidth: 0.5))
-            .contentShape(AppTheme.Shapes.card)
+            .accessibilityElement(children: .combine)
+
+            Divider()
+
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) {
+                    editListingButton
+                    calendarButton
+                }
+
+                VStack(spacing: 8) {
+                    editListingButton
+                    calendarButton
+                }
+            }
         }
-        .buttonStyle(.plain)
-        .accessibilityElement(children: .combine)
-        .accessibilityHint("Opens listing editor")
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(16)
+        .background(AppTheme.Colors.cardSurface, in: AppTheme.Shapes.card)
+        .overlay(AppTheme.Shapes.card.stroke(AppTheme.Colors.border, lineWidth: 0.5))
     }
 
     private var titleBlock: some View {
@@ -323,11 +334,38 @@ private struct HostListingCard: View {
         .foregroundStyle(AppTheme.Colors.secondaryText)
     }
 
-    private var chevronIcon: some View {
-        Image(systemName: "chevron.right")
-            .font(AppTheme.Fonts.metricLabel)
-            .foregroundStyle(AppTheme.Colors.secondaryText)
-            .accessibilityHidden(true)
+    private var editListingButton: some View {
+        Button(action: onEdit) {
+            Label {
+                Text("Edit listing")
+                    .font(AppTheme.Fonts.buttonLabel)
+                    .lineLimit(1)
+            } icon: {
+                Image(systemName: "square.and.pencil")
+                    .accessibilityHidden(true)
+            }
+            .frame(maxWidth: .infinity, minHeight: 44)
+        }
+        .buttonStyle(.bordered)
+        .tint(AppTheme.Colors.accent)
+        .accessibilityHint("Opens listing editor for \(item.title)")
+    }
+
+    private var calendarButton: some View {
+        Button(action: onOpenCalendar) {
+            Label {
+                Text("Calendar")
+                    .font(AppTheme.Fonts.buttonLabel)
+                    .lineLimit(1)
+            } icon: {
+                Image(systemName: "calendar")
+                    .accessibilityHidden(true)
+            }
+            .frame(maxWidth: .infinity, minHeight: 44)
+        }
+        .buttonStyle(.borderedProminent)
+        .tint(AppTheme.Colors.accent)
+        .accessibilityHint("Opens availability calendar for \(item.title)")
     }
 }
 
@@ -519,6 +557,7 @@ private struct MissingFieldRowItem: Identifiable {
             ),
             onCreateListing: {},
             onSelectListing: { _ in },
+            onOpenCalendar: { _ in },
             onRefresh: {},
             onRetry: {}
         )
@@ -539,6 +578,7 @@ private struct MissingFieldRowItem: Identifiable {
             ),
             onCreateListing: {},
             onSelectListing: { _ in },
+            onOpenCalendar: { _ in },
             onRefresh: {},
             onRetry: {}
         )
