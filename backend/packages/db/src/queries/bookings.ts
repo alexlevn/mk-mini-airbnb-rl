@@ -98,6 +98,7 @@ export type ListHostBookingsFilters = ListBookingsFilters;
 
 export interface BookingConfirmedNotificationRecord {
   readonly bookingId: string;
+  readonly guestId: string;
   readonly guestEmail: string;
   readonly guestName: string;
   readonly hostName: string;
@@ -113,6 +114,7 @@ export interface BookingConfirmedNotificationRecord {
 
 export interface BookingDeclinedNotificationRecord {
   readonly bookingId: string;
+  readonly guestId: string;
   readonly guestEmail: string;
   readonly guestName: string;
   readonly listingTitle: string;
@@ -124,6 +126,7 @@ export interface BookingDeclinedNotificationRecord {
 
 export interface BookingExpiredNotificationRecord {
   readonly bookingId: string;
+  readonly guestId: string;
   readonly guestEmail: string;
   readonly guestName: string;
   readonly listingTitle: string;
@@ -135,6 +138,7 @@ export interface BookingExpiredNotificationRecord {
 
 export interface GuestCancelledBookingNotificationRecord {
   readonly bookingId: string;
+  readonly hostId: string;
   readonly hostEmail: string;
   readonly hostName: string;
   readonly guestName: string;
@@ -149,6 +153,7 @@ export interface GuestCancelledBookingNotificationRecord {
 
 export interface HostCancelledBookingNotificationRecord {
   readonly bookingId: string;
+  readonly guestId: string;
   readonly guestEmail: string;
   readonly guestName: string;
   readonly hostName: string;
@@ -161,6 +166,7 @@ export interface HostCancelledBookingNotificationRecord {
 
 export interface BookingCompletedNotificationRecord {
   readonly bookingId: string;
+  readonly guestId: string;
   readonly guestEmail: string;
   readonly guestName: string;
   readonly listingTitle: string;
@@ -403,6 +409,7 @@ async function buildExpiredNotification(
 
   return {
     bookingId: booking.id,
+    guestId: booking.guestId,
     guestEmail: guest.email,
     guestName: guest.fullName,
     listingTitle,
@@ -1075,6 +1082,7 @@ export async function confirmHostBooking(
 
       const confirmedNotification: BookingConfirmedNotificationRecord = {
         bookingId: confirmedRow.id,
+        guestId: confirmedRow.guestId,
         guestEmail: winningGuest.email,
         guestName: winningGuest.fullName,
         hostName: hostUser.fullName,
@@ -1096,6 +1104,7 @@ export async function confirmHostBooking(
           }
           return {
             bookingId: declinedRow.id,
+            guestId: declinedRow.guestId,
             guestEmail: declinedGuest.email,
             guestName: declinedGuest.fullName,
             listingTitle: listing.title,
@@ -1289,6 +1298,7 @@ export async function declineHostBooking(
       },
       declinedNotification: {
         bookingId: declinedRow.id,
+        guestId: declinedRow.guestId,
         guestEmail: guest.email,
         guestName: guest.fullName,
         listingTitle: listing.title,
@@ -1530,6 +1540,7 @@ export async function cancelGuestBooking(
       },
       cancelledNotification: {
         bookingId: cancelledRow.id,
+        hostId: hostUser.id,
         hostEmail: hostUser.email,
         hostName: hostUser.fullName,
         guestName: guestUser.fullName,
@@ -1679,6 +1690,7 @@ export async function cancelHostBooking(
       },
       cancelledNotification: {
         bookingId: cancelledRow.id,
+        guestId: cancelledRow.guestId,
         guestEmail: guestUser.email,
         guestName: guestUser.fullName,
         hostName: hostUser.fullName,
@@ -1753,6 +1765,7 @@ export async function expireOverduePendingBookings(
 
     return {
       bookingId: row.id,
+      guestId: row.guestId,
       guestEmail: guest.email,
       guestName: guest.fullName,
       listingTitle,
@@ -1834,6 +1847,7 @@ export async function completePastConfirmedBookings(
 
     return {
       bookingId: row.id,
+      guestId: row.guestId,
       guestEmail: guest.email,
       guestName: guest.fullName,
       listingTitle,

@@ -4,6 +4,8 @@ import type {
   CancellationPolicy,
   ListingAmenity,
   ListingStatus,
+  NotificationReferenceType,
+  NotificationType,
   PropertyType,
 } from "@mini-airbnb/core";
 import { sql } from "drizzle-orm";
@@ -375,6 +377,51 @@ export const messages = pgTable(
   ],
 );
 
+export const notifications = pgTable(
+  "notifications",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    type: text("type").$type<NotificationType>().notNull(),
+    title: text("title").notNull(),
+    body: text("body").notNull(),
+    referenceType: text("reference_type")
+      .$type<NotificationReferenceType>()
+      .notNull(),
+    referenceId: uuid("reference_id").notNull(),
+    readAt: timestamp("read_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    check(
+      "notifications_type_check",
+      sql`${table.type} IN ('booking_requested', 'booking_confirmed', 'booking_declined', 'booking_cancelled', 'booking_expired', 'booking_completed', 'new_message', 'new_review')`,
+    ),
+    check(
+      "notifications_title_length_check",
+      sql`length(btrim(${table.title})) >= 1 AND length(${table.title}) <= 160`,
+    ),
+    check(
+      "notifications_body_length_check",
+      sql`length(btrim(${table.body})) >= 1 AND length(${table.body}) <= 500`,
+    ),
+    check(
+      "notifications_reference_type_check",
+      sql`${table.referenceType} IN ('booking', 'conversation', 'listing')`,
+    ),
+    index("notifications_user_created_id_idx").on(
+      table.userId,
+      table.createdAt,
+      table.id,
+    ),
+    index("notifications_user_read_idx").on(table.userId, table.readAt),
+  ],
+);
+
 export type UserRow = typeof users.$inferSelect;
 export type NewUserRow = typeof users.$inferInsert;
 export type SessionRow = typeof sessions.$inferSelect;
@@ -393,3 +440,5 @@ export type ConversationRow = typeof conversations.$inferSelect;
 export type NewConversationRow = typeof conversations.$inferInsert;
 export type MessageRow = typeof messages.$inferSelect;
 export type NewMessageRow = typeof messages.$inferInsert;
+export type NotificationRow = typeof notifications.$inferSelect;
+export type NewNotificationRow = typeof notifications.$inferInsert;

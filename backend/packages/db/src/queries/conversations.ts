@@ -44,6 +44,7 @@ export interface ConversationSummaryRecord {
 }
 
 export interface ConversationEmailNotificationRecord {
+  readonly recipientUserId: string;
   readonly recipientEmail: string;
   readonly recipientName: string;
   readonly senderName: string;
@@ -647,6 +648,7 @@ export async function sendMessageInConversation(
       message: createdMessage,
       conversation: summary,
       emailNotification: {
+        recipientUserId: recipientRow.id,
         recipientEmail: recipientRow.email,
         recipientName: recipientRow.fullName,
         senderName: senderRow.fullName,
