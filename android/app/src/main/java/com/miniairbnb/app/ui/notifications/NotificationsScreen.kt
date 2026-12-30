@@ -186,7 +186,7 @@ fun NotificationsScreen(
                         NotificationsErrorBanner(
                             message = errorMessage,
                             isNetworkError = uiState.isNetworkError,
-                            showRetry = uiState.canRetry || uiState.isNetworkError,
+                            showRetry = uiState.canRetry,
                             isRetrying = isBusy,
                             onRetry = onRetry
                         )
@@ -317,7 +317,9 @@ private fun NotificationsControlsSection(
                 } else {
                     MaterialTheme.colorScheme.onSurfaceVariant
                 },
-                modifier = Modifier.align(Alignment.CenterVertically)
+                modifier = Modifier
+                    .align(Alignment.CenterVertically)
+                    .padding(end = 12.dp)
             )
 
             OutlinedButton(
@@ -400,9 +402,7 @@ private fun NotificationCard(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .semantics(mergeDescendants = true) {},
+                modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Row(
@@ -483,7 +483,7 @@ private fun NotificationCard(
                 Row(
                     modifier = Modifier
                         .align(Alignment.CenterVertically)
-                        .semantics(mergeDescendants = true) {},
+                        .padding(end = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {

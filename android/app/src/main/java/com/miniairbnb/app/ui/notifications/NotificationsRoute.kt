@@ -45,8 +45,13 @@ fun NotificationsRoute(
         } else if (!viewModel.uiState.value.hasLoaded && viewModel.uiState.value.bannerError == null) {
             viewModel.loadInitialIfNeeded()
         }
-        // Polling cancels automatically when NotificationsRoute leaves composition or userId changes.
-        viewModel.runListPollingLoop()
+    }
+
+    // Cancel polling on exit or 401, and resume automatically if a manual refresh recovers the session.
+    LaunchedEffect(userId, uiState.isUnauthorized) {
+        if (!uiState.isUnauthorized) {
+            viewModel.runListPollingLoop()
+        }
     }
 
     NotificationsScreen(
