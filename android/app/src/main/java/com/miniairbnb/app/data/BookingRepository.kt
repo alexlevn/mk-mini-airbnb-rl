@@ -237,6 +237,10 @@ class RemoteBookingRepository(
         } else {
             null
         }
+        // Check-in instructions are never unlocked without the full address.
+        if (normalizedFullAddress == null && normalizedCheckInInstructions != null) {
+            return null
+        }
 
         return GuestBookingDetail(
             id = id,

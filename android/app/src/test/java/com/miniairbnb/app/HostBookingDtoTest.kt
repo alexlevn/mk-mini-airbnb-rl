@@ -345,6 +345,19 @@ class HostBookingDtoTest {
         )
         val blankAddress = repository.fetchGuestBookingDetail(sampleBookingId)
         assertEquals("INVALID_RESPONSE", (blankAddress as BookingResult.ApiError).code)
+
+        // Confirmed booking with check-in instructions but missing full_address is rejected.
+        fakeBookingApi.detailResponse = Response.success(
+            BookingRequestResponseDto(
+                sampleGuestBookingDetailDto.copy(
+                    status = "confirmed",
+                    fullAddress = null,
+                    checkInInstructions = "Keypad code 4821"
+                )
+            )
+        )
+        val instructionsWithoutAddress = repository.fetchGuestBookingDetail(sampleBookingId)
+        assertEquals("INVALID_RESPONSE", (instructionsWithoutAddress as BookingResult.ApiError).code)
     }
 
     @Test
