@@ -6,15 +6,23 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { UserAvatar } from "@/components/user-avatar";
 import {
+  BOOKING_STATUS_GROUPS,
+  BOOKING_STATUS_GROUP_LABELS,
   BOOKING_STATUS_LABELS,
+  CANCEL_PENALTY_TYPE_LABELS,
+  MAX_CANCEL_REASON_LENGTH,
   MAX_HOST_DECLINE_REASON_LENGTH,
+  cancelHostBooking,
   confirmHostBooking,
+  countBookingsByGroup,
   declineHostBooking,
   declineHostBookingInputSchema,
   extractUnavailableDates,
   fetchHostBookings,
   findOverlappingPendingBookingIds,
   formatUtcDateTime,
+  hostCancelBookingInputSchema,
+  matchesBookingStatusGroup,
 } from "@/lib/api/bookings";
 import { isAbortError } from "@/lib/api/health";
 import {
@@ -23,7 +31,12 @@ import {
   resolveListingPhotoSrc,
 } from "@/lib/api/listings";
 import { formatIsoDate, formatUsdCents } from "@/lib/format";
-import type { BookingStatus, HostBookingDetail } from "@/types/api";
+import { useHydrated } from "@/lib/hooks/use-hydrated";
+import type {
+  BookingStatus,
+  BookingStatusGroup,
+  HostBookingDetail,
+} from "@/types/api";
 
 interface HostBookingsWorkspaceProps {
   apiBaseUrl: string;
@@ -31,7 +44,7 @@ interface HostBookingsWorkspaceProps {
   initialError: string | null;
 }
 
-type HostBookingFilter = "all" | "pending" | "confirmed" | "past";
+type HostBookingFilter = "all" | BookingStatusGroup;
 
 interface BookingsOverride {
   baseBookings: HostBookingDetail[];
@@ -42,11 +55,13 @@ interface BookingsOverride {
 
 type PendingAction =
   | { kind: "confirm"; bookingId: string }
-  | { kind: "decline"; bookingId: string };
+  | { kind: "decline"; bookingId: string }
+  | { kind: "cancel"; bookingId: string };
 
 type RetryableAction =
   | { kind: "confirm"; booking: HostBookingDetail }
-  | { kind: "decline"; booking: HostBookingDetail; reason: string };
+  | { kind: "decline"; booking: HostBookingDetail; reason: string }
+  | { kind: "cancel"; booking: HostBookingDetail; reason: string };
 
 interface ActionAlertState {
   title: string;
@@ -70,13 +85,30 @@ const LOAD_ERROR_MESSAGE =
 const ACTION_NETWORK_ERROR_MESSAGE =
   "Unable to reach the local Mini-airbnb API. Check that the server is running and try again.";
 
-const PAST_STATUSES = new Set<BookingStatus>([
-  "declined",
-  "expired",
-  "cancelled_by_guest",
-  "cancelled_by_host",
-  "completed",
-]);
+const EMPTY_STATE_COPY: Readonly<
+  Record<HostBookingFilter, { heading: string; body: string }>
+> = {
+  all: {
+    heading: "No booking requests yet",
+    body: "When guests request to stay at one of your published listings, their requests will appear here for approval.",
+  },
+  pending: {
+    heading: "No pending requests",
+    body: "You are all caught up. New guest requests will appear here awaiting your confirmation or decline.",
+  },
+  upcoming: {
+    heading: "No upcoming stays",
+    body: "Confirmed stays will appear here with guest details, locked-in pricing, and dates.",
+  },
+  completed: {
+    heading: "No completed stays yet",
+    body: "Completed stays will appear here once a confirmed guest stay passes its check-out date.",
+  },
+  cancelled: {
+    heading: "No cancelled or past requests",
+    body: "Declined, expired, and cancelled bookings will appear here.",
+  },
+};
 
 function safeFormatIsoDate(isoDate: string): string {
   try {
@@ -96,22 +128,6 @@ function safeFormatUtcDateTime(isoTimestamp: string): string {
 
 function formatPlural(count: number, singular: string, plural: string): string {
   return count === 1 ? `1 ${singular}` : `${count} ${plural}`;
-}
-
-function matchesFilter(
-  booking: HostBookingDetail,
-  filter: HostBookingFilter,
-): boolean {
-  if (filter === "all") {
-    return true;
-  }
-  if (filter === "pending") {
-    return booking.status === "pending";
-  }
-  if (filter === "confirmed") {
-    return booking.status === "confirmed";
-  }
-  return PAST_STATUSES.has(booking.status);
 }
 
 function buildConflictAlertMessage(
@@ -164,6 +180,7 @@ export function HostBookingsWorkspace({
   initialError,
 }: HostBookingsWorkspaceProps) {
   const router = useRouter();
+  const isHydrated = useHydrated();
   const [override, setOverride] = useState<BookingsOverride | null>(null);
   const [activeFilter, setActiveFilter] = useState<HostBookingFilter>("all");
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -181,19 +198,37 @@ export function HostBookingsWorkspace({
   const [declineValidationError, setDeclineValidationError] = useState<
     string | null
   >(null);
+  const [cancellingBookingId, setCancellingBookingId] = useState<string | null>(
+    null,
+  );
+  const [cancelReason, setCancelReason] = useState("");
+  const [cancelValidationError, setCancelValidationError] = useState<
+    string | null
+  >(null);
   const [failedImageUrls, setFailedImageUrls] = useState<
     Readonly<Record<string, true>>
   >({});
 
-  // Ref locks prevent same-render double clicks; sequence counters drop superseded refresh responses.
+  // Ref locks prevent same-render double clicks; sequence counters drop superseded responses.
   const refreshLockRef = useRef(false);
   const actionLockRef = useRef(false);
   const refreshAbortRef = useRef<AbortController | null>(null);
   const actionAbortRef = useRef<AbortController | null>(null);
   const refreshSeqRef = useRef(0);
+  const actionSeqRef = useRef(0);
+  const allTabButtonRef = useRef<HTMLButtonElement | null>(null);
   const statusBannerRef = useRef<HTMLDivElement | null>(null);
   const alertBannerRef = useRef<HTMLDivElement | null>(null);
   const declineTriggerRefs = useRef<Map<string, HTMLButtonElement | null>>(
+    new Map(),
+  );
+  const declineReasonInputRefs = useRef<
+    Map<string, HTMLTextAreaElement | null>
+  >(new Map());
+  const cancelTriggerRefs = useRef<Map<string, HTMLButtonElement | null>>(
+    new Map(),
+  );
+  const cancelReasonInputRefs = useRef<Map<string, HTMLTextAreaElement | null>>(
     new Map(),
   );
 
@@ -206,13 +241,17 @@ export function HostBookingsWorkspace({
 
   useEffect(() => {
     return () => {
+      refreshSeqRef.current += 1;
       refreshAbortRef.current?.abort();
+      refreshLockRef.current = false;
+      actionSeqRef.current += 1;
       actionAbortRef.current?.abort();
+      actionLockRef.current = false;
     };
   }, []);
 
   useEffect(() => {
-    // Move keyboard focus explicitly when Confirm/Decline buttons unmount after an action succeeds.
+    // Move keyboard focus explicitly when Confirm/Decline/Cancel controls unmount after an action succeeds.
     if (statusFocusCount > 0) {
       statusBannerRef.current?.focus();
     }
@@ -230,26 +269,7 @@ export function HostBookingsWorkspace({
     setAlertFocusCount((count) => count + 1);
   }
 
-  const filterCounts = useMemo(() => {
-    let pending = 0;
-    let confirmed = 0;
-    let past = 0;
-    for (const booking of bookings) {
-      if (booking.status === "pending") {
-        pending += 1;
-      } else if (booking.status === "confirmed") {
-        confirmed += 1;
-      } else {
-        past += 1;
-      }
-    }
-    return {
-      all: bookings.length,
-      pending,
-      confirmed,
-      past,
-    };
-  }, [bookings]);
+  const groupCounts = useMemo(() => countBookingsByGroup(bookings), [bookings]);
 
   const overlappingPendingIds = useMemo(
     () => findOverlappingPendingBookingIds(bookings),
@@ -257,7 +277,12 @@ export function HostBookingsWorkspace({
   );
 
   const visibleBookings = useMemo(
-    () => bookings.filter((booking) => matchesFilter(booking, activeFilter)),
+    () =>
+      activeFilter === "all"
+        ? bookings
+        : bookings.filter((booking) =>
+            matchesBookingStatusGroup(booking.status, activeFilter),
+          ),
     [bookings, activeFilter],
   );
 
@@ -281,11 +306,26 @@ export function HostBookingsWorkspace({
       }
 
       if (result.ok) {
+        const refreshedById = new Map(
+          result.data.bookings.map((item) => [item.id, item]),
+        );
         setOverride({
           baseBookings: initialBookings,
           baseError: initialError,
           bookings: result.data.bookings,
           error: null,
+        });
+        setDecliningBookingId((current) => {
+          if (current && refreshedById.get(current)?.status === "pending") {
+            return current;
+          }
+          return null;
+        });
+        setCancellingBookingId((current) => {
+          if (current && refreshedById.get(current)?.status === "confirmed") {
+            return current;
+          }
+          return null;
         });
         if (options.clearActionFeedback) {
           setActionAlert(null);
@@ -354,12 +394,17 @@ export function HostBookingsWorkspace({
     actionAbortRef.current?.abort();
     const controller = new AbortController();
     actionAbortRef.current = controller;
+    const actionSeq = ++actionSeqRef.current;
 
     try {
       const result = await confirmHostBooking(booking.id, {
         baseUrl: apiBaseUrl,
         signal: controller.signal,
       });
+
+      if (actionSeq !== actionSeqRef.current) {
+        return;
+      }
 
       if (result.ok) {
         const updatedBookings = bookings.map((item) =>
@@ -374,6 +419,9 @@ export function HostBookingsWorkspace({
         setDecliningBookingId(null);
         setDeclineReason("");
         setDeclineValidationError(null);
+        setCancellingBookingId(null);
+        setCancelReason("");
+        setCancelValidationError(null);
 
         const autoDeclinedSuffix =
           result.data.auto_declined_count > 0
@@ -427,7 +475,10 @@ export function HostBookingsWorkspace({
         retryAction: null,
       });
     } catch (error) {
-      if (!isAbortError(error, controller.signal)) {
+      if (
+        !isAbortError(error, controller.signal) &&
+        actionSeq === actionSeqRef.current
+      ) {
         showActionAlert({
           title: "Unable to confirm booking",
           message: ACTION_NETWORK_ERROR_MESSAGE,
@@ -435,8 +486,10 @@ export function HostBookingsWorkspace({
         });
       }
     } finally {
-      actionLockRef.current = false;
-      setPendingAction(null);
+      if (actionSeq === actionSeqRef.current) {
+        actionLockRef.current = false;
+        setPendingAction(null);
+      }
     }
   }
 
@@ -470,6 +523,7 @@ export function HostBookingsWorkspace({
     actionAbortRef.current?.abort();
     const controller = new AbortController();
     actionAbortRef.current = controller;
+    const actionSeq = ++actionSeqRef.current;
 
     try {
       const result = await declineHostBooking(
@@ -480,6 +534,10 @@ export function HostBookingsWorkspace({
           signal: controller.signal,
         },
       );
+
+      if (actionSeq !== actionSeqRef.current) {
+        return;
+      }
 
       if (result.ok) {
         const updatedBookings = bookings.map((item) =>
@@ -494,6 +552,9 @@ export function HostBookingsWorkspace({
         setDecliningBookingId(null);
         setDeclineReason("");
         setDeclineValidationError(null);
+        setCancellingBookingId(null);
+        setCancelReason("");
+        setCancelValidationError(null);
         setStatusMessage(
           `Booking request from ${booking.guest.full_name} was declined.`,
         );
@@ -535,6 +596,7 @@ export function HostBookingsWorkspace({
         });
         setDecliningBookingId(null);
         setDeclineReason("");
+        setDeclineValidationError(null);
         await syncHostBookings(bookings, { clearActionFeedback: false });
         return;
       }
@@ -545,7 +607,10 @@ export function HostBookingsWorkspace({
         retryAction: null,
       });
     } catch (error) {
-      if (!isAbortError(error, controller.signal)) {
+      if (
+        !isAbortError(error, controller.signal) &&
+        actionSeq === actionSeqRef.current
+      ) {
         showActionAlert({
           title: "Unable to decline booking",
           message: ACTION_NETWORK_ERROR_MESSAGE,
@@ -553,27 +618,202 @@ export function HostBookingsWorkspace({
         });
       }
     } finally {
-      actionLockRef.current = false;
-      setPendingAction(null);
+      if (actionSeq === actionSeqRef.current) {
+        actionLockRef.current = false;
+        setPendingAction(null);
+      }
+    }
+  }
+
+  async function handleCancelBooking(
+    booking: HostBookingDetail,
+    rawReason: string,
+  ) {
+    if (actionLockRef.current) {
+      return;
+    }
+
+    const parsedInput = hostCancelBookingInputSchema.safeParse({
+      cancel_reason: rawReason,
+    });
+    if (!parsedInput.success) {
+      const firstError =
+        parsedInput.error.issues[0]?.message ??
+        "Please provide a reason for cancelling this confirmed booking.";
+      setCancelValidationError(firstError);
+      return;
+    }
+
+    actionLockRef.current = true;
+    setPendingAction({ kind: "cancel", bookingId: booking.id });
+    setCancelValidationError(null);
+    setActionAlert(null);
+    setStatusMessage(null);
+
+    refreshSeqRef.current += 1;
+    refreshAbortRef.current?.abort();
+
+    actionAbortRef.current?.abort();
+    const controller = new AbortController();
+    actionAbortRef.current = controller;
+    const actionSeq = ++actionSeqRef.current;
+
+    try {
+      const result = await cancelHostBooking(
+        booking.id,
+        { cancel_reason: parsedInput.data.cancel_reason },
+        {
+          baseUrl: apiBaseUrl,
+          signal: controller.signal,
+        },
+      );
+
+      if (actionSeq !== actionSeqRef.current) {
+        return;
+      }
+
+      if (result.ok) {
+        const updatedBookings = bookings.map((item) =>
+          item.id === result.data.booking.id ? result.data.booking : item,
+        );
+        setOverride({
+          baseBookings: initialBookings,
+          baseError: initialError,
+          bookings: updatedBookings,
+          error: null,
+        });
+        setCancellingBookingId(null);
+        setCancelReason("");
+        setCancelValidationError(null);
+        setDecliningBookingId(null);
+        setDeclineReason("");
+        setDeclineValidationError(null);
+        setStatusMessage(
+          `Confirmed booking for ${booking.guest.full_name} was cancelled and those dates are now available.`,
+        );
+        setStatusFocusCount((count) => count + 1);
+
+        // Re-read the full list so tab counts and server state stay exact.
+        await syncHostBookings(updatedBookings, { clearActionFeedback: false });
+        return;
+      }
+
+      if (result.kind === "api" && result.status === 401) {
+        router.refresh();
+        return;
+      }
+
+      if (result.kind === "network") {
+        showActionAlert({
+          title: "Unable to cancel booking",
+          message: result.message,
+          retryAction: { kind: "cancel", booking, reason: rawReason },
+        });
+        return;
+      }
+
+      if (result.status === 400 && result.fieldErrors.cancel_reason) {
+        setCancelValidationError(result.fieldErrors.cancel_reason);
+        return;
+      }
+
+      if (result.status === 409) {
+        const alertInfo = buildConflictAlertMessage(
+          result.code,
+          result.message,
+          result.details,
+        );
+        showActionAlert({
+          title: alertInfo.title,
+          message: alertInfo.message,
+          retryAction: null,
+        });
+        setCancellingBookingId(null);
+        setCancelReason("");
+        setCancelValidationError(null);
+        await syncHostBookings(bookings, { clearActionFeedback: false });
+        return;
+      }
+
+      showActionAlert({
+        title: "Unable to cancel booking",
+        message: result.message,
+        retryAction: null,
+      });
+    } catch (error) {
+      if (
+        !isAbortError(error, controller.signal) &&
+        actionSeq === actionSeqRef.current
+      ) {
+        showActionAlert({
+          title: "Unable to cancel booking",
+          message: ACTION_NETWORK_ERROR_MESSAGE,
+          retryAction: { kind: "cancel", booking, reason: rawReason },
+        });
+      }
+    } finally {
+      if (actionSeq === actionSeqRef.current) {
+        actionLockRef.current = false;
+        setPendingAction(null);
+      }
     }
   }
 
   function handleOpenDeclineForm(bookingId: string) {
-    if (pendingAction !== null) {
+    if (actionLockRef.current || pendingAction !== null) {
       return;
     }
     setActionAlert(null);
+    // Keep Decline and Cancel forms mutually exclusive across all cards.
+    setCancellingBookingId(null);
+    setCancelReason("");
+    setCancelValidationError(null);
     setDecliningBookingId(bookingId);
     setDeclineReason("");
     setDeclineValidationError(null);
+    requestAnimationFrame(() => {
+      declineReasonInputRefs.current.get(bookingId)?.focus();
+    });
   }
 
   function handleCancelDeclineForm(bookingId: string) {
+    if (actionLockRef.current || pendingAction !== null) {
+      return;
+    }
     setDecliningBookingId(null);
     setDeclineReason("");
     setDeclineValidationError(null);
     requestAnimationFrame(() => {
       declineTriggerRefs.current.get(bookingId)?.focus();
+    });
+  }
+
+  function handleOpenCancelForm(bookingId: string) {
+    if (actionLockRef.current || pendingAction !== null) {
+      return;
+    }
+    setActionAlert(null);
+    // Keep Decline and Cancel forms mutually exclusive across all cards.
+    setDecliningBookingId(null);
+    setDeclineReason("");
+    setDeclineValidationError(null);
+    setCancellingBookingId(bookingId);
+    setCancelReason("");
+    setCancelValidationError(null);
+    requestAnimationFrame(() => {
+      cancelReasonInputRefs.current.get(bookingId)?.focus();
+    });
+  }
+
+  function handleKeepConfirmedBooking(bookingId: string) {
+    if (actionLockRef.current || pendingAction !== null) {
+      return;
+    }
+    setCancellingBookingId(null);
+    setCancelReason("");
+    setCancelValidationError(null);
+    requestAnimationFrame(() => {
+      cancelTriggerRefs.current.get(bookingId)?.focus();
     });
   }
 
@@ -584,32 +824,13 @@ export function HostBookingsWorkspace({
     label: string;
     count: number;
   }> = [
-    { id: "all", label: "All", count: filterCounts.all },
-    { id: "pending", label: "Pending", count: filterCounts.pending },
-    { id: "confirmed", label: "Confirmed", count: filterCounts.confirmed },
-    { id: "past", label: "Past", count: filterCounts.past },
+    { id: "all", label: "All", count: groupCounts.all },
+    ...BOOKING_STATUS_GROUPS.map((group) => ({
+      id: group,
+      label: BOOKING_STATUS_GROUP_LABELS[group],
+      count: groupCounts[group],
+    })),
   ];
-
-  const emptyStateCopy: Readonly<
-    Record<HostBookingFilter, { heading: string; body: string }>
-  > = {
-    all: {
-      heading: "No booking requests yet",
-      body: "When guests request to stay at one of your published listings, their requests will appear here for approval.",
-    },
-    pending: {
-      heading: "No pending requests",
-      body: "You are all caught up. New guest requests will appear here awaiting your confirmation or decline.",
-    },
-    confirmed: {
-      heading: "No confirmed bookings yet",
-      body: "Confirmed stays will appear here with guest details, locked-in pricing, and dates.",
-    },
-    past: {
-      heading: "No past or declined requests",
-      body: "Declined, expired, cancelled, and completed bookings will appear here.",
-    },
-  };
 
   return (
     <section aria-label="Host booking requests" className="space-y-5">
@@ -624,8 +845,10 @@ export function HostBookingsWorkspace({
             return (
               <button
                 key={tab.id}
+                ref={tab.id === "all" ? allTabButtonRef : undefined}
                 type="button"
                 aria-pressed={isActive}
+                disabled={!isHydrated}
                 onClick={() => {
                   setActiveFilter(tab.id);
                 }}
@@ -655,8 +878,8 @@ export function HostBookingsWorkspace({
           onClick={() => {
             void handleRefresh();
           }}
-          disabled={isRefreshing || isBusy}
-          className="inline-flex min-h-11 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-border bg-surface-elevated px-4 py-2 text-sm font-semibold text-ink transition-colors hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-60"
+          disabled={!isHydrated || isRefreshing || isBusy}
+          className={`inline-flex min-h-11 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-border bg-surface-elevated px-4 py-2 text-sm font-semibold text-ink transition-colors hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${isRefreshing || isBusy ? "cursor-not-allowed opacity-60" : ""}`}
         >
           {isRefreshing ? "Refreshing..." : "Refresh"}
         </button>
@@ -694,12 +917,14 @@ export function HostBookingsWorkspace({
                 }
                 if (retry.kind === "confirm") {
                   void handleConfirmBooking(retry.booking);
-                } else {
+                } else if (retry.kind === "decline") {
                   void handleDeclineBooking(retry.booking, retry.reason);
+                } else {
+                  void handleCancelBooking(retry.booking, retry.reason);
                 }
               }}
-              disabled={isBusy}
-              className="inline-flex min-h-11 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-danger-border bg-surface-elevated px-4 py-2 text-sm font-semibold text-danger transition-colors hover:bg-danger-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-60"
+              disabled={!isHydrated || isBusy}
+              className={`inline-flex min-h-11 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-danger-border bg-surface-elevated px-4 py-2 text-sm font-semibold text-danger transition-colors hover:bg-danger-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${isBusy ? "cursor-not-allowed opacity-60" : ""}`}
             >
               {isBusy ? "Retrying..." : "Retry"}
             </button>
@@ -721,8 +946,8 @@ export function HostBookingsWorkspace({
             onClick={() => {
               void handleRefresh();
             }}
-            disabled={isRefreshing || isBusy}
-            className="inline-flex min-h-11 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-danger-border bg-surface-elevated px-4 py-2 text-sm font-semibold text-danger transition-colors hover:bg-danger-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-60"
+            disabled={!isHydrated || isRefreshing || isBusy}
+            className={`inline-flex min-h-11 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-danger-border bg-surface-elevated px-4 py-2 text-sm font-semibold text-danger transition-colors hover:bg-danger-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${isRefreshing || isBusy ? "cursor-not-allowed opacity-60" : ""}`}
           >
             {isRefreshing ? "Retrying..." : "Retry"}
           </button>
@@ -732,21 +957,36 @@ export function HostBookingsWorkspace({
       {!loadError && visibleBookings.length === 0 ? (
         <div className="rounded-2xl border border-border bg-surface-elevated p-6 sm:p-8">
           <h2 className="text-lg font-semibold text-ink">
-            {emptyStateCopy[activeFilter].heading}
+            {EMPTY_STATE_COPY[activeFilter].heading}
           </h2>
           <p className="mt-1.5 max-w-xl text-sm leading-relaxed text-ink-muted">
-            {emptyStateCopy[activeFilter].body}
+            {EMPTY_STATE_COPY[activeFilter].body}
           </p>
-          {activeFilter === "all" ? (
-            <div className="mt-5">
+          <div className="mt-5">
+            {activeFilter === "all" || bookings.length === 0 ? (
               <Link
                 href="/host"
                 className="inline-flex min-h-11 items-center justify-center rounded-xl bg-accent px-4 py-2.5 text-sm font-semibold text-accent-ink transition-colors hover:bg-accent-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
               >
                 Manage listings
               </Link>
-            </div>
-          ) : null}
+            ) : (
+              <button
+                type="button"
+                disabled={!isHydrated}
+                onClick={() => {
+                  setActiveFilter("all");
+                  // Move focus explicitly because the empty-state button unmounts when switching back to All.
+                  requestAnimationFrame(() => {
+                    allTabButtonRef.current?.focus();
+                  });
+                }}
+                className="inline-flex min-h-11 cursor-pointer items-center justify-center rounded-xl border border-border bg-surface px-4 py-2.5 text-sm font-semibold text-ink transition-colors hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+              >
+                Show all bookings
+              </button>
+            )}
+          </div>
         </div>
       ) : null}
 
@@ -767,9 +1007,18 @@ export function HostBookingsWorkspace({
             const isDecliningThis =
               pendingAction?.kind === "decline" &&
               pendingAction.bookingId === booking.id;
+            const isCancellingThis =
+              pendingAction?.kind === "cancel" &&
+              pendingAction.bookingId === booking.id;
             const isDeclineFormOpen =
               booking.status === "pending" && decliningBookingId === booking.id;
+            const isCancelFormOpen =
+              booking.status === "confirmed" &&
+              cancellingBookingId === booking.id;
             const reasonFieldId = `decline-reason-${booking.id}`;
+            const cancelHeadingId = `cancel-confirmed-heading-${booking.id}`;
+            const cancelReasonFieldId = `host-cancel-reason-${booking.id}`;
+            const cancelErrorId = `host-cancel-error-${booking.id}`;
 
             return (
               <li key={booking.id}>
@@ -880,6 +1129,31 @@ export function HostBookingsWorkspace({
                           </p>
                         ) : null}
 
+                        {booking.cancelled_at ? (
+                          <p className="text-xs font-medium text-danger">
+                            Cancelled{" "}
+                            {safeFormatUtcDateTime(booking.cancelled_at)}
+                          </p>
+                        ) : null}
+
+                        {booking.cancel_penalty_type ? (
+                          <p
+                            className={
+                              booking.cancel_penalty_type === "free_cancel"
+                                ? "text-xs font-semibold text-success"
+                                : "text-xs font-semibold text-warning"
+                            }
+                          >
+                            {
+                              CANCEL_PENALTY_TYPE_LABELS[
+                                booking.cancel_penalty_type
+                              ]
+                            }{" "}
+                            ·{" "}
+                            {formatUsdCents(booking.cancel_penalty_cents ?? 0)}
+                          </p>
+                        ) : null}
+
                         {hasOverlapWarning ? (
                           <p className="text-xs leading-relaxed text-warning">
                             Confirming this request will automatically decline
@@ -932,6 +1206,17 @@ export function HostBookingsWorkspace({
                               </span>
                             </p>
                             <p className="text-xs text-ink-muted">
+                              {formatUsdCents(
+                                booking.nightly_price_snapshot_cents,
+                              )}{" "}
+                              × {formatPlural(booking.nights, "night", "nights")}{" "}
+                              +{" "}
+                              {formatUsdCents(
+                                booking.cleaning_fee_snapshot_cents,
+                              )}{" "}
+                              cleaning fee
+                            </p>
+                            <p className="text-xs text-ink-muted">
                               {
                                 CANCELLATION_POLICY_LABELS[
                                   booking.cancellation_policy_snapshot
@@ -949,8 +1234,8 @@ export function HostBookingsWorkspace({
                                 onClick={() => {
                                   void handleConfirmBooking(booking);
                                 }}
-                                disabled={isBusy}
-                                className="inline-flex min-h-11 shrink-0 cursor-pointer items-center justify-center rounded-xl bg-accent px-4 py-2 text-sm font-semibold text-accent-ink transition-colors hover:bg-accent-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-60"
+                                disabled={!isHydrated || isBusy}
+                                className={`inline-flex min-h-11 shrink-0 cursor-pointer items-center justify-center rounded-xl bg-accent px-4 py-2 text-sm font-semibold text-accent-ink transition-colors hover:bg-accent-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${isBusy ? "cursor-not-allowed opacity-60" : ""}`}
                               >
                                 {isConfirmingThis
                                   ? "Confirming..."
@@ -973,12 +1258,36 @@ export function HostBookingsWorkspace({
                                 onClick={() => {
                                   handleOpenDeclineForm(booking.id);
                                 }}
-                                disabled={isBusy}
-                                className="inline-flex min-h-11 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-border bg-surface-elevated px-4 py-2 text-sm font-semibold text-ink transition-colors hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-60"
+                                disabled={!isHydrated || isBusy}
+                                className={`inline-flex min-h-11 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-border bg-surface-elevated px-4 py-2 text-sm font-semibold text-ink transition-colors hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${isBusy ? "cursor-not-allowed opacity-60" : ""}`}
                               >
                                 Decline
                               </button>
                             </div>
+                          ) : null}
+
+                          {booking.status === "confirmed" &&
+                          !isCancelFormOpen ? (
+                            <button
+                              ref={(node) => {
+                                if (node) {
+                                  cancelTriggerRefs.current.set(
+                                    booking.id,
+                                    node,
+                                  );
+                                } else {
+                                  cancelTriggerRefs.current.delete(booking.id);
+                                }
+                              }}
+                              type="button"
+                              onClick={() => {
+                                handleOpenCancelForm(booking.id);
+                              }}
+                              disabled={!isHydrated || isBusy}
+                              className={`inline-flex min-h-11 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-danger-border bg-surface-elevated px-4 py-2 text-sm font-semibold text-danger transition-colors hover:bg-danger-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${isBusy ? "cursor-not-allowed opacity-60" : ""}`}
+                            >
+                              Cancel booking
+                            </button>
                           ) : null}
                         </div>
 
@@ -1004,6 +1313,18 @@ export function HostBookingsWorkspace({
                                 </span>
                               </div>
                               <textarea
+                                ref={(node) => {
+                                  if (node) {
+                                    declineReasonInputRefs.current.set(
+                                      booking.id,
+                                      node,
+                                    );
+                                  } else {
+                                    declineReasonInputRefs.current.delete(
+                                      booking.id,
+                                    );
+                                  }
+                                }}
                                 id={reasonFieldId}
                                 rows={3}
                                 maxLength={MAX_HOST_DECLINE_REASON_LENGTH}
@@ -1031,8 +1352,8 @@ export function HostBookingsWorkspace({
                             <div className="flex flex-wrap items-center gap-2">
                               <button
                                 type="submit"
-                                disabled={isBusy}
-                                className="inline-flex min-h-11 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-danger-border bg-danger-surface px-4 py-2 text-sm font-semibold text-danger transition-colors hover:bg-danger-border/30 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-60"
+                                disabled={!isHydrated || isBusy}
+                                className={`inline-flex min-h-11 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-danger-border bg-danger-surface px-4 py-2 text-sm font-semibold text-danger transition-colors hover:bg-danger-border/30 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${isBusy ? "cursor-not-allowed opacity-60" : ""}`}
                               >
                                 {isDecliningThis
                                   ? "Declining..."
@@ -1043,10 +1364,117 @@ export function HostBookingsWorkspace({
                                 onClick={() => {
                                   handleCancelDeclineForm(booking.id);
                                 }}
-                                disabled={isBusy}
-                                className="inline-flex min-h-11 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-border bg-surface-elevated px-4 py-2 text-sm font-semibold text-ink transition-colors hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-60"
+                                disabled={!isHydrated || isBusy}
+                                className={`inline-flex min-h-11 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-border bg-surface-elevated px-4 py-2 text-sm font-semibold text-ink transition-colors hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${isBusy ? "cursor-not-allowed opacity-60" : ""}`}
                               >
                                 Cancel
+                              </button>
+                            </div>
+                          </form>
+                        ) : null}
+
+                        {isCancelFormOpen ? (
+                          <form
+                            aria-labelledby={cancelHeadingId}
+                            onSubmit={(event) => {
+                              event.preventDefault();
+                              void handleCancelBooking(booking, cancelReason);
+                            }}
+                            className="space-y-3 rounded-xl border border-danger-border bg-surface p-4"
+                          >
+                            <div className="space-y-1">
+                              <h3
+                                id={cancelHeadingId}
+                                className="text-sm font-semibold text-ink"
+                              >
+                                Cancel confirmed booking
+                              </h3>
+                              <p className="text-xs leading-relaxed text-ink-muted">
+                                Cancelling releases these dates on your calendar
+                                immediately and notifies the guest with your
+                                reason.
+                              </p>
+                            </div>
+
+                            <div className="space-y-1.5">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <label
+                                  htmlFor={cancelReasonFieldId}
+                                  className="text-sm font-semibold text-ink"
+                                >
+                                  Cancellation reason (required)
+                                </label>
+                                <span className="text-xs text-ink-muted">
+                                  {cancelReason.length} /{" "}
+                                  {MAX_CANCEL_REASON_LENGTH}
+                                </span>
+                              </div>
+                              <textarea
+                                ref={(node) => {
+                                  if (node) {
+                                    cancelReasonInputRefs.current.set(
+                                      booking.id,
+                                      node,
+                                    );
+                                  } else {
+                                    cancelReasonInputRefs.current.delete(
+                                      booking.id,
+                                    );
+                                  }
+                                }}
+                                id={cancelReasonFieldId}
+                                rows={3}
+                                maxLength={MAX_CANCEL_REASON_LENGTH}
+                                aria-required="true"
+                                aria-invalid={
+                                  cancelValidationError ? "true" : undefined
+                                }
+                                aria-describedby={
+                                  cancelValidationError
+                                    ? cancelErrorId
+                                    : undefined
+                                }
+                                value={cancelReason}
+                                onChange={(event) => {
+                                  setCancelReason(event.target.value);
+                                  if (cancelValidationError) {
+                                    setCancelValidationError(null);
+                                  }
+                                }}
+                                disabled={isBusy}
+                                placeholder="Explain why you need to cancel this confirmed stay (e.g., urgent property repair)."
+                                className="w-full rounded-xl border border-border bg-surface-elevated px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-60"
+                              />
+                              {cancelValidationError ? (
+                                <p
+                                  id={cancelErrorId}
+                                  role="alert"
+                                  className="text-xs font-medium text-danger"
+                                >
+                                  {cancelValidationError}
+                                </p>
+                              ) : null}
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-2">
+                              <button
+                                type="submit"
+                                disabled={!isHydrated || isBusy}
+                                className={`inline-flex min-h-11 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-danger-border bg-danger-surface px-4 py-2 text-sm font-semibold text-danger transition-colors hover:bg-danger-border/30 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${isBusy ? "cursor-not-allowed opacity-60" : ""}`}
+                              >
+                                {isCancellingThis
+                                  ? "Cancelling..."
+                                  : "Confirm cancellation"}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  handleKeepConfirmedBooking(booking.id);
+                                }}
+                                disabled={!isHydrated || isBusy}
+                                className={`inline-flex min-h-11 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-border bg-surface-elevated px-4 py-2 text-sm font-semibold text-ink transition-colors hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${isBusy ? "cursor-not-allowed opacity-60" : ""}`}
+                              >
+                                Keep booking
                               </button>
                             </div>
                           </form>
