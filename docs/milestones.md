@@ -17,7 +17,7 @@ Stages of the automated build pipeline for this project.
 | P03 | agent | Plan: Profile, avatar & Guest/Host switch | ✅ |  |
 | B03 | runner | Build: Profile, avatar & Guest/Host switch | ✅ | 9 tasks |
 | P04 | agent | Plan: Host listings & photo management | ✅ |  |
-| B04 | runner | Build: Host listings & photo management | ❌ | Docker was not running |
+| B04 | runner | Build: Host listings & photo management | ⏳ | 7 tasks done, 2 left |
 | P05 | agent | Plan: Host availability calendar | 🔲 |   |
 | B05 | runner | Build: Host availability calendar | 🔲 |   |
 | P06 | agent | Plan: Stay search, filters & details | 🔲 |   |
