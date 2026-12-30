@@ -10,6 +10,13 @@ import {
 
 const E2E_API_BASE_URL = "http://127.0.0.1:23319";
 const MAILPIT_API_BASE_URL = "http://127.0.0.1:18414";
+const DESKTOP_VIEWPORT = { width: 1280, height: 900 } as const;
+const MOBILE_VIEWPORT = { width: 375, height: 812 } as const;
+const MIN_TOUCH_TARGET_PX = 40;
+const MAILPIT_POLL_TIMEOUT_MS = 5_000;
+const POLL_SYNC_TIMEOUT_MS = 8_000;
+const BOOKING_MONTH_OFFSET = 3;
+const TEST_PASSWORD = "Password123!";
 
 const VALID_PNG = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/5+hHgAHggJ/PchI7wAAAABJRU5ErkJggg==",
@@ -52,6 +59,7 @@ function getUtcMonthOffset(deltaMonths: number): string {
 
 async function createAccountContext(
   apiRequest: APIRequest,
+  trackedContexts: APIRequestContext[],
   params: {
     fullName: string;
     email: string;
@@ -62,21 +70,23 @@ async function createAccountContext(
   const ctx = await apiRequest.newContext({
     baseURL: E2E_API_BASE_URL,
   });
+  // Track immediately so afterEach always disposes the context even if setup throws.
+  trackedContexts.push(ctx);
 
-  const registerRes = await ctx.post("/api/v1/auth/register", {
+  const registerResponse = await ctx.post("/api/v1/auth/register", {
     data: {
       full_name: params.fullName,
       email: params.email,
       password: params.password,
     },
   });
-  expect(registerRes.status()).toBe(201);
+  expect(registerResponse.status()).toBe(201);
 
   if (params.switchToHost) {
-    const modeRes = await ctx.patch("/api/v1/profile/mode", {
+    const modeResponse = await ctx.patch("/api/v1/profile/mode", {
       data: { active_mode: "host" },
     });
-    expect(modeRes.status()).toBe(200);
+    expect(modeResponse.status()).toBe(200);
   }
 
   return ctx;
@@ -154,7 +164,7 @@ async function createPendingBooking(
     guestNote?: string;
   },
 ): Promise<string> {
-  const res = await guestCtx.post("/api/v1/bookings", {
+  const bookingResponse = await guestCtx.post("/api/v1/bookings", {
     data: {
       listing_id: params.listingId,
       check_in: params.checkIn,
@@ -163,8 +173,8 @@ async function createPendingBooking(
       guest_note: params.guestNote ?? null,
     },
   });
-  expect(res.status()).toBe(201);
-  const body = (await res.json()) as { booking: { id: string } };
+  expect(bookingResponse.status()).toBe(201);
+  const body = (await bookingResponse.json()) as { booking: { id: string } };
   return body.booking.id;
 }
 
@@ -172,11 +182,13 @@ async function createConversationViaApi(
   guestCtx: APIRequestContext,
   listingId: string,
 ): Promise<string> {
-  const res = await guestCtx.post("/api/v1/conversations", {
+  const conversationResponse = await guestCtx.post("/api/v1/conversations", {
     data: { listing_id: listingId },
   });
-  expect(res.status()).toBe(201);
-  const body = (await res.json()) as { conversation: { id: string } };
+  expect(conversationResponse.status()).toBe(201);
+  const body = (await conversationResponse.json()) as {
+    conversation: { id: string };
+  };
   return body.conversation.id;
 }
 
@@ -185,13 +197,13 @@ async function sendMessageViaApi(
   conversationId: string,
   body: string,
 ): Promise<void> {
-  const res = await senderCtx.post(
+  const messageResponse = await senderCtx.post(
     `/api/v1/conversations/${conversationId}/messages`,
     {
       data: { body },
     },
   );
-  expect(res.status()).toBe(201);
+  expect(messageResponse.status()).toBe(201);
 }
 
 async function signInViaUi(
@@ -247,7 +259,7 @@ async function waitForMailpitMessageMatching(
         return false;
       },
       {
-        timeout: 5_000,
+        timeout: MAILPIT_POLL_TIMEOUT_MS,
         message: `Expected Mailpit email for ${targetEmail} containing "${expectedSubstring}"`,
       },
     )
@@ -285,7 +297,6 @@ test.describe("Guest-Host messaging, 5s polling, mode switch retention, 403 isol
     playwright,
   }) => {
     const tag = randomUUID().slice(0, 8);
-    const password = "Password123!";
     const hostName = `Claire Host ${tag}`;
     const guestName = `Noah Guest ${tag}`;
     const hostEmail = uniqueEmail(`e2e-p10-t1-host-${tag}`);
@@ -294,20 +305,19 @@ test.describe("Guest-Host messaging, 5s polling, mode switch retention, 403 isol
     const guestMessage = `Hello ${hostName}, can we drop bags around noon? (${tag})`;
     const hostReply = `Welcome ${guestName}, noon bag drop works great! (${tag})`;
 
-    const [hostCtx, guestCtx] = await Promise.all([
-      createAccountContext(playwright.request, {
+    const [hostCtx] = await Promise.all([
+      createAccountContext(playwright.request, apiContextsToDispose, {
         fullName: hostName,
         email: hostEmail,
-        password,
+        password: TEST_PASSWORD,
         switchToHost: true,
       }),
-      createAccountContext(playwright.request, {
+      createAccountContext(playwright.request, apiContextsToDispose, {
         fullName: guestName,
         email: guestEmail,
-        password,
+        password: TEST_PASSWORD,
       }),
     ]);
-    apiContextsToDispose.push(hostCtx, guestCtx);
 
     const listingId = await seedPublishedListing(hostCtx, {
       title: listingTitle,
@@ -318,29 +328,29 @@ test.describe("Guest-Host messaging, 5s polling, mode switch retention, 403 isol
     });
 
     const hostBrowserCtx = await browser.newContext({
-      viewport: { width: 1280, height: 900 },
+      viewport: DESKTOP_VIEWPORT,
     });
     browserContextsToClose.push(hostBrowserCtx);
     const hostPage = await hostBrowserCtx.newPage();
 
-    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.setViewportSize(DESKTOP_VIEWPORT);
     // Sign both participants in up front so Host replies before Guest's first 5s poll tick.
     await Promise.all([
-      signInViaUi(page, guestEmail, password),
-      signInViaUi(hostPage, hostEmail, password),
+      signInViaUi(page, guestEmail, TEST_PASSWORD),
+      signInViaUi(hostPage, hostEmail, TEST_PASSWORD),
     ]);
 
     // Guest opens listing detail and launches a new conversation via Message Host.
     await page.goto(`/listings/${listingId}`);
     const openConvPromise = page.waitForResponse(
-      (res) =>
-        res.url().endsWith("/api/v1/conversations") &&
-        res.request().method() === "POST",
+      (response) =>
+        response.url().endsWith("/api/v1/conversations") &&
+        response.request().method() === "POST",
     );
     await page.getByRole("button", { name: "Message Host" }).click();
-    const openConvRes = await openConvPromise;
-    expect(openConvRes.status()).toBe(201);
-    const openedBody = (await openConvRes.json()) as {
+    const openConvResponse = await openConvPromise;
+    expect(openConvResponse.status()).toBe(201);
+    const openedBody = (await openConvResponse.json()) as {
       conversation: { id: string };
     };
     const conversationId = openedBody.conversation.id;
@@ -356,25 +366,27 @@ test.describe("Guest-Host messaging, 5s polling, mode switch retention, 403 isol
         messagePostCount += 1;
       }
     };
-    page.on("request", countPosts);
-
     const guestComposer = page.getByRole("region", { name: "Send a message" });
     const guestMessageInput = guestComposer.getByRole("textbox", {
       name: "Message",
     });
-    await guestMessageInput.fill("   ");
-    await guestComposer.getByRole("button", { name: "Send message" }).click();
-    await expect(guestComposer.getByRole("alert")).toBeVisible();
-    expect(messagePostCount).toBe(0);
-    page.off("request", countPosts);
+    page.on("request", countPosts);
+    try {
+      await guestMessageInput.fill("   ");
+      await guestComposer.getByRole("button", { name: "Send message" }).click();
+      await expect(guestComposer.getByRole("alert")).toBeVisible();
+      expect(messagePostCount).toBe(0);
+    } finally {
+      page.off("request", countPosts);
+    }
 
     // Guest sends the first message.
     const guestSendPromise = page.waitForResponse(
-      (res) =>
-        res
+      (response) =>
+        response
           .url()
           .includes(`/api/v1/conversations/${conversationId}/messages`) &&
-        res.request().method() === "POST",
+        response.request().method() === "POST",
     );
     await guestMessageInput.fill(guestMessage);
     await guestComposer.getByRole("button", { name: "Send message" }).click();
@@ -403,9 +415,11 @@ test.describe("Guest-Host messaging, 5s polling, mode switch retention, 403 isol
     await expect(hostCard.getByText("1 unread", { exact: true })).toBeVisible();
 
     const hostReadPromise = hostPage.waitForResponse(
-      (res) =>
-        res.url().includes(`/api/v1/conversations/${conversationId}/read`) &&
-        res.request().method() === "POST",
+      (response) =>
+        response
+          .url()
+          .includes(`/api/v1/conversations/${conversationId}/read`) &&
+        response.request().method() === "POST",
     );
     await hostCard.getByRole("link").click();
     expect((await hostReadPromise).status()).toBe(200);
@@ -420,11 +434,11 @@ test.describe("Guest-Host messaging, 5s polling, mode switch retention, 403 isol
       name: "Send a message",
     });
     const hostSendPromise = hostPage.waitForResponse(
-      (res) =>
-        res
+      (response) =>
+        response
           .url()
           .includes(`/api/v1/conversations/${conversationId}/messages`) &&
-        res.request().method() === "POST",
+        response.request().method() === "POST",
     );
     await hostComposer.getByRole("textbox", { name: "Message" }).fill(hostReply);
     await hostComposer.getByRole("button", { name: "Send message" }).click();
@@ -433,14 +447,14 @@ test.describe("Guest-Host messaging, 5s polling, mode switch retention, 403 isol
 
     // Without reloading Guest's page, 5s polling displays Host's reply and marks Guest's message as Read.
     await expect(guestThread.getByText(hostReply)).toBeVisible({
-      timeout: 8_000,
+      timeout: POLL_SYNC_TIMEOUT_MS,
     });
     const guestOwnMessageItem = guestThread
       .getByRole("listitem")
       .filter({ hasText: guestMessage });
     await expect(
       guestOwnMessageItem.getByText("Read", { exact: true }),
-    ).toBeVisible({ timeout: 8_000 });
+    ).toBeVisible({ timeout: POLL_SYNC_TIMEOUT_MS });
 
     // Guest receives local Mailpit notification email for Host's reply.
     const guestMail = await waitForMailpitMessageMatching(
@@ -460,8 +474,7 @@ test.describe("Guest-Host messaging, 5s polling, mode switch retention, 403 isol
     playwright,
   }) => {
     const tag = randomUUID().slice(0, 8);
-    const stayMonth = getUtcMonthOffset(3);
-    const password = "Password123!";
+    const stayMonth = getUtcMonthOffset(BOOKING_MONTH_OFFSET);
     const hostName = `Elena Host ${tag}`;
     const guestName = `Owen Guest ${tag}`;
     const hostEmail = uniqueEmail(`e2e-p10-t2-host-${tag}`);
@@ -470,19 +483,18 @@ test.describe("Guest-Host messaging, 5s polling, mode switch retention, 403 isol
     const preBookingMessage = `Question before booking ${listingTitle} (${tag}).`;
 
     const [hostCtx, guestCtx] = await Promise.all([
-      createAccountContext(playwright.request, {
+      createAccountContext(playwright.request, apiContextsToDispose, {
         fullName: hostName,
         email: hostEmail,
-        password,
+        password: TEST_PASSWORD,
         switchToHost: true,
       }),
-      createAccountContext(playwright.request, {
+      createAccountContext(playwright.request, apiContextsToDispose, {
         fullName: guestName,
         email: guestEmail,
-        password,
+        password: TEST_PASSWORD,
       }),
     ]);
-    apiContextsToDispose.push(hostCtx, guestCtx);
 
     const listingId = await seedPublishedListing(hostCtx, {
       title: listingTitle,
@@ -493,44 +505,46 @@ test.describe("Guest-Host messaging, 5s polling, mode switch retention, 403 isol
     });
 
     const hostBrowserCtx = await browser.newContext({
-      viewport: { width: 1280, height: 900 },
+      viewport: DESKTOP_VIEWPORT,
     });
     browserContextsToClose.push(hostBrowserCtx);
     const hostPage = await hostBrowserCtx.newPage();
 
-    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.setViewportSize(DESKTOP_VIEWPORT);
     await Promise.all([
-      signInViaUi(page, guestEmail, password),
-      signInViaUi(hostPage, hostEmail, password),
+      signInViaUi(page, guestEmail, TEST_PASSWORD),
+      signInViaUi(hostPage, hostEmail, TEST_PASSWORD),
     ]);
 
     // 1. Guest starts conversation from Listing Detail and sends a pre-booking message.
     await page.goto(`/listings/${listingId}`);
     const createConvPromise = page.waitForResponse(
-      (res) =>
-        res.url().endsWith("/api/v1/conversations") &&
-        res.request().method() === "POST",
+      (response) =>
+        response.url().endsWith("/api/v1/conversations") &&
+        response.request().method() === "POST",
     );
     await page.getByRole("button", { name: "Message Host" }).click();
-    const createConvRes = await createConvPromise;
-    expect(createConvRes.status()).toBe(201);
-    const { conversation } = (await createConvRes.json()) as {
+    const createConvResponse = await createConvPromise;
+    expect(createConvResponse.status()).toBe(201);
+    const { conversation } = (await createConvResponse.json()) as {
       conversation: { id: string };
     };
     const conversationId = conversation.id;
     await expect(page).toHaveURL(new RegExp(`/inbox/${conversationId}$`));
 
     const sendPromise = page.waitForResponse(
-      (res) =>
-        res
+      (response) =>
+        response
           .url()
           .includes(`/api/v1/conversations/${conversationId}/messages`) &&
-        res.request().method() === "POST",
+        response.request().method() === "POST",
     );
     await page.getByRole("textbox", { name: "Message" }).fill(preBookingMessage);
     await page.getByRole("button", { name: "Send message" }).click();
     expect((await sendPromise).status()).toBe(201);
-    await expect(page.getByText(preBookingMessage)).toBeVisible();
+    await expect(
+      page.getByRole("region", { name: "Message thread" }).getByText(preBookingMessage),
+    ).toBeVisible();
 
     // 2. Guest creates a booking; opening Message Host from /trips/[bookingId] reuses the same conversation.
     const bookingId = await createPendingBooking(guestCtx, {
@@ -542,14 +556,16 @@ test.describe("Guest-Host messaging, 5s polling, mode switch retention, 403 isol
 
     await page.goto(`/trips/${bookingId}`);
     const reopenFromTripPromise = page.waitForResponse(
-      (res) =>
-        res.url().endsWith("/api/v1/conversations") &&
-        res.request().method() === "POST",
+      (response) =>
+        response.url().endsWith("/api/v1/conversations") &&
+        response.request().method() === "POST",
     );
     await page.getByRole("button", { name: "Message Host" }).click();
     expect((await reopenFromTripPromise).status()).toBe(200);
     await expect(page).toHaveURL(new RegExp(`/inbox/${conversationId}$`));
-    await expect(page.getByText(preBookingMessage)).toBeVisible();
+    await expect(
+      page.getByRole("region", { name: "Message thread" }).getByText(preBookingMessage),
+    ).toBeVisible();
     await expect(
       page.getByText("Pending approval", { exact: true }),
     ).toBeVisible();
@@ -566,16 +582,20 @@ test.describe("Guest-Host messaging, 5s polling, mode switch retention, 403 isol
     await expect(hostBookingCard).toBeVisible();
 
     const reopenFromHostPromise = hostPage.waitForResponse(
-      (res) =>
-        res.url().endsWith("/api/v1/conversations") &&
-        res.request().method() === "POST",
+      (response) =>
+        response.url().endsWith("/api/v1/conversations") &&
+        response.request().method() === "POST",
     );
     await hostBookingCard
       .getByRole("button", { name: "Message Guest" })
       .click();
     expect((await reopenFromHostPromise).status()).toBe(200);
     await expect(hostPage).toHaveURL(new RegExp(`/inbox/${conversationId}$`));
-    await expect(hostPage.getByText(preBookingMessage)).toBeVisible();
+    await expect(
+      hostPage
+        .getByRole("region", { name: "Message thread" })
+        .getByText(preBookingMessage),
+    ).toBeVisible();
     await expect(
       hostPage.getByText("Pending approval", { exact: true }),
     ).toBeVisible();
@@ -602,7 +622,6 @@ test.describe("Guest-Host messaging, 5s polling, mode switch retention, 403 isol
     playwright,
   }) => {
     const tag = randomUUID().slice(0, 8);
-    const password = "Password123!";
     const hostName = `Maya Host ${tag}`;
     const guestName = `Lucas Guest ${tag}`;
     const hostEmail = uniqueEmail(`e2e-p10-t3-host-${tag}`);
@@ -612,24 +631,23 @@ test.describe("Guest-Host messaging, 5s polling, mode switch retention, 403 isol
     const privateMessage = `Private arrival note for ${listingTitle} (${tag}).`;
 
     const [hostCtx, guestCtx, intruderCtx] = await Promise.all([
-      createAccountContext(playwright.request, {
+      createAccountContext(playwright.request, apiContextsToDispose, {
         fullName: hostName,
         email: hostEmail,
-        password,
+        password: TEST_PASSWORD,
         switchToHost: true,
       }),
-      createAccountContext(playwright.request, {
+      createAccountContext(playwright.request, apiContextsToDispose, {
         fullName: guestName,
         email: guestEmail,
-        password,
+        password: TEST_PASSWORD,
       }),
-      createAccountContext(playwright.request, {
+      createAccountContext(playwright.request, apiContextsToDispose, {
         fullName: `Intruder ${tag}`,
         email: intruderEmail,
-        password,
+        password: TEST_PASSWORD,
       }),
     ]);
-    apiContextsToDispose.push(hostCtx, guestCtx, intruderCtx);
 
     const listingId = await seedPublishedListing(hostCtx, {
       title: listingTitle,
@@ -643,15 +661,15 @@ test.describe("Guest-Host messaging, 5s polling, mode switch retention, 403 isol
     await sendMessageViaApi(guestCtx, conversationId, privateMessage);
 
     const intruderBrowserCtx = await browser.newContext({
-      viewport: { width: 1280, height: 900 },
+      viewport: DESKTOP_VIEWPORT,
     });
     browserContextsToClose.push(intruderBrowserCtx);
     const intruderPage = await intruderBrowserCtx.newPage();
 
-    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.setViewportSize(DESKTOP_VIEWPORT);
     await Promise.all([
-      signInViaUi(page, guestEmail, password),
-      signInViaUi(intruderPage, intruderEmail, password),
+      signInViaUi(page, guestEmail, TEST_PASSWORD),
+      signInViaUi(intruderPage, intruderEmail, TEST_PASSWORD),
     ]);
 
     // Guest opens conversation and switches to Host mode: URL and thread stay intact.
@@ -659,9 +677,9 @@ test.describe("Guest-Host messaging, 5s polling, mode switch retention, 403 isol
     await expect(page.getByText(privateMessage)).toBeVisible();
 
     const switchToHostPromise = page.waitForResponse(
-      (res) =>
-        res.url().endsWith("/api/v1/profile/mode") &&
-        res.request().method() === "PATCH",
+      (response) =>
+        response.url().endsWith("/api/v1/profile/mode") &&
+        response.request().method() === "PATCH",
     );
     await page.getByRole("button", { name: "Switch to Host" }).click();
     expect((await switchToHostPromise).status()).toBe(200);
@@ -675,6 +693,9 @@ test.describe("Guest-Host messaging, 5s polling, mode switch retention, 403 isol
     const primaryNav = page.getByRole("navigation", {
       name: "Primary navigation",
     });
+    await expect(
+      primaryNav.getByRole("link", { name: "Host Hub" }),
+    ).toBeVisible();
     await primaryNav.getByRole("link", { name: "Inbox" }).click();
     await expect(page).toHaveURL(/\/inbox$/);
     const guestConvCard = page.getByRole("article", {
@@ -684,9 +705,9 @@ test.describe("Guest-Host messaging, 5s polling, mode switch retention, 403 isol
 
     // Switching back to Guest keeps Inbox URL and conversation intact.
     const switchToGuestPromise = page.waitForResponse(
-      (res) =>
-        res.url().endsWith("/api/v1/profile/mode") &&
-        res.request().method() === "PATCH",
+      (response) =>
+        response.url().endsWith("/api/v1/profile/mode") &&
+        response.request().method() === "PATCH",
     );
     await page.getByRole("button", { name: "Switch to Guest" }).click();
     expect((await switchToGuestPromise).status()).toBe(200);
@@ -703,16 +724,16 @@ test.describe("Guest-Host messaging, 5s polling, mode switch retention, 403 isol
     ).toBeVisible();
     await expect(intruderPage.getByText(privateMessage)).toHaveCount(0);
 
-    const [getRes, sendRes, readRes] = await Promise.all([
+    const [getResponse, sendResponse, readResponse] = await Promise.all([
       intruderCtx.get(`/api/v1/conversations/${conversationId}`),
       intruderCtx.post(`/api/v1/conversations/${conversationId}/messages`, {
         data: { body: "Unauthorized message attempt." },
       }),
       intruderCtx.post(`/api/v1/conversations/${conversationId}/read`),
     ]);
-    expect(getRes.status()).toBe(403);
-    expect(sendRes.status()).toBe(403);
-    expect(readRes.status()).toBe(403);
+    expect(getResponse.status()).toBe(403);
+    expect(sendResponse.status()).toBe(403);
+    expect(readResponse.status()).toBe(403);
   });
 
   test("Mobile 375x812: /inbox and /inbox/[id] have zero horizontal overflow and recover from network failures via Retry", async ({
@@ -720,7 +741,6 @@ test.describe("Guest-Host messaging, 5s polling, mode switch retention, 403 isol
     playwright,
   }) => {
     const tag = randomUUID().slice(0, 8);
-    const password = "Password123!";
     const hostName = `Devon Host ${tag}`;
     const guestName = `Aria Guest ${tag}`;
     const hostEmail = uniqueEmail(`e2e-p10-t4-host-${tag}`);
@@ -730,19 +750,18 @@ test.describe("Guest-Host messaging, 5s polling, mode switch retention, 403 isol
     const retriedMessage = `Retried message after network recovery (${tag}).`;
 
     const [hostCtx, guestCtx] = await Promise.all([
-      createAccountContext(playwright.request, {
+      createAccountContext(playwright.request, apiContextsToDispose, {
         fullName: hostName,
         email: hostEmail,
-        password,
+        password: TEST_PASSWORD,
         switchToHost: true,
       }),
-      createAccountContext(playwright.request, {
+      createAccountContext(playwright.request, apiContextsToDispose, {
         fullName: guestName,
         email: guestEmail,
-        password,
+        password: TEST_PASSWORD,
       }),
     ]);
-    apiContextsToDispose.push(hostCtx, guestCtx);
 
     const listingId = await seedPublishedListing(hostCtx, {
       title: listingTitle,
@@ -755,8 +774,8 @@ test.describe("Guest-Host messaging, 5s polling, mode switch retention, 403 isol
     const conversationId = await createConversationViaApi(guestCtx, listingId);
     await sendMessageViaApi(guestCtx, conversationId, initialMessage);
 
-    await page.setViewportSize({ width: 375, height: 812 });
-    await signInViaUi(page, guestEmail, password);
+    await page.setViewportSize(MOBILE_VIEWPORT);
+    await signInViaUi(page, guestEmail, TEST_PASSWORD);
 
     // Verify /inbox at 375x812: no overflow, >= 40px targets, and network Retry recovery.
     await page.goto("/inbox");
@@ -779,7 +798,9 @@ test.describe("Guest-Host messaging, 5s polling, mode switch retention, 403 isol
       name: "Refresh",
     });
     const refreshInboxBox = await refreshInboxBtn.boundingBox();
-    expect(refreshInboxBox?.height ?? 0).toBeGreaterThanOrEqual(40);
+    expect(refreshInboxBox?.height ?? 0).toBeGreaterThanOrEqual(
+      MIN_TOUCH_TARGET_PX,
+    );
 
     await page.route("**/api/v1/conversations", async (route) => {
       if (route.request().method() === "GET") {
@@ -796,13 +817,15 @@ test.describe("Guest-Host messaging, 5s polling, mode switch retention, 403 isol
 
     const inboxRetryBtn = inboxAlert.getByRole("button", { name: "Retry" });
     const inboxRetryBox = await inboxRetryBtn.boundingBox();
-    expect(inboxRetryBox?.height ?? 0).toBeGreaterThanOrEqual(40);
+    expect(inboxRetryBox?.height ?? 0).toBeGreaterThanOrEqual(
+      MIN_TOUCH_TARGET_PX,
+    );
 
     await page.unroute("**/api/v1/conversations");
     const retryInboxPromise = page.waitForResponse(
-      (res) =>
-        res.url().endsWith("/api/v1/conversations") &&
-        res.request().method() === "GET",
+      (response) =>
+        response.url().endsWith("/api/v1/conversations") &&
+        response.request().method() === "GET",
     );
     await inboxRetryBtn.click();
     expect((await retryInboxPromise).status()).toBe(200);
@@ -837,11 +860,13 @@ test.describe("Guest-Host messaging, 5s polling, mode switch retention, 403 isol
     const sendBox = await sendBtn.boundingBox();
     expect(inputBox).not.toBeNull();
     expect((inputBox?.x ?? 0) + (inputBox?.width ?? 0)).toBeLessThanOrEqual(
-      375,
+      MOBILE_VIEWPORT.width,
     );
     expect(sendBox).not.toBeNull();
-    expect((sendBox?.x ?? 0) + (sendBox?.width ?? 0)).toBeLessThanOrEqual(375);
-    expect(sendBox?.height ?? 0).toBeGreaterThanOrEqual(40);
+    expect((sendBox?.x ?? 0) + (sendBox?.width ?? 0)).toBeLessThanOrEqual(
+      MOBILE_VIEWPORT.width,
+    );
+    expect(sendBox?.height ?? 0).toBeGreaterThanOrEqual(MIN_TOUCH_TARGET_PX);
 
     await page.route(
       `**/api/v1/conversations/${conversationId}/messages`,
@@ -861,17 +886,19 @@ test.describe("Guest-Host messaging, 5s polling, mode switch retention, 403 isol
     await expect(sendAlert).toBeVisible();
     const sendRetryBtn = sendAlert.getByRole("button", { name: "Retry" });
     const sendRetryBox = await sendRetryBtn.boundingBox();
-    expect(sendRetryBox?.height ?? 0).toBeGreaterThanOrEqual(40);
+    expect(sendRetryBox?.height ?? 0).toBeGreaterThanOrEqual(
+      MIN_TOUCH_TARGET_PX,
+    );
     // Draft text remains intact so Retry can resend without retyping.
     await expect(messageInput).toHaveValue(retriedMessage);
 
     await page.unroute(`**/api/v1/conversations/${conversationId}/messages`);
     const retrySendPromise = page.waitForResponse(
-      (res) =>
-        res
+      (response) =>
+        response
           .url()
           .includes(`/api/v1/conversations/${conversationId}/messages`) &&
-        res.request().method() === "POST",
+        response.request().method() === "POST",
     );
     await sendRetryBtn.click();
     expect((await retrySendPromise).status()).toBe(201);
