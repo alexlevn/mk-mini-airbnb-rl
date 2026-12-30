@@ -504,6 +504,15 @@ class ExploreDtoTest {
                 repository.fetchListingQuote(sampleListingId, "2027-06-10", "2027-06-13", 2)
             )
 
+            // Unexpected 404 on the collection search route surfaces as ApiError rather than stay NotFound.
+            fakeApi.searchResponse = Response.error(
+                404,
+                notFoundJson.toResponseBody("application/json".toMediaType())
+            )
+            val searchNotFound = repository.searchListings()
+            assertTrue(searchNotFound is ExploreResult.ApiError)
+            assertEquals(404, (searchNotFound as ExploreResult.ApiError).statusCode)
+
             // 400 VALIDATION_ERROR maps to ApiError with fieldErrors.
             val validationJson = """
                 {

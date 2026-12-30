@@ -142,7 +142,8 @@ class RemoteExploreRepository(
             val mapped = dtoList.map { dto -> dto.toDomainOrNull() ?: return invalidResponseError(response.code()) }
             return ExploreResult.Success(mapped)
         }
-        return mapHttpError(response)
+        // Collection search does not define 404 NotFound; surface unexpected 404s as ApiError.
+        return parseErrorEnvelope(statusCode = response.code(), rawBody = readRawErrorBody(response))
     }
 
     private fun handleDetailResponse(
@@ -263,23 +264,24 @@ class RemoteExploreRepository(
         val parsedPhotos = photos.map { dto -> dto.toDomainOrNull() ?: return null }
 
         if (
-            id.isBlank() ||
-            hostId.isBlank() ||
-            title.isBlank() ||
-            city.isBlank() ||
-            neighborhood.isBlank() ||
-            createdAt.isBlank() ||
-            updatedAt.isBlank() ||
-            maxGuests < MIN_SEARCH_GUESTS ||
-            bedrooms < 0 ||
-            beds < 1 ||
-            !bathrooms.isFinite() ||
-            bathrooms < MIN_BATHROOMS ||
-            nightlyPriceCents <= 0L ||
-            cleaningFeeCents < 0L ||
-            minNights < 1 ||
-            reviewCount < 0 ||
-            (avgRating != null && !avgRating.isFinite())
+            !hasValidPublicListingFields(
+                id = id,
+                hostId = hostId,
+                title = title,
+                city = city,
+                neighborhood = neighborhood,
+                createdAt = createdAt,
+                updatedAt = updatedAt,
+                maxGuests = maxGuests,
+                bedrooms = bedrooms,
+                beds = beds,
+                bathrooms = bathrooms,
+                nightlyPriceCents = nightlyPriceCents,
+                cleaningFeeCents = cleaningFeeCents,
+                minNights = minNights,
+                reviewCount = reviewCount,
+                avgRating = avgRating
+            )
         ) {
             return null
         }
@@ -331,23 +333,24 @@ class RemoteExploreRepository(
         val parsedHost = host.toDomainOrNull() ?: return null
 
         if (
-            id.isBlank() ||
-            hostId.isBlank() ||
-            title.isBlank() ||
-            city.isBlank() ||
-            neighborhood.isBlank() ||
-            createdAt.isBlank() ||
-            updatedAt.isBlank() ||
-            maxGuests < MIN_SEARCH_GUESTS ||
-            bedrooms < 0 ||
-            beds < 1 ||
-            !bathrooms.isFinite() ||
-            bathrooms < MIN_BATHROOMS ||
-            nightlyPriceCents <= 0L ||
-            cleaningFeeCents < 0L ||
-            minNights < 1 ||
-            reviewCount < 0 ||
-            (avgRating != null && !avgRating.isFinite())
+            !hasValidPublicListingFields(
+                id = id,
+                hostId = hostId,
+                title = title,
+                city = city,
+                neighborhood = neighborhood,
+                createdAt = createdAt,
+                updatedAt = updatedAt,
+                maxGuests = maxGuests,
+                bedrooms = bedrooms,
+                beds = beds,
+                bathrooms = bathrooms,
+                nightlyPriceCents = nightlyPriceCents,
+                cleaningFeeCents = cleaningFeeCents,
+                minNights = minNights,
+                reviewCount = reviewCount,
+                avgRating = avgRating
+            )
         ) {
             return null
         }
@@ -456,6 +459,41 @@ class RemoteExploreRepository(
         )
     }
 
+    private fun hasValidPublicListingFields(
+        id: String,
+        hostId: String,
+        title: String,
+        city: String,
+        neighborhood: String,
+        createdAt: String,
+        updatedAt: String,
+        maxGuests: Int,
+        bedrooms: Int,
+        beds: Int,
+        bathrooms: Double,
+        nightlyPriceCents: Long,
+        cleaningFeeCents: Long,
+        minNights: Int,
+        reviewCount: Int,
+        avgRating: Double?
+    ): Boolean = id.isNotBlank() &&
+        hostId.isNotBlank() &&
+        title.isNotBlank() &&
+        city.isNotBlank() &&
+        neighborhood.isNotBlank() &&
+        createdAt.isNotBlank() &&
+        updatedAt.isNotBlank() &&
+        maxGuests >= MIN_SEARCH_GUESTS &&
+        bedrooms >= 0 &&
+        beds >= 1 &&
+        bathrooms.isFinite() &&
+        bathrooms >= MIN_BATHROOMS &&
+        nightlyPriceCents > 0L &&
+        cleaningFeeCents >= 0L &&
+        minNights >= 1 &&
+        reviewCount >= 0 &&
+        (avgRating == null || (avgRating.isFinite() && avgRating in MIN_AVG_RATING..MAX_AVG_RATING))
+
     // Reject path traversal or delimiter characters before interpolating into URL path segments.
     private fun sanitizePathId(rawId: String): String? {
         val trimmed = rawId.trim()
@@ -497,6 +535,8 @@ class RemoteExploreRepository(
         const val HTTP_BAD_REQUEST = 400
         const val HTTP_NOT_FOUND = 404
         const val MIN_BATHROOMS = 0.5
+        const val MIN_AVG_RATING = 1.0
+        const val MAX_AVG_RATING = 5.0
         const val VALIDATION_ERROR_CODE = "VALIDATION_ERROR"
         const val INVALID_RESPONSE_CODE = "INVALID_RESPONSE"
     }
