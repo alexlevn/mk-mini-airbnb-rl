@@ -366,16 +366,26 @@ afterAll(async () => {
   if (createdEmails.length > 0) {
     await db.delete(users).where(inArray(users.email, createdEmails));
   }
-  if (createdMailpitIds.size > 0) {
-    try {
+  try {
+    const emailSet = new Set(createdEmails);
+    const listRes = await fetch(`${config.mailpitApiUrl}/api/v1/messages?limit=200`);
+    if (listRes.ok) {
+      const listBody = (await listRes.json()) as MailpitMessagesResponse;
+      for (const msg of listBody.messages) {
+        if (msg.To.some((addr) => emailSet.has(addr.Address.toLowerCase()))) {
+          createdMailpitIds.add(msg.ID);
+        }
+      }
+    }
+    if (createdMailpitIds.size > 0) {
       await fetch(`${config.mailpitApiUrl}/api/v1/messages`, {
         method: "DELETE",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ ids: Array.from(createdMailpitIds) }),
       });
-    } catch {
-      // Best-effort Mailpit cleanup in tests.
     }
+  } catch {
+    // Best-effort Mailpit cleanup in tests.
   }
   fs.rmSync(tempUploadsDir, { recursive: true, force: true });
   await pool.end();
@@ -931,18 +941,21 @@ describe("Guest-Host Messaging (/api/v1/conversations*)", () => {
       expect(((await res.json()) as ErrorResponseBody).error.code).toBe("VALIDATION_ERROR");
     }
 
-    // Invalid message bodies (empty, whitespace-only, >2000 chars, NUL byte) -> 400 VALIDATION_ERROR + field="body".
-    for (const invalidMessageBody of [
-      "",
-      "   \t\n  ",
-      "a".repeat(MAX_MESSAGE_BODY_LENGTH + 1),
-      "hello\0world",
+    // Invalid message bodies (missing, wrong type, empty, whitespace-only, >2000 chars, NUL byte)
+    // -> 400 VALIDATION_ERROR + field="body".
+    for (const invalidMessagePayload of [
+      {},
+      { body: 123 },
+      { body: "" },
+      { body: "   \t\n  " },
+      { body: "a".repeat(MAX_MESSAGE_BODY_LENGTH + 1) },
+      { body: "hello\0world" },
     ]) {
       const res = await sendJson(
         app,
         "POST",
         `/api/v1/conversations/${convId}/messages`,
-        { body: invalidMessageBody },
+        invalidMessagePayload,
         { Authorization: `Bearer ${guest.token}` },
       );
       expect(res.status).toBe(400);
@@ -951,6 +964,53 @@ describe("Guest-Host Messaging (/api/v1/conversations*)", () => {
       expect(err.error.details.field).toBe("body");
       expect(err.error.details.issues?.some((issue) => issue.path === "body")).toBe(true);
     }
+
+    // Exact boundary length (2000 chars) succeeds with 201 and delivers Mailpit email.
+    const maxLenRes = await sendJson(
+      app,
+      "POST",
+      `/api/v1/conversations/${convId}/messages`,
+      { body: "x".repeat(MAX_MESSAGE_BODY_LENGTH) },
+      { Authorization: `Bearer ${guest.token}` },
+    );
+    expect(maxLenRes.status).toBe(201);
+    const maxLenBody = (await maxLenRes.json()) as SendConversationMessageResponseDto;
+    expect(maxLenBody.message.body).toHaveLength(MAX_MESSAGE_BODY_LENGTH);
+
+    // Unlisting the listing blocks brand-new guests (400 LISTING_NOT_MESSAGEABLE)
+    // while allowing an existing participant to reopen (200).
+    const unlistRes = await sendJson(
+      app,
+      "PATCH",
+      `/api/v1/host/listings/${publishedListing.id}/status`,
+      { status: "unlisted" },
+      { Authorization: `Bearer ${host.token}` },
+    );
+    expect(unlistRes.status).toBe(200);
+
+    const unlistedNewGuestRes = await sendJson(
+      app,
+      "POST",
+      "/api/v1/conversations",
+      { listing_id: publishedListing.id },
+      { Authorization: `Bearer ${intruder.token}` },
+    );
+    expect(unlistedNewGuestRes.status).toBe(400);
+    expect(((await unlistedNewGuestRes.json()) as ErrorResponseBody).error.code).toBe(
+      "LISTING_NOT_MESSAGEABLE",
+    );
+
+    const unlistedReopenRes = await sendJson(
+      app,
+      "POST",
+      "/api/v1/conversations",
+      { listing_id: publishedListing.id },
+      { Authorization: `Bearer ${guest.token}` },
+    );
+    expect(unlistedReopenRes.status).toBe(200);
+    expect(((await unlistedReopenRes.json()) as ConversationResponseDto).conversation.id).toBe(
+      convId,
+    );
 
     // Send a real message and check privacy across all 5 endpoint responses.
     const sendRes = await sendJson(
@@ -962,7 +1022,10 @@ describe("Guest-Host Messaging (/api/v1/conversations*)", () => {
     );
     expect(sendRes.status).toBe(201);
     const sendBody = (await sendRes.json()) as SendConversationMessageResponseDto;
-    await waitForMailpitMessages(host.email, 1);
+    const hostPrivacyEmails = await waitForMailpitMessages(host.email, 3);
+    expect(
+      hostPrivacyEmails.some((mail) => mail.Text.includes("Thanks for confirming our stay!")),
+    ).toBe(true);
 
     const listBody = (await (
       await app.request("/api/v1/conversations", {
@@ -1063,7 +1126,7 @@ describe("Guest-Host Messaging (/api/v1/conversations*)", () => {
     );
     expect(sendRes.status).toBe(201);
     const sendBody = (await sendRes.json()) as SendConversationMessageResponseDto;
-    await waitForMailpitMessages(host.email, 1);
+    await waitForMailpitMessages(host.email, 2);
 
     const listBody = (await (
       await app.request("/api/v1/conversations", {
