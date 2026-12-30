@@ -130,6 +130,9 @@ struct ExploreRoute<Header: View, Footer: View>: View {
         Binding(
             get: { viewModel.queryText },
             set: { newValue in
+                guard newValue != viewModel.queryText else {
+                    return
+                }
                 viewModel.queryText = newValue
                 viewModel.clearValidationError()
                 if viewModel.bannerError != nil {
@@ -154,13 +157,16 @@ struct ExploreRoute<Header: View, Footer: View>: View {
             sort: viewModel.sort,
             sheetFilterCount: computeSheetFilterCount()
         )
+        let canClearFilters =
+            viewModel.canClearFilters
+            || viewModel.appliedQuery.hasActiveFilters
+            || viewModel.appliedQuery.sort != .newest
 
         return ExploreScreenState(
             items: items,
             draft: draft,
-            activeFilterCount: viewModel.activeFilterCount,
-            hasActiveFilters: viewModel.hasActiveFilters,
-            canClearFilters: viewModel.canClearFilters,
+            appliedFilterCount: viewModel.appliedQuery.activeFilterCount,
+            canClearFilters: canClearFilters,
             isLoading: viewModel.isLoading,
             hasLoaded: viewModel.hasLoaded,
             validationError: viewModel.validationError,

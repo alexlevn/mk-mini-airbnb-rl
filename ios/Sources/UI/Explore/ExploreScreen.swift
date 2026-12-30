@@ -90,8 +90,7 @@ struct ExploreFilterDraft: Equatable {
 struct ExploreScreenState: Equatable {
     let items: [ExploreListingCardItem]
     let draft: ExploreFilterDraft
-    let activeFilterCount: Int
-    let hasActiveFilters: Bool
+    let appliedFilterCount: Int
     let canClearFilters: Bool
     let isLoading: Bool
     let hasLoaded: Bool
@@ -103,8 +102,7 @@ struct ExploreScreenState: Equatable {
     init(
         items: [ExploreListingCardItem],
         draft: ExploreFilterDraft = ExploreFilterDraft(),
-        activeFilterCount: Int = 0,
-        hasActiveFilters: Bool = false,
+        appliedFilterCount: Int = 0,
         canClearFilters: Bool = false,
         isLoading: Bool = false,
         hasLoaded: Bool = true,
@@ -115,8 +113,7 @@ struct ExploreScreenState: Equatable {
     ) {
         self.items = items
         self.draft = draft
-        self.activeFilterCount = activeFilterCount
-        self.hasActiveFilters = hasActiveFilters
+        self.appliedFilterCount = appliedFilterCount
         self.canClearFilters = canClearFilters
         self.isLoading = isLoading
         self.hasLoaded = hasLoaded
@@ -199,7 +196,8 @@ struct ExploreScreen<Header: View, Footer: View>: View {
         if state.hasLoaded || state.canClearFilters {
             ExploreResultsSummaryRow(
                 itemCount: state.items.count,
-                activeFilterCount: state.activeFilterCount,
+                appliedFilterCount: state.appliedFilterCount,
+                hasLoaded: state.hasLoaded,
                 canClearFilters: state.canClearFilters,
                 isLoading: state.isLoading,
                 onClearFilters: onClearFilters
@@ -211,7 +209,7 @@ struct ExploreScreen<Header: View, Footer: View>: View {
     private var listingsContent: some View {
         if state.isLoading, !state.hasLoaded, state.items.isEmpty {
             ExploreLoadingCard()
-        } else if !state.hasLoaded, state.bannerError != nil, state.items.isEmpty {
+        } else if !state.hasLoaded, state.items.isEmpty {
             EmptyView()
         } else if state.items.isEmpty {
             ExploreEmptyCard(
@@ -755,16 +753,23 @@ private struct ExploreValidationBanner: View {
 
 private struct ExploreResultsSummaryRow: View {
     let itemCount: Int
-    let activeFilterCount: Int
+    let appliedFilterCount: Int
+    let hasLoaded: Bool
     let canClearFilters: Bool
     let isLoading: Bool
     let onClearFilters: () -> Void
 
-    private var summaryText: String {
+    private var summaryText: String? {
+        if isLoading {
+            return "Updating stays..."
+        }
+        guard hasLoaded else {
+            return nil
+        }
         let countText = itemCount == 1 ? "1 stay available" : "\(itemCount) stays available"
-        if activeFilterCount > 0 {
-            let filterUnit = activeFilterCount == 1 ? "filter" : "filters"
-            return "\(countText) · \(activeFilterCount) \(filterUnit)"
+        if appliedFilterCount > 0 {
+            let filterUnit = appliedFilterCount == 1 ? "filter" : "filters"
+            return "\(countText) · \(appliedFilterCount) \(filterUnit)"
         }
         return countText
     }
@@ -772,7 +777,9 @@ private struct ExploreResultsSummaryRow: View {
     var body: some View {
         ViewThatFits(in: .horizontal) {
             HStack(alignment: .center, spacing: 12) {
-                summaryLabel
+                if let summaryText {
+                    summaryLabel(summaryText)
+                }
                 Spacer(minLength: 8)
                 if canClearFilters {
                     clearButton
@@ -780,7 +787,9 @@ private struct ExploreResultsSummaryRow: View {
             }
 
             VStack(alignment: .leading, spacing: 8) {
-                summaryLabel
+                if let summaryText {
+                    summaryLabel(summaryText)
+                }
                 if canClearFilters {
                     clearButton
                 }
@@ -788,8 +797,8 @@ private struct ExploreResultsSummaryRow: View {
         }
     }
 
-    private var summaryLabel: some View {
-        Text(isLoading ? "Updating stays..." : summaryText)
+    private func summaryLabel(_ text: String) -> some View {
+        Text(text)
             .font(AppTheme.Fonts.metricLabel)
             .foregroundStyle(AppTheme.Colors.secondaryText)
             .fixedSize(horizontal: false, vertical: true)
@@ -1380,8 +1389,7 @@ private struct ExploreDatePickerSheet: View {
                     sort: .priceAsc,
                     sheetFilterCount: 4
                 ),
-                activeFilterCount: 7,
-                hasActiveFilters: true,
+                appliedFilterCount: 7,
                 canClearFilters: true
             ),
             queryText: .constant("Portland"),
