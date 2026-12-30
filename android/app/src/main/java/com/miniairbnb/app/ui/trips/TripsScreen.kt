@@ -53,6 +53,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -430,7 +431,8 @@ internal fun BookingStatusBadge(status: BookingStatus, modifier: Modifier = Modi
     val statusContentDescription = stringResource(R.string.trips_status_content_desc, statusLabel)
 
     Surface(
-        modifier = modifier.semantics(mergeDescendants = true) {
+        // Use clearAndSetSemantics instead of a nested merge boundary so clickable trip cards merge cleanly.
+        modifier = modifier.clearAndSetSemantics {
             contentDescription = statusContentDescription
         },
         shape = MaterialTheme.shapes.small,

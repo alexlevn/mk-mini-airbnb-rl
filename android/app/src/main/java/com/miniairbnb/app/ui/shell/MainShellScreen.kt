@@ -44,6 +44,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -101,6 +102,8 @@ fun MainShellScreen(
         mutableStateOf(defaultTabForMode(user.activeMode))
     }
 
+    val currentOnRequestedTabConsumed by rememberUpdatedState(onRequestedTabConsumed)
+
     LaunchedEffect(user.activeMode) {
         selectedTab = reconcileTabForMode(selectedTab, user.activeMode)
     }
@@ -108,7 +111,7 @@ fun MainShellScreen(
     LaunchedEffect(requestedTab, user.activeMode) {
         val targetTab = requestedTab ?: return@LaunchedEffect
         selectedTab = reconcileTabForMode(targetTab, user.activeMode)
-        onRequestedTabConsumed()
+        currentOnRequestedTabConsumed()
     }
 
     val effectiveTab = reconcileTabForMode(requestedTab ?: selectedTab, user.activeMode)
