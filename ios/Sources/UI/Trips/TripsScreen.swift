@@ -81,7 +81,7 @@ struct TripsScreen<Header: View>: View {
 
     @ViewBuilder
     private var tripsContent: some View {
-        if state.isLoading, !state.hasLoaded, state.items.isEmpty {
+        if state.items.isEmpty, !state.hasLoaded, state.bannerError == nil {
             TripsLoadingCard()
         } else if !state.hasLoaded, state.items.isEmpty, state.bannerError != nil {
             EmptyView()
@@ -363,8 +363,14 @@ private struct TripCard: View {
     }
 }
 
-private struct TripCoverPhotoView: View {
+struct TripCoverPhotoView: View {
     let url: URL?
+    let height: CGFloat
+
+    init(url: URL?, height: CGFloat = 168) {
+        self.url = url
+        self.height = height
+    }
 
     var body: some View {
         ZStack {
@@ -390,7 +396,7 @@ private struct TripCoverPhotoView: View {
             }
         }
         .frame(maxWidth: .infinity)
-        .frame(height: 168)
+        .frame(height: height)
         .clipShape(AppTheme.Shapes.subtlePanel)
         .overlay(AppTheme.Shapes.subtlePanel.stroke(AppTheme.Colors.border, lineWidth: 0.5))
         .accessibilityHidden(true)

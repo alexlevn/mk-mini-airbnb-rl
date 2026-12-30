@@ -271,7 +271,7 @@ private struct TripDetailStayCard: View {
 
     var body: some View {
         AuthCard {
-            TripDetailCoverPhotoView(url: coverPhotoURL)
+            TripCoverPhotoView(url: coverPhotoURL, height: 196)
 
             VStack(alignment: .leading, spacing: 6) {
                 Text(propertyTypeLabel)
@@ -295,52 +295,6 @@ private struct TripDetailStayCard: View {
                         .accessibilityHidden(true)
                 }
             }
-            .accessibilityElement(children: .combine)
-        }
-    }
-}
-
-private struct TripDetailCoverPhotoView: View {
-    let url: URL?
-
-    var body: some View {
-        ZStack {
-            AppTheme.Colors.subtleSurface
-
-            if let url {
-                AsyncImage(url: url) { phase in
-                    switch phase {
-                    case .empty:
-                        ProgressView()
-                    case .success(let image):
-                        image
-                            .resizable()
-                            .scaledToFill()
-                    case .failure:
-                        placeholderContent
-                    @unknown default:
-                        placeholderContent
-                    }
-                }
-            } else {
-                placeholderContent
-            }
-        }
-        .frame(maxWidth: .infinity)
-        .frame(height: 196)
-        .clipShape(AppTheme.Shapes.subtlePanel)
-        .overlay(AppTheme.Shapes.subtlePanel.stroke(AppTheme.Colors.border, lineWidth: 0.5))
-        .accessibilityHidden(true)
-    }
-
-    private var placeholderContent: some View {
-        VStack(spacing: 6) {
-            Image(systemName: "photo")
-                .font(AppTheme.Fonts.cardTitle)
-                .foregroundStyle(AppTheme.Colors.secondaryText)
-            Text("No cover photo")
-                .font(AppTheme.Fonts.metricLabel)
-                .foregroundStyle(AppTheme.Colors.secondaryText)
         }
     }
 }
@@ -386,6 +340,7 @@ private struct TripDetailHostCard: View {
                     avatarURL: hostAvatarURL,
                     size: 48
                 )
+                .accessibilityHidden(true)
 
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Hosted by")

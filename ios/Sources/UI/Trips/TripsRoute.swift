@@ -86,6 +86,8 @@ struct TripsRoute<Header: View>: View {
                     initialBooking: initialBooking,
                     justCreated: justCreated
                 )
+                // Force a fresh TripDetailViewModel when tripsPath swaps to another booking ID.
+                .id(bookingID)
             }
         }
     }
