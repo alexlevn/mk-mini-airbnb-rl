@@ -372,16 +372,16 @@ private fun ListingPhotoGalleryCard(
             ) {
                 HorizontalPager(
                     state = pagerState,
-                    key = { index -> photos[index].id },
+                    key = { index -> photos.getOrNull(index)?.id ?: index },
                     modifier = Modifier.fillMaxSize()
                 ) { pageIndex ->
                     val photo = photos[pageIndex]
-                    val resolvedUrl = remember(photo.url) { resolvePhotoUrl(photo.url) }
+                    val resolvedUrl = remember(photo.url, resolvePhotoUrl) { resolvePhotoUrl(photo.url) }
                     val photoDescription = stringResource(
                         R.string.listing_detail_photo_content_desc,
+                        listingTitle,
                         pageIndex + 1,
-                        photos.size,
-                        listingTitle
+                        photos.size
                     )
                     GalleryPhotoSlide(
                         photoUrl = resolvedUrl,
@@ -1390,6 +1390,11 @@ private fun QuoteGuestsStepperRow(
 ) {
     val decreaseDesc = stringResource(R.string.explore_content_desc_decrease_guests)
     val increaseDesc = stringResource(R.string.explore_content_desc_increase_guests)
+    val selectedGuestsDesc = pluralStringResource(
+        id = R.plurals.explore_guests_selected,
+        count = guestsCount,
+        guestsCount
+    )
     val guestsPlural = pluralStringResource(
         id = R.plurals.host_listings_guests_count,
         count = maxListingGuests,
@@ -1447,7 +1452,9 @@ private fun QuoteGuestsStepperRow(
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurface,
                 textAlign = TextAlign.Center,
-                modifier = Modifier.widthIn(min = 32.dp)
+                modifier = Modifier
+                    .widthIn(min = 32.dp)
+                    .semantics { contentDescription = selectedGuestsDesc }
             )
 
             OutlinedButton(
