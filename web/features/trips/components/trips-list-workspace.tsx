@@ -3,11 +3,15 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  BOOKING_STATUS_GROUPS,
+  BOOKING_STATUS_GROUP_LABELS,
   BOOKING_STATUS_LABELS,
+  countBookingsByGroup,
   fetchGuestTrips,
   formatUtcDateTime,
+  matchesBookingStatusGroup,
 } from "@/lib/api/bookings";
 import { isAbortError } from "@/lib/api/health";
 import {
@@ -16,13 +20,20 @@ import {
   resolveListingPhotoSrc,
 } from "@/lib/api/listings";
 import { formatIsoDate, formatUsdCents } from "@/lib/format";
-import type { BookingStatus, GuestBookingSummary } from "@/types/api";
+import { useHydrated } from "@/lib/hooks/use-hydrated";
+import type {
+  BookingStatus,
+  BookingStatusGroup,
+  GuestBookingSummary,
+} from "@/types/api";
 
 interface TripsListWorkspaceProps {
   apiBaseUrl: string;
   initialTrips: GuestBookingSummary[];
   initialError: string | null;
 }
+
+type TripFilter = "all" | BookingStatusGroup;
 
 interface TripsOverride {
   baseTrips: GuestBookingSummary[];
@@ -43,6 +54,31 @@ const STATUS_BADGE_CLASSES: Readonly<Record<BookingStatus, string>> = {
 
 const TRIPS_LOAD_ERROR_MESSAGE =
   "Unable to load your trips from the local Mini-airbnb API. Check that the server is running and try again.";
+
+const EMPTY_STATE_COPY: Readonly<
+  Record<TripFilter, { heading: string; body: string }>
+> = {
+  all: {
+    heading: "No trips yet",
+    body: "When you send a booking request for a stay, your pending requests and confirmed trips will appear here.",
+  },
+  pending: {
+    heading: "No pending requests",
+    body: "Booking requests waiting for a host response will appear here.",
+  },
+  upcoming: {
+    heading: "No upcoming stays",
+    body: "Confirmed stays waiting for check-in will appear here with unlocked address details.",
+  },
+  completed: {
+    heading: "No completed stays yet",
+    body: "Completed stays will appear here once your check-out date has passed.",
+  },
+  cancelled: {
+    heading: "No cancelled or past requests",
+    body: "Declined, expired, and cancelled booking requests will appear here.",
+  },
+};
 
 function safeFormatIsoDate(isoDate: string): string {
   try {
@@ -70,7 +106,9 @@ export function TripsListWorkspace({
   initialError,
 }: TripsListWorkspaceProps) {
   const router = useRouter();
+  const isHydrated = useHydrated();
   const [override, setOverride] = useState<TripsOverride | null>(null);
+  const [activeFilter, setActiveFilter] = useState<TripFilter>("all");
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [failedImageUrls, setFailedImageUrls] = useState<
     Readonly<Record<string, true>>
@@ -90,9 +128,36 @@ export function TripsListWorkspace({
 
   useEffect(() => {
     return () => {
+      refreshSeqRef.current += 1;
       refreshAbortRef.current?.abort();
+      refreshLockRef.current = false;
     };
   }, []);
+
+  const groupCounts = useMemo(() => countBookingsByGroup(trips), [trips]);
+
+  const visibleTrips = useMemo(
+    () =>
+      activeFilter === "all"
+        ? trips
+        : trips.filter((trip) =>
+            matchesBookingStatusGroup(trip.status, activeFilter),
+          ),
+    [trips, activeFilter],
+  );
+
+  const filterTabs: ReadonlyArray<{
+    id: TripFilter;
+    label: string;
+    count: number;
+  }> = [
+    { id: "all", label: "All", count: groupCounts.all },
+    ...BOOKING_STATUS_GROUPS.map((group) => ({
+      id: group,
+      label: BOOKING_STATUS_GROUP_LABELS[group],
+      count: groupCounts[group],
+    })),
+  ];
 
   async function handleRefresh() {
     if (refreshLockRef.current) {
@@ -160,18 +225,50 @@ export function TripsListWorkspace({
   return (
     <section aria-label="Your trips" className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm font-medium text-ink-muted">
-          {trips.length > 0
-            ? formatPlural(trips.length, "trip", "trips")
-            : "Your reservations and booking requests"}
-        </p>
+        <div
+          role="group"
+          aria-label="Filter trips"
+          className="flex min-w-0 flex-wrap items-center gap-2"
+        >
+          {filterTabs.map((tab) => {
+            const isActive = activeFilter === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                aria-pressed={isActive}
+                disabled={!isHydrated}
+                onClick={() => {
+                  setActiveFilter(tab.id);
+                }}
+                className={
+                  isActive
+                    ? "inline-flex min-h-11 shrink-0 cursor-pointer items-center gap-1.5 rounded-xl bg-accent px-3.5 py-2 text-sm font-semibold text-accent-ink transition-colors hover:bg-accent-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                    : "inline-flex min-h-11 shrink-0 cursor-pointer items-center gap-1.5 rounded-xl border border-border bg-surface-elevated px-3.5 py-2 text-sm font-semibold text-ink transition-colors hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                }
+              >
+                <span>{tab.label}</span>
+                <span
+                  className={
+                    isActive
+                      ? "rounded-full bg-surface-elevated/20 px-2 py-0.5 text-xs font-semibold text-accent-ink"
+                      : "rounded-full bg-surface-subtle px-2 py-0.5 text-xs font-semibold text-ink-muted"
+                  }
+                >
+                  {tab.count}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
         <button
           type="button"
           onClick={() => {
             void handleRefresh();
           }}
-          disabled={isRefreshing}
-          className="inline-flex min-h-11 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-border bg-surface-elevated px-4 py-2 text-sm font-semibold text-ink transition-colors hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-60"
+          disabled={!isHydrated || isRefreshing}
+          className={`inline-flex min-h-11 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-border bg-surface-elevated px-4 py-2 text-sm font-semibold text-ink transition-colors hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${isRefreshing ? "cursor-not-allowed opacity-60" : ""}`}
         >
           {isRefreshing ? "Refreshing..." : "Refresh"}
         </button>
@@ -191,35 +288,49 @@ export function TripsListWorkspace({
             onClick={() => {
               void handleRefresh();
             }}
-            disabled={isRefreshing}
-            className="inline-flex min-h-11 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-danger-border bg-surface-elevated px-4 py-2 text-sm font-semibold text-danger transition-colors hover:bg-danger-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-60"
+            disabled={!isHydrated || isRefreshing}
+            className={`inline-flex min-h-11 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-danger-border bg-surface-elevated px-4 py-2 text-sm font-semibold text-danger transition-colors hover:bg-danger-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${isRefreshing ? "cursor-not-allowed opacity-60" : ""}`}
           >
             {isRefreshing ? "Retrying..." : "Retry"}
           </button>
         </div>
       ) : null}
 
-      {!loadError && trips.length === 0 ? (
+      {!loadError && visibleTrips.length === 0 ? (
         <div className="rounded-2xl border border-border bg-surface-elevated p-6 sm:p-8">
-          <h2 className="text-lg font-semibold text-ink">No trips yet</h2>
+          <h2 className="text-lg font-semibold text-ink">
+            {EMPTY_STATE_COPY[activeFilter].heading}
+          </h2>
           <p className="mt-1.5 max-w-xl text-sm leading-relaxed text-ink-muted">
-            When you send a booking request for a stay, your pending requests
-            and confirmed trips will appear here.
+            {EMPTY_STATE_COPY[activeFilter].body}
           </p>
           <div className="mt-5">
-            <Link
-              href="/"
-              className="inline-flex min-h-11 items-center justify-center rounded-xl bg-accent px-4 py-2.5 text-sm font-semibold text-accent-ink transition-colors hover:bg-accent-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-            >
-              Explore stays
-            </Link>
+            {activeFilter === "all" || trips.length === 0 ? (
+              <Link
+                href="/"
+                className="inline-flex min-h-11 items-center justify-center rounded-xl bg-accent px-4 py-2.5 text-sm font-semibold text-accent-ink transition-colors hover:bg-accent-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+              >
+                Explore stays
+              </Link>
+            ) : (
+              <button
+                type="button"
+                disabled={!isHydrated}
+                onClick={() => {
+                  setActiveFilter("all");
+                }}
+                className="inline-flex min-h-11 cursor-pointer items-center justify-center rounded-xl border border-border bg-surface px-4 py-2.5 text-sm font-semibold text-ink transition-colors hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+              >
+                Show all trips
+              </button>
+            )}
           </div>
         </div>
       ) : null}
 
-      {trips.length > 0 ? (
+      {visibleTrips.length > 0 ? (
         <ul className="space-y-4">
-          {trips.map((trip) => {
+          {visibleTrips.map((trip) => {
             const coverSrc = resolveListingPhotoSrc(
               trip.listing.cover_photo_url,
               apiBaseUrl,
