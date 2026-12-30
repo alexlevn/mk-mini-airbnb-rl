@@ -430,6 +430,187 @@ public final class APIClient: Sendable {
         )
     }
 
+    // MARK: - Public Explore, Detail & Quote
+
+    public func searchPublicListings(
+        query: ListingSearchQuery = ListingSearchQuery()
+    ) async throws -> PublicListingsResponse {
+        var queryItems: [URLQueryItem] = []
+
+        if let rawQuery = query.query {
+            let trimmed = rawQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty {
+                queryItems.append(URLQueryItem(name: "q", value: trimmed))
+            }
+        }
+
+        if let rawCheckIn = query.checkIn {
+            let trimmed = rawCheckIn.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty {
+                queryItems.append(URLQueryItem(name: "check_in", value: trimmed))
+            }
+        }
+
+        if let rawCheckOut = query.checkOut {
+            let trimmed = rawCheckOut.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty {
+                queryItems.append(URLQueryItem(name: "check_out", value: trimmed))
+            }
+        }
+
+        if let guests = query.guests {
+            queryItems.append(URLQueryItem(name: "guests", value: String(guests)))
+        }
+
+        if let minPriceCents = query.minPriceCents {
+            queryItems.append(
+                URLQueryItem(name: "min_price_cents", value: String(minPriceCents))
+            )
+        }
+
+        if let maxPriceCents = query.maxPriceCents {
+            queryItems.append(
+                URLQueryItem(name: "max_price_cents", value: String(maxPriceCents))
+            )
+        }
+
+        if let propertyType = query.propertyType {
+            queryItems.append(URLQueryItem(name: "property_type", value: propertyType.rawValue))
+        }
+
+        let dedupedAmenities = ListingValidation.deduplicateAmenities(query.amenities)
+        if !dedupedAmenities.isEmpty {
+            let joined = dedupedAmenities.map(\.rawValue).joined(separator: ",")
+            queryItems.append(URLQueryItem(name: "amenities", value: joined))
+        }
+
+        if query.sort != .newest {
+            queryItems.append(URLQueryItem(name: "sort", value: query.sort.rawValue))
+        }
+
+        return try await sendExploreRequest(
+            path: "/api/v1/listings",
+            queryItems: queryItems,
+            expectedStatusCodes: [200]
+        )
+    }
+
+    public func fetchPublicListingDetail(
+        id: String,
+        month: String? = nil
+    ) async throws -> PublicListingDetailResponse {
+        guard let safeListingID = Self.sanitizePathIdentifier(id) else {
+            throw ExploreError.invalidResponse
+        }
+
+        var queryItems: [URLQueryItem] = []
+        if let month {
+            let trimmedMonth = month.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmedMonth.isEmpty {
+                queryItems.append(URLQueryItem(name: "month", value: trimmedMonth))
+            }
+        }
+
+        return try await sendExploreRequest(
+            path: "/api/v1/listings/\(safeListingID)",
+            queryItems: queryItems,
+            expectedStatusCodes: [200]
+        )
+    }
+
+    public func fetchListingQuote(
+        listingID: String,
+        checkIn: String,
+        checkOut: String,
+        guests: Int
+    ) async throws -> ListingQuoteResponse {
+        guard let safeListingID = Self.sanitizePathIdentifier(listingID) else {
+            throw ExploreError.invalidResponse
+        }
+
+        let queryItems = [
+            URLQueryItem(
+                name: "check_in",
+                value: checkIn.trimmingCharacters(in: .whitespacesAndNewlines)
+            ),
+            URLQueryItem(
+                name: "check_out",
+                value: checkOut.trimmingCharacters(in: .whitespacesAndNewlines)
+            ),
+            URLQueryItem(name: "guests", value: String(guests)),
+        ]
+
+        return try await sendExploreRequest(
+            path: "/api/v1/listings/\(safeListingID)/quote",
+            queryItems: queryItems,
+            expectedStatusCodes: [200]
+        )
+    }
+
+    private func sendExploreRequest<Response: Decodable>(
+        path: String,
+        queryItems: [URLQueryItem] = [],
+        expectedStatusCodes: Set<Int>
+    ) async throws -> Response {
+        guard let endpointURL = makeEndpointURL(path: path, queryItems: queryItems) else {
+            throw ExploreError.invalidResponse
+        }
+
+        var request = URLRequest(url: endpointURL)
+        request.httpMethod = "GET"
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        // Public explore endpoints never rely on URLSession cookies.
+        request.httpShouldHandleCookies = false
+
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await dataLoader(request)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch let urlError as URLError where urlError.code == .cancelled {
+            throw CancellationError()
+        } catch {
+            throw ExploreError.networkUnavailable
+        }
+
+        guard let httpResponse = response as? HTTPURLResponse else {
+            throw ExploreError.invalidResponse
+        }
+
+        let decoder = JSONDecoder()
+
+        if expectedStatusCodes.contains(httpResponse.statusCode) {
+            guard let decoded = try? decoder.decode(Response.self, from: data) else {
+                throw ExploreError.invalidResponse
+            }
+            return decoded
+        }
+
+        if httpResponse.statusCode == 404 {
+            throw ExploreError.notFound
+        }
+
+        if let envelope = try? decoder.decode(AuthErrorEnvelope.self, from: data),
+            !envelope.error.code.isEmpty,
+            !envelope.error.message.isEmpty
+        {
+            let fieldErrors = Self.extractFieldErrors(
+                details: envelope.error.details,
+                fallbackMessage: envelope.error.message
+            )
+            throw ExploreError.serverError(
+                statusCode: httpResponse.statusCode,
+                code: envelope.error.code,
+                message: envelope.error.message,
+                fieldErrors: fieldErrors
+            )
+        }
+
+        throw ExploreError.invalidResponse
+    }
+
     // MARK: - Host Calendar
 
     public func fetchHostListingCalendar(
