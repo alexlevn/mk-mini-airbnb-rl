@@ -1200,6 +1200,156 @@ public final class APIClient: Sendable {
         }
     }
 
+    // MARK: - Notifications
+
+    public func fetchNotifications(
+        token: String,
+        unreadOnly: Bool = false,
+        limit: Int = NotificationConstraints.defaultLimit
+    ) async throws -> NotificationsListResponse {
+        let queryItems = [
+            URLQueryItem(name: "unread_only", value: unreadOnly ? "true" : "false"),
+            URLQueryItem(name: "limit", value: String(limit)),
+        ]
+        return try await sendNotificationRequest(
+            path: "/api/v1/notifications",
+            queryItems: queryItems,
+            method: "GET",
+            token: token,
+            expectedStatusCodes: [200]
+        )
+    }
+
+    public func fetchUnreadNotificationCount(
+        token: String
+    ) async throws -> UnreadNotificationCountResponse {
+        try await sendNotificationRequest(
+            path: "/api/v1/notifications/unread-count",
+            method: "GET",
+            token: token,
+            expectedStatusCodes: [200]
+        )
+    }
+
+    public func markNotificationRead(
+        token: String,
+        id: String
+    ) async throws -> MarkNotificationReadResponse {
+        guard let safeNotificationID = Self.sanitizePathIdentifier(id) else {
+            throw NotificationError.invalidResponse
+        }
+
+        return try await sendNotificationRequest(
+            path: "/api/v1/notifications/\(safeNotificationID)/read",
+            method: "POST",
+            token: token,
+            expectedStatusCodes: [200]
+        )
+    }
+
+    public func markAllNotificationsRead(
+        token: String
+    ) async throws -> MarkAllNotificationsReadResponse {
+        try await sendNotificationRequest(
+            path: "/api/v1/notifications/read-all",
+            method: "POST",
+            token: token,
+            expectedStatusCodes: [200]
+        )
+    }
+
+    private func sendNotificationRequest<Response: Decodable>(
+        path: String,
+        queryItems: [URLQueryItem] = [],
+        method: String,
+        token: String,
+        expectedStatusCodes: Set<Int>
+    ) async throws -> Response {
+        guard let endpointURL = makeEndpointURL(path: path, queryItems: queryItems) else {
+            throw NotificationError.invalidResponse
+        }
+
+        var request = URLRequest(url: endpointURL)
+        request.httpMethod = method
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        // Native clients authenticate strictly via Bearer tokens, never URLSession cookies.
+        request.httpShouldHandleCookies = false
+
+        let trimmedToken = token.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedToken.isEmpty else {
+            throw NotificationError.unauthorized
+        }
+        guard !trimmedToken.contains("\r"), !trimmedToken.contains("\n") else {
+            throw NotificationError.invalidResponse
+        }
+        request.setValue("Bearer \(trimmedToken)", forHTTPHeaderField: "Authorization")
+
+        try Task.checkCancellation()
+
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await dataLoader(request)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch let urlError as URLError where urlError.code == .cancelled {
+            throw CancellationError()
+        } catch {
+            throw NotificationError.network(NotificationError.defaultNetworkMessage)
+        }
+
+        guard let httpResponse = response as? HTTPURLResponse else {
+            throw NotificationError.invalidResponse
+        }
+
+        let decoder = JSONDecoder()
+
+        if expectedStatusCodes.contains(httpResponse.statusCode) {
+            guard let decoded = try? decoder.decode(Response.self, from: data) else {
+                throw NotificationError.invalidResponse
+            }
+            return decoded
+        }
+
+        let envelope = try? decoder.decode(AuthErrorEnvelope.self, from: data)
+        let validEnvelope = envelope.flatMap { decoded -> AuthErrorEnvelope? in
+            decoded.error.code.isEmpty || decoded.error.message.isEmpty ? nil : decoded
+        }
+
+        switch httpResponse.statusCode {
+        case 401:
+            throw NotificationError.unauthorized
+        case 403:
+            throw NotificationError.forbidden(
+                validEnvelope?.error.message
+                    ?? "You do not have permission to access this notification."
+            )
+        case 404:
+            throw NotificationError.notFound(
+                validEnvelope?.error.message ?? "This notification could not be found."
+            )
+        case 400:
+            guard let validEnvelope else {
+                throw NotificationError.invalidResponse
+            }
+            if validEnvelope.error.code == "VALIDATION_ERROR" {
+                throw NotificationError.validation(validEnvelope.error.message)
+            }
+            throw NotificationError.server(validEnvelope.error.message)
+        default:
+            if let validEnvelope {
+                throw NotificationError.server(validEnvelope.error.message)
+            }
+            if (500...599).contains(httpResponse.statusCode) {
+                throw NotificationError.server(
+                    "The server encountered an error (HTTP \(httpResponse.statusCode)). Tap Retry to try again."
+                )
+            }
+            throw NotificationError.invalidResponse
+        }
+    }
+
     private func sendBookingRequest<Body: Encodable, Response: Decodable>(
         path: String,
         queryItems: [URLQueryItem] = [],
