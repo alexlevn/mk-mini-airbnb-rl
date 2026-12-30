@@ -278,6 +278,9 @@ describe("parseAmenitiesQuery", () => {
 
     const tooMany = parseAmenitiesQuery(Array.from({ length: 51 }, () => "wifi").join(","));
     expect(tooMany.ok).toBe(false);
+
+    const tooLongCommas = parseAmenitiesQuery(",".repeat(501));
+    expect(tooLongCommas.ok).toBe(false);
   });
 });
 

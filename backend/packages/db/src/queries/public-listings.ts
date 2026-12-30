@@ -177,6 +177,7 @@ export async function searchPublishedListingsWithPhotos(
 
   let availableRows = candidateRows;
   if (stayRange !== null) {
+    // Filter candidates through the ConfirmedDatesProvider contract.
     const filtered: ListingRow[] = [];
     for (const row of candidateRows) {
       const confirmedDates = await confirmedDatesProvider(db, {

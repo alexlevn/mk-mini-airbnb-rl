@@ -35,6 +35,7 @@ export const MAX_SEARCH_QUERY_LENGTH = 100;
 export const MAX_SEARCH_GUESTS = 50;
 
 const MAX_AMENITY_QUERY_TOKENS = 50;
+const MAX_AMENITIES_QUERY_LENGTH = 500;
 const MS_PER_UTC_DAY = 86_400_000;
 const STRICT_INT_RE = /^-?\d+$/;
 const LISTING_AMENITY_SET: ReadonlySet<string> = new Set(LISTING_AMENITIES);
@@ -194,8 +195,18 @@ export function parseAmenitiesQuery(
 
   const segments = typeof raw === "string" ? [raw] : raw;
   const tokens: string[] = [];
+  let totalRawLength = 0;
 
   for (const segment of segments) {
+    totalRawLength += segment.length;
+    if (totalRawLength > MAX_AMENITIES_QUERY_LENGTH) {
+      return {
+        ok: false,
+        invalidValues: [],
+        message: `Amenities filter must be at most ${MAX_AMENITIES_QUERY_LENGTH} characters.`,
+      };
+    }
+
     if (!noNullByte(segment)) {
       return {
         ok: false,
