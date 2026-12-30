@@ -122,6 +122,8 @@ public final class ChatViewModel {
             return
         }
 
+        // Invalidate earlier in-flight fetches so stale refresh/poll results cannot wipe send state.
+        latestRequestID += 1
         validationError = nil
         bannerError = nil
         isNetworkError = false
@@ -292,7 +294,10 @@ public final class ChatViewModel {
             }
 
             messages = messages.map { message in
-                if message.senderID != currentUserID && message.readAt == nil {
+                let arrivedBeforeRead =
+                    compareIsoTimestampsAscending(message.createdAt, response.readAt)
+                    != .orderedDescending
+                if message.senderID != currentUserID && message.readAt == nil && arrivedBeforeRead {
                     return ConversationMessage(
                         id: message.id,
                         conversationID: message.conversationID,
@@ -305,8 +310,12 @@ public final class ChatViewModel {
                 return message
             }
 
+            let remainingUnreadCount = messages.count {
+                $0.senderID != currentUserID && $0.readAt == nil
+            }
+
             if let current = conversation {
-                let cleared = ConversationSummary(
+                let updated = ConversationSummary(
                     id: current.id,
                     listingID: current.listingID,
                     bookingID: current.bookingID,
@@ -317,12 +326,12 @@ public final class ChatViewModel {
                     booking: current.booking,
                     counterpart: current.counterpart,
                     lastMessage: current.lastMessage,
-                    unreadCount: 0,
+                    unreadCount: remainingUnreadCount,
                     lastMessageAt: current.lastMessageAt,
                     createdAt: current.createdAt
                 )
-                conversation = cleared
-                onConversationUpdated?(cleared)
+                conversation = updated
+                onConversationUpdated?(updated)
             }
 
             return true

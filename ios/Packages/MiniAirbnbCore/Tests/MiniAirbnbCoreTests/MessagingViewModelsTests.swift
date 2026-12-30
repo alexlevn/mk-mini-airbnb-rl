@@ -183,6 +183,7 @@ private actor FakeConversationRepository: ConversationRepository {
     var sendResponses: [Result<SendConversationMessageResponse, Error>] = []
     var markReadResponses: [Result<MarkConversationReadResponse, Error>] = []
 
+    var detailHandler: (@Sendable (String) async throws -> ConversationDetailResponse)?
     var sendHandler: (@Sendable (String, String) async throws -> SendConversationMessageResponse)?
 
     private(set) var listCallCount = 0
@@ -218,6 +219,9 @@ private actor FakeConversationRepository: ConversationRepository {
 
     func fetchConversationDetail(id: String) async throws -> ConversationDetailResponse {
         detailCalls.append(id)
+        if let detailHandler {
+            return try await detailHandler(id)
+        }
         guard !detailResponses.isEmpty else {
             throw ConversationError.invalidResponse
         }
@@ -262,6 +266,12 @@ private actor FakeConversationRepository: ConversationRepository {
 
     func enqueueMarkRead(_ result: Result<MarkConversationReadResponse, Error>) {
         markReadResponses.append(result)
+    }
+
+    func setDetailHandler(
+        _ handler: (@Sendable (String) async throws -> ConversationDetailResponse)?
+    ) {
+        detailHandler = handler
     }
 
     func setSendHandler(
@@ -879,5 +889,82 @@ struct ChatViewModelTests {
 
         #expect(viewModel.isSending == false)
         #expect(viewModel.messages == [sentMessage])
+    }
+
+    @Test(
+        "404 not found stops polling, initial load network error retries, and send invalidates stale refresh"
+    )
+    func notFoundStopsPollingAndSendInvalidatesStaleRefresh() async throws {
+        let repo = FakeConversationRepository(baseURL: try makeMessagingBaseURL())
+        let gate = PollingGate()
+        let loadedSummary = makeSampleConversationSummary(unreadCount: 0)
+
+        await repo.enqueueDetail(.failure(ConversationError.network("")))
+        await repo.enqueueDetail(
+            .success(ConversationDetailResponse(conversation: loadedSummary, messages: []))
+        )
+        await repo.enqueueDetail(
+            .failure(ConversationError.notFound("Conversation not found."))
+        )
+
+        let viewModel = ChatViewModel(
+            conversationID: sampleChatConversationID,
+            currentUserID: sampleChatGuestID,
+            repository: repo,
+            sleep: { duration in try await gate.sleep(for: duration) }
+        )
+
+        await viewModel.loadInitialIfNeeded()
+        #expect(viewModel.isNetworkError == true)
+        #expect(viewModel.canRetry == true)
+
+        await viewModel.retry()
+        #expect(viewModel.hasLoaded == true)
+        #expect(viewModel.bannerError == nil)
+
+        let pollingTask = Task {
+            await viewModel.runPollingLoop()
+        }
+        await gate.waitUntilSleepCount(1)
+        await gate.advanceOneTick()
+        await pollingTask.value
+
+        #expect(viewModel.isNotFound == true)
+        #expect(viewModel.isForbidden == false)
+        #expect(viewModel.canRetry == false)
+        #expect(await gate.recordedIntervals.count == 1)
+
+        // An earlier slow foreground refresh finishing after sendMessage fails must not clear send error.
+        let raceRepo = FakeConversationRepository(baseURL: try makeMessagingBaseURL())
+        let refreshGate = PollingGate()
+        await raceRepo.setDetailHandler { _ in
+            try await refreshGate.sleep(for: .seconds(1))
+            return ConversationDetailResponse(conversation: loadedSummary, messages: [])
+        }
+        await raceRepo.enqueueSend(.failure(ConversationError.network("")))
+
+        let raceVM = ChatViewModel(
+            conversationID: sampleChatConversationID,
+            currentUserID: sampleChatGuestID,
+            repository: raceRepo
+        )
+        let refreshTask = Task {
+            await raceVM.refresh()
+        }
+        await refreshGate.waitUntilSleepCount(1)
+        #expect(raceVM.isLoading == true)
+
+        raceVM.draftBody = "Keep this error visible."
+        await raceVM.sendMessage()
+        #expect(raceVM.isNetworkError == true)
+        #expect(raceVM.bannerError == ConversationError.defaultNetworkMessage)
+
+        await refreshGate.advanceOneTick()
+        await refreshTask.value
+
+        #expect(raceVM.isLoading == false)
+        #expect(raceVM.isNetworkError == true)
+        #expect(raceVM.canRetry == true)
+        #expect(raceVM.draftBody == "Keep this error visible.")
     }
 }

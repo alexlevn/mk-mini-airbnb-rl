@@ -21,15 +21,14 @@ private func parseIso8601Timestamp(_ raw: String) -> Date? {
         return nil
     }
 
-    let fractional = ISO8601DateFormatter()
-    fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-    if let date = fractional.date(from: trimmed) {
+    // Use value-type ISO8601FormatStyle to avoid allocating Objective-C formatters during sorting.
+    let withFractional = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
+    if let date = try? withFractional.parse(trimmed) {
         return date
     }
 
-    let standard = ISO8601DateFormatter()
-    standard.formatOptions = [.withInternetDateTime]
-    return standard.date(from: trimmed)
+    let withoutFractional = Date.ISO8601FormatStyle(includingFractionalSeconds: false)
+    return try? withoutFractional.parse(trimmed)
 }
 
 @MainActor
