@@ -124,6 +124,8 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
     "/api/v1/listings",
     publicListingRoutes({
       db: deps.db,
+      confirmedDatesProvider: deps.confirmedDatesProvider,
+      now: deps.now,
     }),
   );
 

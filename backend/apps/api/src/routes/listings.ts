@@ -2,10 +2,15 @@ import { Hono, type Context } from "hono";
 import {
   MAX_AVATAR_BYTES,
   MAX_LISTING_PHOTOS,
+  calculateStayQuote,
   createHostListingSchema,
   deleteLocalUploadBestEffort,
+  getCurrentUtcMonth,
   listingIdParamSchema,
+  listingQuoteQuerySchema,
   photoIdParamSchema,
+  publicListingDetailQuerySchema,
+  publicListingSearchQuerySchema,
   reorderListingPhotosSchema,
   saveLocalUpload,
   updateHostListingSchema,
@@ -14,6 +19,8 @@ import {
   type ListingAmenity,
   type ListingStatus,
   type PropertyType,
+  type QuoteReasonCode,
+  type StayQuoteResult,
 } from "@mini-airbnb/core";
 import {
   addListingPhoto,
@@ -21,15 +28,20 @@ import {
   deleteListingPhoto,
   findListingWithPhotosById,
   findListingsByHostId,
-  findPublishedListingsWithPhotos,
+  findPublishedListingDetailById,
+  findPublishedListingQuoteContext,
   reorderListingPhotos,
+  searchPublishedListingsWithPhotos,
   setListingCoverPhoto,
   updateListingFields,
   updateListingStatus,
   type AddListingPhotoResult,
+  type ConfirmedDatesProvider,
   type DbInstance,
   type ListingPhotoRow,
   type ListingWithPhotos,
+  type PublicListingDetailRecord,
+  type PublicListingHostSummary,
   type UpdateListingFieldsPatch,
 } from "@mini-airbnb/db";
 import { readBoundedMultipartFile } from "../lib/multipart.js";
@@ -100,6 +112,50 @@ export interface PublicListingSummaryDto {
   readonly updated_at: string;
 }
 
+export interface PublicListingHostDto {
+  readonly id: string;
+  readonly full_name: string;
+  readonly avatar_url: string | null;
+}
+
+export interface PublicListingDetailDto extends PublicListingSummaryDto {
+  readonly host: PublicListingHostDto;
+}
+
+export interface PublicListingCalendarMonthDto {
+  readonly month: string;
+  readonly unavailable_dates: string[];
+}
+
+export interface PublicListingDetailResponseDto {
+  readonly listing: PublicListingDetailDto;
+  readonly calendar: PublicListingCalendarMonthDto;
+}
+
+export interface QuoteValidationReasonDto {
+  readonly code: QuoteReasonCode;
+  readonly message: string;
+}
+
+export interface ListingQuoteDto {
+  readonly listing_id: string;
+  readonly check_in: string;
+  readonly check_out: string;
+  readonly guests: number;
+  readonly nights: number;
+  readonly nightly_price_cents: number;
+  readonly subtotal_cents: number;
+  readonly cleaning_fee_cents: number;
+  readonly total_price_cents: number;
+  readonly available: boolean;
+  readonly unavailable_dates: string[];
+  readonly reasons: QuoteValidationReasonDto[];
+}
+
+export interface ListingQuoteResponseDto {
+  readonly quote: ListingQuoteDto;
+}
+
 export interface HostListingRouteDeps {
   readonly db: DbInstance;
   readonly uploadsDir: string;
@@ -108,6 +164,8 @@ export interface HostListingRouteDeps {
 
 export interface PublicListingRouteDeps {
   readonly db: DbInstance;
+  readonly confirmedDatesProvider?: ConfirmedDatesProvider;
+  readonly now?: () => Date;
 }
 
 export function toListingPhotoDto(row: ListingPhotoRow): ListingPhotoDto {
@@ -179,6 +237,45 @@ export function toPublicListingSummaryDto({
     photos: photos.map(toListingPhotoDto),
     created_at: listing.createdAt.toISOString(),
     updated_at: listing.updatedAt.toISOString(),
+  };
+}
+
+// Explicitly project public host fields so email and phone never leak on public listing detail.
+export function toPublicListingHostDto(host: PublicListingHostSummary): PublicListingHostDto {
+  return {
+    id: host.id,
+    full_name: host.fullName,
+    avatar_url: host.avatarUrl,
+  };
+}
+
+export function toPublicListingDetailDto(detail: PublicListingDetailRecord): PublicListingDetailDto {
+  return {
+    ...toPublicListingSummaryDto({
+      listing: detail.listing,
+      photos: detail.photos,
+    }),
+    host: toPublicListingHostDto(detail.host),
+  };
+}
+
+export function toListingQuoteDto(quote: StayQuoteResult): ListingQuoteDto {
+  return {
+    listing_id: quote.listingId,
+    check_in: quote.checkIn,
+    check_out: quote.checkOut,
+    guests: quote.guests,
+    nights: quote.nights,
+    nightly_price_cents: quote.nightlyPriceCents,
+    subtotal_cents: quote.subtotalCents,
+    cleaning_fee_cents: quote.cleaningFeeCents,
+    total_price_cents: quote.totalPriceCents,
+    available: quote.available,
+    unavailable_dates: [...quote.unavailableDates],
+    reasons: quote.reasons.map((reason) => ({
+      code: reason.code,
+      message: reason.message,
+    })),
   };
 }
 
@@ -632,6 +729,7 @@ export function hostListingRoutes(deps: HostListingRouteDeps): Hono<AppEnv> {
 
 export function publicListingRoutes(deps: PublicListingRouteDeps): Hono<AppEnv> {
   const router = new Hono<AppEnv>();
+  const getNow = deps.now ?? (() => new Date());
 
   router.use("*", async (c, next) => {
     // Set before and after next() so error responses built by app.onError also carry no-store.
@@ -641,8 +739,133 @@ export function publicListingRoutes(deps: PublicListingRouteDeps): Hono<AppEnv> 
   });
 
   router.get("/", async (c) => {
-    const rows = await findPublishedListingsWithPhotos(deps.db);
+    const query = c.req.query();
+    const amenities = c.req.queries("amenities");
+    const parsed = publicListingSearchQuerySchema.safeParse({
+      q: query.q,
+      check_in: query.check_in,
+      check_out: query.check_out,
+      guests: query.guests,
+      min_price_cents: query.min_price_cents,
+      max_price_cents: query.max_price_cents,
+      property_type: query.property_type,
+      amenities,
+      sort: query.sort,
+    });
+    if (!parsed.success) {
+      return jsonError(c, 400, "VALIDATION_ERROR", "Invalid listing search query parameters.", {
+        issues: parsed.error.issues.map((issue) => ({
+          path: issue.path.join("."),
+          message: issue.message,
+        })),
+      });
+    }
+
+    const rows = await searchPublishedListingsWithPhotos(
+      deps.db,
+      {
+        q: parsed.data.q,
+        checkIn: parsed.data.check_in,
+        checkOut: parsed.data.check_out,
+        guests: parsed.data.guests,
+        minPriceCents: parsed.data.min_price_cents,
+        maxPriceCents: parsed.data.max_price_cents,
+        propertyType: parsed.data.property_type,
+        amenities: parsed.data.amenities,
+        sort: parsed.data.sort,
+      },
+      deps.confirmedDatesProvider,
+    );
     return c.json({ listings: rows.map(toPublicListingSummaryDto) }, 200);
+  });
+
+  router.get("/:listingId/quote", async (c) => {
+    const listingId = parseListingIdParam(c);
+    if (!listingId.ok) {
+      return listingId.response;
+    }
+
+    const query = c.req.query();
+    const parsed = listingQuoteQuerySchema.safeParse({
+      check_in: query.check_in,
+      check_out: query.check_out,
+      guests: query.guests,
+    });
+    if (!parsed.success) {
+      return jsonError(c, 400, "VALIDATION_ERROR", "Invalid stay quote query parameters.", {
+        issues: parsed.error.issues.map((issue) => ({
+          path: issue.path.join("."),
+          message: issue.message,
+        })),
+      });
+    }
+
+    const context = await findPublishedListingQuoteContext(
+      deps.db,
+      listingId.id,
+      parsed.data.check_in,
+      parsed.data.check_out,
+      deps.confirmedDatesProvider,
+    );
+    if (!context) {
+      return jsonError(c, 404, "NOT_FOUND", "Listing not found.", {});
+    }
+
+    const quote = calculateStayQuote({
+      listingId: context.listing.id,
+      checkIn: parsed.data.check_in,
+      checkOut: parsed.data.check_out,
+      guests: parsed.data.guests,
+      nightlyPriceCents: context.listing.nightlyPriceCents,
+      cleaningFeeCents: context.listing.cleaningFeeCents,
+      minNights: context.listing.minNights,
+      maxGuests: context.listing.maxGuests,
+      unavailableDates: context.unavailableDates,
+    });
+
+    const response: ListingQuoteResponseDto = {
+      quote: toListingQuoteDto(quote),
+    };
+    return c.json(response, 200);
+  });
+
+  router.get("/:listingId", async (c) => {
+    const listingId = parseListingIdParam(c);
+    if (!listingId.ok) {
+      return listingId.response;
+    }
+
+    const parsed = publicListingDetailQuerySchema.safeParse({
+      month: c.req.query("month"),
+    });
+    if (!parsed.success) {
+      return jsonError(c, 400, "VALIDATION_ERROR", "Invalid calendar month query parameter.", {
+        issues: parsed.error.issues.map((issue) => ({
+          path: issue.path.join("."),
+          message: issue.message,
+        })),
+      });
+    }
+
+    const month = parsed.data.month ?? getCurrentUtcMonth(getNow());
+    const detail = await findPublishedListingDetailById(
+      deps.db,
+      listingId.id,
+      month,
+      deps.confirmedDatesProvider,
+    );
+    if (!detail) {
+      return jsonError(c, 404, "NOT_FOUND", "Listing not found.", {});
+    }
+
+    const response: PublicListingDetailResponseDto = {
+      listing: toPublicListingDetailDto(detail),
+      calendar: {
+        month: detail.month,
+        unavailable_dates: [...detail.unavailableDates],
+      },
+    };
+    return c.json(response, 200);
   });
 
   return router;
