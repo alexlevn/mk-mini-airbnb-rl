@@ -28,7 +28,7 @@ public final class SearchViewModel {
 
     public var canClearFilters: Bool { hasActiveFilters || sort != .newest }
 
-    public var canRetry: Bool { lastRetryQuery != nil && !isLoading }
+    public var canRetry: Bool { bannerError != nil && lastRetryQuery != nil && !isLoading }
 
     private let repository: any ExploreRepository
     private var lastRetryQuery: ListingSearchQuery?
@@ -75,6 +75,10 @@ public final class SearchViewModel {
     public func applySearch() async {
         switch buildValidatedQuery() {
         case .failure(let message):
+            // Invalidate any older in-flight search so it cannot overwrite the validation state.
+            latestRequestID += 1
+            latestLoadID += 1
+            isLoading = false
             validationError = message
             bannerError = nil
             isNetworkError = false
@@ -276,6 +280,9 @@ public final class SearchViewModel {
             isNetworkError = false
             lastRetryQuery = nil
         } catch is CancellationError {
+            if latestRequestID == requestID {
+                lastRetryQuery = nil
+            }
             return
         } catch let error as ExploreError {
             guard latestRequestID == requestID else {

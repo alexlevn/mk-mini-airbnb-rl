@@ -44,10 +44,13 @@ public final class ListingDetailViewModel {
     }
 
     public var canRetryDetail: Bool {
-        pendingRetryMonth != nil && !isNotFound && !isLoadingDetail && !isLoadingMonth
+        detailError != nil && pendingRetryMonth != nil && !isNotFound && !isLoadingDetail
+            && !isLoadingMonth
     }
 
-    public var canRetryQuote: Bool { lastQuoteParams != nil && !isLoadingQuote }
+    public var canRetryQuote: Bool {
+        quoteError != nil && lastQuoteParams != nil && !isLoadingQuote
+    }
 
     private let repository: any ExploreRepository
     // Keep separate request tokens for detail/month loads and quote calculations.
@@ -196,6 +199,9 @@ public final class ListingDetailViewModel {
             isNotFound = false
             pendingRetryMonth = nil
         } catch is CancellationError {
+            if latestDetailRequestID == requestID {
+                pendingRetryMonth = nil
+            }
             return
         } catch let error as ExploreError {
             guard latestDetailRequestID == requestID else {
@@ -236,6 +242,10 @@ public final class ListingDetailViewModel {
     public func loadQuote() async {
         switch validateQuoteInputs() {
         case .failure(let message):
+            // Invalidate any older in-flight quote so it cannot overwrite the validation state.
+            latestQuoteRequestID += 1
+            latestQuoteLoadID += 1
+            isLoadingQuote = false
             quoteValidationError = message
             quoteError = nil
             isQuoteNetworkError = false
@@ -345,6 +355,9 @@ public final class ListingDetailViewModel {
             isQuoteNetworkError = false
             lastQuoteParams = nil
         } catch is CancellationError {
+            if latestQuoteRequestID == requestID {
+                lastQuoteParams = nil
+            }
             return
         } catch let error as ExploreError {
             guard latestQuoteRequestID == requestID else {

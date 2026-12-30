@@ -903,6 +903,21 @@ struct SearchViewModelTests {
         #expect(viewModel.appliedQuery.query == "Fast")
         #expect(viewModel.isLoading == false)
     }
+
+    @Test("cancellation does not surface an error or enable retry")
+    func cancellationClearsRetryWithoutError() async throws {
+        let baseURL = try makeExploreBaseURL()
+        let repository = FakeExploreRepository(baseURL: baseURL)
+        await repository.enqueueSearch(.failure(CancellationError()))
+
+        let viewModel = SearchViewModel(repository: repository)
+        await viewModel.applySearch()
+
+        #expect(viewModel.bannerError == nil)
+        #expect(viewModel.isNetworkError == false)
+        #expect(viewModel.canRetry == false)
+        #expect(viewModel.isLoading == false)
+    }
 }
 
 // MARK: - ListingDetailViewModel Tests
@@ -1129,5 +1144,32 @@ struct ListingDetailViewModelTests {
         #expect(viewModel.quote?.reasons.count == 3)
         #expect(viewModel.quoteError == nil)
         #expect(viewModel.isQuoteNetworkError == false)
+    }
+
+    @Test("cancellation on detail or quote does not surface an error or enable retry")
+    func cancellationClearsDetailAndQuoteRetryState() async throws {
+        let baseURL = try makeExploreBaseURL()
+        let repository = FakeExploreRepository(baseURL: baseURL)
+        await repository.enqueueDetail(.failure(CancellationError()))
+        await repository.enqueueQuote(.failure(CancellationError()))
+
+        let viewModel = ListingDetailViewModel(
+            listingID: sampleExploreListingID,
+            repository: repository,
+            initialMonth: "2027-06",
+            initialCheckIn: "2027-06-15",
+            initialCheckOut: "2027-06-18",
+            initialGuests: 2
+        )
+
+        await viewModel.loadDetail()
+        #expect(viewModel.detailError == nil)
+        #expect(viewModel.canRetryDetail == false)
+        #expect(viewModel.isLoadingDetail == false)
+
+        await viewModel.loadQuote()
+        #expect(viewModel.quoteError == nil)
+        #expect(viewModel.canRetryQuote == false)
+        #expect(viewModel.isLoadingQuote == false)
     }
 }
