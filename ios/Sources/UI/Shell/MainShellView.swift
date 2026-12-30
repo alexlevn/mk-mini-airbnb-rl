@@ -21,9 +21,11 @@ struct MainShellView: View {
 
     private let listingRepository: any ListingRepository
     private let calendarRepository: any CalendarRepository
+    private let exploreRepository: any ExploreRepository
 
     @State private var profileViewModel: ProfileViewModel
     @State private var selectedTab: MainShellTab
+    @State private var explorePath: [ExploreDestination] = []
     @State private var listingsPath: [HostListingsDestination] = []
     @State private var pendingAction: PendingShellAction?
     @State private var nextActionID = 0
@@ -33,6 +35,7 @@ struct MainShellView: View {
         profileRepository: any ProfileRepository,
         listingRepository: any ListingRepository,
         calendarRepository: any CalendarRepository,
+        exploreRepository: any ExploreRepository,
         isSigningOut: Bool,
         authBannerError: String?,
         isAuthNetworkError: Bool,
@@ -44,6 +47,7 @@ struct MainShellView: View {
         self.user = user
         self.listingRepository = listingRepository
         self.calendarRepository = calendarRepository
+        self.exploreRepository = exploreRepository
         self.isSigningOut = isSigningOut
         self.authBannerError = authBannerError
         self.isAuthNetworkError = isAuthNetworkError
@@ -113,27 +117,30 @@ struct MainShellView: View {
     }
 
     private var exploreTab: some View {
-        NavigationStack {
-            ShellHomeTabView(
-                navigationTitle: "Explore",
-                profileSubtitle: "Add a photo and short bio so hosts recognize your profile.",
-                sectionIconName: "magnifyingglass",
-                sectionHeading: "Explore stays",
-                sectionDescription:
-                    "Browse published stays, filter by dates and guest count, and review transparent nightly pricing here.",
-                user: activeUser,
-                resolvedAvatarURL: profileViewModel.resolvedAvatarURL,
-                bannerError: profileViewModel.bannerError,
-                isNetworkError: profileViewModel.isNetworkError,
-                infoMessage: profileViewModel.infoMessage,
-                authBannerError: authBannerError,
-                isAuthNetworkError: isAuthNetworkError,
-                isRetrying: profileViewModel.isRefreshing || profileViewModel.isSwitchingMode,
-                isSigningOut: isSigningOut,
-                onRetry: { enqueue(.retryProfileAction) },
-                onRetryAuth: onRetryAuth,
-                onOpenProfile: { selectedTab = .profile },
-                onOpenHealthStatus: onOpenHealthStatus
+        NavigationStack(path: $explorePath) {
+            ExploreRoute(
+                exploreRepository: exploreRepository,
+                navigationPath: $explorePath,
+                header: {
+                    ShellFeedbackSection(
+                        bannerError: profileViewModel.bannerError,
+                        isNetworkError: profileViewModel.isNetworkError,
+                        infoMessage: profileViewModel.infoMessage,
+                        authBannerError: authBannerError,
+                        isAuthNetworkError: isAuthNetworkError,
+                        isRetrying: profileViewModel.isRefreshing
+                            || profileViewModel.isSwitchingMode,
+                        isSigningOut: isSigningOut,
+                        onRetry: { enqueue(.retryProfileAction) },
+                        onRetryAuth: onRetryAuth
+                    )
+                },
+                footer: {
+                    ShellApiStatusCard(
+                        isDisabled: isSigningOut,
+                        onOpenHealthStatus: onOpenHealthStatus
+                    )
+                }
             )
             .toolbar {
                 modeSwitchToolbarItem
@@ -272,6 +279,7 @@ struct MainShellView: View {
                 selectedTab = .explore
             }
         case .host:
+            explorePath = []
             if selectedTab == .explore || selectedTab == .trips {
                 selectedTab = .listings
             }
@@ -459,67 +467,6 @@ private struct ShellProfileSummaryCard: View {
                 .lineLimit(1)
         }
         .accessibilityElement(children: .combine)
-    }
-}
-
-private struct ShellHomeTabView: View {
-    let navigationTitle: LocalizedStringKey
-    let profileSubtitle: LocalizedStringKey
-    let sectionIconName: String
-    let sectionHeading: LocalizedStringKey
-    let sectionDescription: LocalizedStringKey
-    let user: AuthUser
-    let resolvedAvatarURL: URL?
-    let bannerError: String?
-    let isNetworkError: Bool
-    let infoMessage: String?
-    let authBannerError: String?
-    let isAuthNetworkError: Bool
-    let isRetrying: Bool
-    let isSigningOut: Bool
-    let onRetry: () -> Void
-    let onRetryAuth: () -> Void
-    let onOpenProfile: () -> Void
-    let onOpenHealthStatus: () -> Void
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                ShellFeedbackSection(
-                    bannerError: bannerError,
-                    isNetworkError: isNetworkError,
-                    infoMessage: infoMessage,
-                    authBannerError: authBannerError,
-                    isAuthNetworkError: isAuthNetworkError,
-                    isRetrying: isRetrying,
-                    isSigningOut: isSigningOut,
-                    onRetry: onRetry,
-                    onRetryAuth: onRetryAuth
-                )
-
-                ShellProfileSummaryCard(
-                    user: user,
-                    resolvedAvatarURL: resolvedAvatarURL,
-                    subtitle: profileSubtitle,
-                    onOpenProfile: onOpenProfile
-                )
-
-                ShellSectionCard(
-                    iconName: sectionIconName,
-                    heading: sectionHeading,
-                    description: sectionDescription
-                )
-
-                ShellApiStatusCard(
-                    isDisabled: isSigningOut,
-                    onOpenHealthStatus: onOpenHealthStatus
-                )
-            }
-            .padding(16)
-        }
-        .background(AppTheme.Colors.background)
-        .navigationTitle(navigationTitle)
-        .navigationBarTitleDisplayMode(.large)
     }
 }
 
@@ -760,6 +707,32 @@ private final class PreviewCalendarRepository: CalendarRepository, Sendable {
     }
 }
 
+private final class PreviewExploreRepository: ExploreRepository, Sendable {
+    var apiBaseURL: URL { URL(filePath: "/") }
+
+    func resolveMediaURL(path: String?) -> URL? { nil }
+
+    func searchListings(query: ListingSearchQuery) async throws -> [PublicListingSummary] {
+        []
+    }
+
+    func fetchListingDetail(
+        id: String,
+        month: String?
+    ) async throws -> PublicListingDetailResponse {
+        throw ExploreError.notFound
+    }
+
+    func fetchListingQuote(
+        listingID: String,
+        checkIn: String,
+        checkOut: String,
+        guests: Int
+    ) async throws -> ListingQuote {
+        throw ExploreError.notFound
+    }
+}
+
 #Preview("Guest Shell - Light") {
     let previewUser = AuthUser(
         id: "usr-1",
@@ -777,6 +750,7 @@ private final class PreviewCalendarRepository: CalendarRepository, Sendable {
         profileRepository: PreviewProfileRepository(user: previewUser),
         listingRepository: PreviewListingRepository(listings: []),
         calendarRepository: PreviewCalendarRepository(),
+        exploreRepository: PreviewExploreRepository(),
         isSigningOut: false,
         authBannerError: nil,
         isAuthNetworkError: false,
@@ -805,6 +779,7 @@ private final class PreviewCalendarRepository: CalendarRepository, Sendable {
         profileRepository: PreviewProfileRepository(user: previewUser),
         listingRepository: PreviewListingRepository(listings: []),
         calendarRepository: PreviewCalendarRepository(),
+        exploreRepository: PreviewExploreRepository(),
         isSigningOut: false,
         authBannerError: nil,
         isAuthNetworkError: false,

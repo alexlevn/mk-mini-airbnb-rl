@@ -44,6 +44,11 @@ final class AppContainer {
         tokenStore: tokenStore
     )
 
+    @ObservationIgnored
+    lazy var exploreRepository: any ExploreRepository = RemoteExploreRepository(
+        apiClient: apiClient
+    )
+
     init(bundle: Bundle = .main) {
         guard let fallbackURL = URL(string: Self.defaultBaseURLString) else {
             preconditionFailure("Static fallback API base URL must always be valid.")
