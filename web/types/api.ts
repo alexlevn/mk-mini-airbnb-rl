@@ -555,3 +555,50 @@ export interface MarkConversationReadResponse {
   marked_count: number;
   read_at: string;
 }
+
+export type NotificationType =
+  | "booking_requested"
+  | "booking_confirmed"
+  | "booking_declined"
+  | "booking_cancelled"
+  | "booking_expired"
+  | "booking_completed"
+  | "new_message"
+  | "new_review";
+
+export type NotificationReferenceType = "booking" | "conversation" | "listing";
+
+export type NotificationTargetRole = "guest" | "host";
+
+export interface NotificationItem {
+  id: string;
+  user_id: string;
+  type: NotificationType;
+  title: string;
+  body: string;
+  reference_type: NotificationReferenceType;
+  reference_id: string;
+  target_role: NotificationTargetRole | null;
+  read_at: string | null;
+  created_at: string;
+}
+
+export interface NotificationsListResponse {
+  notifications: NotificationItem[];
+  unread_count: number;
+}
+
+export interface UnreadNotificationCountResponse {
+  unread_count: number;
+}
+
+export interface MarkNotificationReadResponse {
+  notification: NotificationItem;
+  unread_count: number;
+}
+
+export interface MarkAllNotificationsReadResponse {
+  marked_count: number;
+  unread_count: number;
+  read_at: string;
+}
