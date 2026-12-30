@@ -89,7 +89,9 @@ private const val MAX_NIGHTS = 365
 @Composable
 fun ListingEditorScreen(
     uiState: ListingEditorUiState,
+    isEditMode: Boolean,
     isPreparingPhoto: Boolean,
+    updatingStatusTarget: HostMutableListingStatus?,
     localPhotoError: String?,
     resolvePhotoUrl: (String?) -> String?,
     onNavigateBack: () -> Unit,
@@ -139,7 +141,7 @@ fun ListingEditorScreen(
         ) {
             item(key = "header", contentType = "header") {
                 EditorHeader(
-                    isEditingExisting = uiState.isEditingExisting,
+                    isEditMode = isEditMode,
                     status = uiState.status,
                     isDisabled = isDisabled,
                     onNavigateBack = onNavigateBack
@@ -165,9 +167,11 @@ fun ListingEditorScreen(
                 }
             }
 
-            if (uiState.isLoading && !uiState.isEditingExisting) {
-                item(key = "loading", contentType = "loading") {
-                    EditorLoadingCard()
+            if (isEditMode && !uiState.isEditingExisting) {
+                if (uiState.isLoading) {
+                    item(key = "loading", contentType = "loading") {
+                        EditorLoadingCard()
+                    }
                 }
             } else {
                 item(key = "basics", contentType = "section") {
@@ -230,6 +234,7 @@ fun ListingEditorScreen(
                         canUploadMorePhotos = uiState.canUploadMorePhotos,
                         isPreparingPhoto = isPreparingPhoto,
                         isUploadingPhoto = uiState.isUploadingPhoto,
+                        isUpdatingPhotos = uiState.isUpdatingPhotos,
                         isDisabled = isDisabled,
                         photoError = photoError,
                         onPickPhoto = onPickPhoto
@@ -262,6 +267,7 @@ fun ListingEditorScreen(
                 item(key = "status_actions", contentType = "status_actions") {
                     SaveAndStatusSectionCard(
                         uiState = uiState,
+                        updatingStatusTarget = updatingStatusTarget,
                         isDisabled = isDisabled,
                         onSaveListing = {
                             focusManager.clearFocus()
@@ -279,12 +285,7 @@ fun ListingEditorScreen(
 }
 
 @Composable
-private fun EditorHeader(
-    isEditingExisting: Boolean,
-    status: ListingStatus,
-    isDisabled: Boolean,
-    onNavigateBack: () -> Unit
-) {
+private fun EditorHeader(isEditMode: Boolean, status: ListingStatus, isDisabled: Boolean, onNavigateBack: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         TextButton(
             onClick = onNavigateBack,
@@ -308,7 +309,7 @@ private fun EditorHeader(
         ) {
             Text(
                 text = stringResource(
-                    if (isEditingExisting) {
+                    if (isEditMode) {
                         R.string.listing_editor_title_edit
                     } else {
                         R.string.listing_editor_title_new
@@ -326,7 +327,7 @@ private fun EditorHeader(
 
         Text(
             text = stringResource(
-                if (isEditingExisting) {
+                if (isEditMode) {
                     R.string.listing_editor_subtitle_edit
                 } else {
                     R.string.listing_editor_subtitle_new
@@ -868,16 +869,40 @@ private fun PhotosHeaderCard(
     canUploadMorePhotos: Boolean,
     isPreparingPhoto: Boolean,
     isUploadingPhoto: Boolean,
+    isUpdatingPhotos: Boolean,
     isDisabled: Boolean,
     photoError: String?,
     onPickPhoto: () -> Unit
 ) {
     ListingCard {
-        Text(
-            text = stringResource(R.string.listing_editor_section_photos, photoCount, MAX_LISTING_PHOTOS),
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurface
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = stringResource(R.string.listing_editor_section_photos, photoCount, MAX_LISTING_PHOTOS),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            if (isUpdatingPhotos) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        text = stringResource(R.string.listing_editor_photos_updating),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
 
         if (!isEditingExisting) {
             Text(
@@ -1105,6 +1130,7 @@ private fun ListingPhotoItemCard(
 @Composable
 private fun SaveAndStatusSectionCard(
     uiState: ListingEditorUiState,
+    updatingStatusTarget: HostMutableListingStatus?,
     isDisabled: Boolean,
     onSaveListing: () -> Unit,
     onChangeStatus: (HostMutableListingStatus) -> Unit
@@ -1165,69 +1191,99 @@ private fun SaveAndStatusSectionCard(
                 }
 
                 ListingStatus.DRAFT -> {
+                    val isPublishing = uiState.isUpdatingStatus &&
+                        (updatingStatusTarget == null || updatingStatusTarget == HostMutableListingStatus.PUBLISHED)
+                    val isUnlisting = uiState.isUpdatingStatus &&
+                        updatingStatusTarget == HostMutableListingStatus.UNLISTED
                     StatusActionButton(
                         label = stringResource(
-                            if (uiState.isUpdatingStatus) {
+                            if (isPublishing) {
                                 R.string.listing_editor_action_updating_status
                             } else {
                                 R.string.listing_editor_action_publish
                             }
                         ),
                         isPrimary = true,
-                        isLoading = uiState.isUpdatingStatus,
+                        isLoading = isPublishing,
                         isDisabled = isDisabled,
                         onClick = { onChangeStatus(HostMutableListingStatus.PUBLISHED) }
                     )
                     StatusActionButton(
-                        label = stringResource(R.string.listing_editor_action_unlist),
-                        isPrimary = false,
-                        isLoading = false,
-                        isDisabled = isDisabled,
-                        onClick = { onChangeStatus(HostMutableListingStatus.UNLISTED) }
-                    )
-                }
-
-                ListingStatus.PUBLISHED -> {
-                    StatusActionButton(
                         label = stringResource(
-                            if (uiState.isUpdatingStatus) {
+                            if (isUnlisting) {
                                 R.string.listing_editor_action_updating_status
                             } else {
                                 R.string.listing_editor_action_unlist
                             }
                         ),
                         isPrimary = false,
-                        isLoading = uiState.isUpdatingStatus,
+                        isLoading = isUnlisting,
+                        isDisabled = isDisabled,
+                        onClick = { onChangeStatus(HostMutableListingStatus.UNLISTED) }
+                    )
+                }
+
+                ListingStatus.PUBLISHED -> {
+                    val isUnlisting = uiState.isUpdatingStatus &&
+                        (updatingStatusTarget == null || updatingStatusTarget == HostMutableListingStatus.UNLISTED)
+                    val isMovingToDraft = uiState.isUpdatingStatus &&
+                        updatingStatusTarget == HostMutableListingStatus.DRAFT
+                    StatusActionButton(
+                        label = stringResource(
+                            if (isUnlisting) {
+                                R.string.listing_editor_action_updating_status
+                            } else {
+                                R.string.listing_editor_action_unlist
+                            }
+                        ),
+                        isPrimary = false,
+                        isLoading = isUnlisting,
                         isDisabled = isDisabled,
                         onClick = { onChangeStatus(HostMutableListingStatus.UNLISTED) }
                     )
                     StatusActionButton(
-                        label = stringResource(R.string.listing_editor_action_move_to_draft),
+                        label = stringResource(
+                            if (isMovingToDraft) {
+                                R.string.listing_editor_action_updating_status
+                            } else {
+                                R.string.listing_editor_action_move_to_draft
+                            }
+                        ),
                         isPrimary = false,
-                        isLoading = false,
+                        isLoading = isMovingToDraft,
                         isDisabled = isDisabled,
                         onClick = { onChangeStatus(HostMutableListingStatus.DRAFT) }
                     )
                 }
 
                 ListingStatus.UNLISTED -> {
+                    val isPublishing = uiState.isUpdatingStatus &&
+                        (updatingStatusTarget == null || updatingStatusTarget == HostMutableListingStatus.PUBLISHED)
+                    val isMovingToDraft = uiState.isUpdatingStatus &&
+                        updatingStatusTarget == HostMutableListingStatus.DRAFT
                     StatusActionButton(
                         label = stringResource(
-                            if (uiState.isUpdatingStatus) {
+                            if (isPublishing) {
                                 R.string.listing_editor_action_updating_status
                             } else {
                                 R.string.listing_editor_action_publish
                             }
                         ),
                         isPrimary = true,
-                        isLoading = uiState.isUpdatingStatus,
+                        isLoading = isPublishing,
                         isDisabled = isDisabled,
                         onClick = { onChangeStatus(HostMutableListingStatus.PUBLISHED) }
                     )
                     StatusActionButton(
-                        label = stringResource(R.string.listing_editor_action_move_to_draft),
+                        label = stringResource(
+                            if (isMovingToDraft) {
+                                R.string.listing_editor_action_updating_status
+                            } else {
+                                R.string.listing_editor_action_move_to_draft
+                            }
+                        ),
                         isPrimary = false,
-                        isLoading = false,
+                        isLoading = isMovingToDraft,
                         isDisabled = isDisabled,
                         onClick = { onChangeStatus(HostMutableListingStatus.DRAFT) }
                     )
@@ -1354,7 +1410,9 @@ private fun ListingEditorScreenLightPreview() {
         Surface(color = MaterialTheme.colorScheme.background) {
             ListingEditorScreen(
                 uiState = ListingEditorUiState(),
+                isEditMode = false,
                 isPreparingPhoto = false,
+                updatingStatusTarget = null,
                 localPhotoError = null,
                 resolvePhotoUrl = { null },
                 onNavigateBack = {},
@@ -1398,7 +1456,9 @@ private fun ListingEditorScreenDarkPreview() {
                     bannerError = ListingEditorViewModel.PUBLISH_REQUIREMENTS_MESSAGE,
                     missingPublishFields = listOf(ListingFieldKey.FULL_ADDRESS, ListingFieldKey.PHOTOS)
                 ),
+                isEditMode = true,
                 isPreparingPhoto = false,
+                updatingStatusTarget = null,
                 localPhotoError = null,
                 resolvePhotoUrl = { null },
                 onNavigateBack = {},

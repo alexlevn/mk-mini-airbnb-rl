@@ -54,6 +54,7 @@ private data class DetectedImageFormat(
 private const val STREAM_BUFFER_SIZE = 16 * 1024
 private const val JPEG_COMPRESSION_QUALITY = 85
 private val HEIF_MIME_TYPES = setOf("image/heic", "image/heif")
+private val HEIF_BRANDS = setOf("heic", "heix", "hevc", "hevx", "mif1", "msf1")
 
 fun readLocalImageFromUri(
     context: Context,
@@ -108,7 +109,7 @@ fun readLocalImageFromUri(
     }
 
     val resolverMimeType = context.contentResolver.getType(uri)?.trim()?.lowercase(Locale.US)
-    if (resolverMimeType in HEIF_MIME_TYPES) {
+    if (resolverMimeType in HEIF_MIME_TYPES || hasHeifMagicBytes(bytes)) {
         return transcodeHeifToJpeg(rawBytes = bytes, baseName = safeBaseName, maxBytes = maxBytes)
     }
 
@@ -182,4 +183,16 @@ private fun detectSupportedImageFormat(bytes: ByteArray): DetectedImageFormat? {
     }
 
     return null
+}
+
+private fun hasHeifMagicBytes(bytes: ByteArray): Boolean {
+    if (bytes.size < 12) {
+        return false
+    }
+    val boxType = String(bytes, 4, 4, Charsets.US_ASCII)
+    if (boxType != "ftyp") {
+        return false
+    }
+    val majorBrand = String(bytes, 8, 4, Charsets.US_ASCII).lowercase(Locale.US)
+    return majorBrand in HEIF_BRANDS
 }

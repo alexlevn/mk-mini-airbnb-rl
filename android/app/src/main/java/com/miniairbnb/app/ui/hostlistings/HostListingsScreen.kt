@@ -313,6 +313,7 @@ private fun HostListingCard(
 
     Card(
         onClick = onOpenEditor,
+        enabled = !isUpdatingStatus,
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.medium,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)

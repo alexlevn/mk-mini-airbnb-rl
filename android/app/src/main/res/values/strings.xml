@@ -240,6 +240,7 @@
     <string name="listing_editor_photos_helper">JPEG, PNG, or WebP up to 5 MB. Photo 1 is used as the cover image.</string>
     <string name="listing_editor_photos_limit_reached">Maximum of 15 photos reached. Remove a photo to upload another.</string>
     <string name="listing_editor_photos_empty">No photos uploaded yet. Add at least 1 photo before publishing.</string>
+    <string name="listing_editor_photos_updating">Updating photos…</string>
     <string name="listing_editor_action_add_photo">Add photo</string>
     <string name="listing_editor_action_preparing_photo">Preparing photo…</string>
     <string name="listing_editor_action_uploading_photo">Uploading photo…</string>

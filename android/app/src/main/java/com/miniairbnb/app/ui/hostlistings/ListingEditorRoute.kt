@@ -19,6 +19,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.miniairbnb.app.R
 import com.miniairbnb.app.data.ListingRepository
 import com.miniairbnb.app.domain.HostListing
+import com.miniairbnb.app.domain.HostMutableListingStatus
 import com.miniairbnb.app.domain.ListingFieldKey
 import com.miniairbnb.app.domain.ListingPhotoUploadPayload
 import com.miniairbnb.app.domain.MAX_LISTING_PHOTO_BYTES
@@ -55,11 +56,18 @@ fun ListingEditorRoute(
     var hasRequestedInitialLoad by rememberSaveable(editorKey) { mutableStateOf(false) }
     var isPreparingPhoto by remember(editorKey) { mutableStateOf(false) }
     var localPhotoError by remember(editorKey) { mutableStateOf<String?>(null) }
+    var pendingStatusTarget by remember(editorKey) { mutableStateOf<HostMutableListingStatus?>(null) }
 
     LaunchedEffect(editorKey, editingListingId) {
         if (editingListingId != null && uiState.listing == null && !hasRequestedInitialLoad) {
             hasRequestedInitialLoad = true
             viewModel.loadListing(editingListingId)
+        }
+    }
+
+    LaunchedEffect(uiState.isSaving, uiState.isUpdatingStatus) {
+        if (!uiState.isSaving && !uiState.isUpdatingStatus && !uiState.canRetry) {
+            pendingStatusTarget = null
         }
     }
 
@@ -133,7 +141,9 @@ fun ListingEditorRoute(
 
     ListingEditorScreen(
         uiState = uiState,
+        isEditMode = editingListingId != null || uiState.isEditingExisting,
         isPreparingPhoto = isPreparingPhoto,
+        updatingStatusTarget = if (uiState.isUpdatingStatus) pendingStatusTarget else null,
         localPhotoError = localPhotoError,
         resolvePhotoUrl = viewModel::resolvePhotoUrl,
         onNavigateBack = {
@@ -238,10 +248,12 @@ fun ListingEditorRoute(
         },
         onSaveListing = {
             localPhotoError = null
+            pendingStatusTarget = null
             viewModel.saveListing()
         },
         onChangeStatus = { targetStatus ->
             localPhotoError = null
+            pendingStatusTarget = targetStatus
             viewModel.changeStatus(targetStatus)
         },
         onRetry = {
