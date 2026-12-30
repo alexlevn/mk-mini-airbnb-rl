@@ -234,6 +234,9 @@ async function waitForMailpitMessageMatching(
 }
 
 test.describe("Host booking approvals, overlap auto-decline, address unlock, and expiry", () => {
+  // Run serially and keep the global +25h maintenance expiry test last so it never expires sibling pending bookings.
+  test.describe.configure({ mode: "serial" });
+
   const apiContextsToDispose: APIRequestContext[] = [];
   const browserContextsToClose: BrowserContext[] = [];
 
@@ -457,6 +460,136 @@ test.describe("Host booking approvals, overlap auto-decline, address unlock, and
     expect(guestBBody).not.toContain(secretInstructions);
   });
 
+  test("mobile 375px layout, tap targets, network Retry recovery on /host/bookings, and unlocked /trips/[id]", async ({
+    page,
+    browser,
+    playwright,
+  }) => {
+    const tag = randomUUID().slice(0, 8);
+    const nextMonth = getUtcMonthOffset(1);
+    const password = "Password123!";
+
+    const hostEmail = uniqueEmail(`e2e-hb-mob-host-${tag}`);
+    const guestEmail = uniqueEmail(`e2e-hb-mob-guest-${tag}`);
+    const listingTitle = `Harbor Cottage ${tag}`;
+    const secretAddress = `505 Harbor Lane Unit ${tag}`;
+    const secretInstructions = `Back door pin ${tag}-2026.`;
+
+    const hostCtx = await createAccountContext(playwright.request, {
+      fullName: "Tessa Host",
+      email: hostEmail,
+      password,
+      switchToHost: true,
+    });
+    apiContextsToDispose.push(hostCtx);
+
+    const guestCtx = await createAccountContext(playwright.request, {
+      fullName: "Milo Guest",
+      email: guestEmail,
+      password,
+    });
+    apiContextsToDispose.push(guestCtx);
+
+    const listingId = await seedPublishedListing(hostCtx, {
+      title: listingTitle,
+      city: "Boston",
+      neighborhood: "Back Bay",
+      fullAddress: secretAddress,
+      checkInInstructions: secretInstructions,
+    });
+
+    const confirmedBookingId = await createPendingBooking(guestCtx, {
+      listingId,
+      checkIn: `${nextMonth}-08`,
+      checkOut: `${nextMonth}-10`,
+      guestNote: "Looking forward to Boston!",
+    });
+    const confirmRes = await hostCtx.post(
+      `/api/v1/host/bookings/${confirmedBookingId}/confirm`,
+    );
+    expect(confirmRes.status()).toBe(200);
+
+    await createPendingBooking(guestCtx, {
+      listingId,
+      checkIn: `${nextMonth}-14`,
+      checkOut: `${nextMonth}-16`,
+      guestNote: "Second trip request",
+    });
+
+    // Check /host/bookings at 375x812: overflow, tap targets, and network Retry recovery.
+    await page.setViewportSize({ width: 375, height: 812 });
+    await signInViaUi(page, hostEmail, password);
+    await page.goto("/host/bookings");
+
+    const hostOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth,
+    );
+    expect(hostOverflow).toBeLessThanOrEqual(0);
+
+    const region = page.getByRole("region", { name: "Host booking requests" });
+    const refreshBtn = region.getByRole("button", { name: "Refresh" });
+    const confirmBtn = region.getByRole("button", { name: "Confirm booking" });
+    const declineBtn = region.getByRole("button", { name: "Decline" });
+
+    for (const btn of [refreshBtn, confirmBtn, declineBtn]) {
+      const box = await btn.boundingBox();
+      expect(box).not.toBeNull();
+      expect(box?.height ?? 0).toBeGreaterThanOrEqual(40);
+    }
+
+    await page.route("**/api/v1/host/bookings*", async (route) => {
+      if (route.request().method() === "GET") {
+        await route.abort("failed");
+        return;
+      }
+      await route.continue();
+    });
+
+    await refreshBtn.click();
+    const alertBanner = region.getByRole("alert");
+    await expect(alertBanner).toBeVisible();
+    await expect(alertBanner).toContainText("Unable to load booking requests");
+
+    const retryBtn = alertBanner.getByRole("button", { name: "Retry" });
+    const retryBox = await retryBtn.boundingBox();
+    expect(retryBox?.height ?? 0).toBeGreaterThanOrEqual(40);
+
+    await page.unroute("**/api/v1/host/bookings*");
+    const retryPromise = page.waitForResponse(
+      (res) =>
+        res.url().includes("/api/v1/host/bookings") &&
+        res.request().method() === "GET",
+    );
+    await retryBtn.click();
+    expect((await retryPromise).status()).toBe(200);
+    await expect(alertBanner).toBeHidden();
+
+    // Check confirmed /trips/[id] with unlocked address at 375x812.
+    const guestMobileCtx = await browser.newContext({
+      viewport: { width: 375, height: 812 },
+    });
+    browserContextsToClose.push(guestMobileCtx);
+    const guestMobilePage = await guestMobileCtx.newPage();
+
+    await signInViaUi(guestMobilePage, guestEmail, password);
+    await guestMobilePage.goto(`/trips/${confirmedBookingId}`);
+    await expect(
+      guestMobilePage.getByText("Confirmed", { exact: true }),
+    ).toBeVisible();
+    await expect(guestMobilePage.getByText(secretAddress)).toBeVisible();
+    await expect(guestMobilePage.getByText(secretInstructions)).toBeVisible();
+
+    const tripOverflow = await guestMobilePage.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth,
+    );
+    expect(tripOverflow).toBeLessThanOrEqual(0);
+
+    const backBox = await guestMobilePage
+      .getByRole("link", { name: "Back to Trips" })
+      .boundingBox();
+    expect(backBox?.height ?? 0).toBeGreaterThanOrEqual(40);
+  });
+
   test("AC-P0-5.6 / decline / 409 conflict: Host hub shows pending count, manual decline sends Mailpit reason, stale confirm handles 409 conflict and 25h maintenance expiry", async ({
     page,
     request,
@@ -630,135 +763,5 @@ test.describe("Host booking approvals, overlap auto-decline, address unlock, and
     await expect(mainAlert).toBeVisible();
     await expect(mainAlert).toContainText("Booking request expired");
     await expect(cardE.getByText("Expired", { exact: true })).toBeVisible();
-  });
-
-  test("mobile 375px layout, tap targets, network Retry recovery on /host/bookings, and unlocked /trips/[id]", async ({
-    page,
-    browser,
-    playwright,
-  }) => {
-    const tag = randomUUID().slice(0, 8);
-    const nextMonth = getUtcMonthOffset(1);
-    const password = "Password123!";
-
-    const hostEmail = uniqueEmail(`e2e-hb-mob-host-${tag}`);
-    const guestEmail = uniqueEmail(`e2e-hb-mob-guest-${tag}`);
-    const listingTitle = `Harbor Cottage ${tag}`;
-    const secretAddress = `505 Harbor Lane Unit ${tag}`;
-    const secretInstructions = `Back door pin ${tag}-2026.`;
-
-    const hostCtx = await createAccountContext(playwright.request, {
-      fullName: "Tessa Host",
-      email: hostEmail,
-      password,
-      switchToHost: true,
-    });
-    apiContextsToDispose.push(hostCtx);
-
-    const guestCtx = await createAccountContext(playwright.request, {
-      fullName: "Milo Guest",
-      email: guestEmail,
-      password,
-    });
-    apiContextsToDispose.push(guestCtx);
-
-    const listingId = await seedPublishedListing(hostCtx, {
-      title: listingTitle,
-      city: "Boston",
-      neighborhood: "Back Bay",
-      fullAddress: secretAddress,
-      checkInInstructions: secretInstructions,
-    });
-
-    const confirmedBookingId = await createPendingBooking(guestCtx, {
-      listingId,
-      checkIn: `${nextMonth}-08`,
-      checkOut: `${nextMonth}-10`,
-      guestNote: "Looking forward to Boston!",
-    });
-    const confirmRes = await hostCtx.post(
-      `/api/v1/host/bookings/${confirmedBookingId}/confirm`,
-    );
-    expect(confirmRes.status()).toBe(200);
-
-    await createPendingBooking(guestCtx, {
-      listingId,
-      checkIn: `${nextMonth}-14`,
-      checkOut: `${nextMonth}-16`,
-      guestNote: "Second trip request",
-    });
-
-    // Check /host/bookings at 375x812: overflow, tap targets, and network Retry recovery.
-    await page.setViewportSize({ width: 375, height: 812 });
-    await signInViaUi(page, hostEmail, password);
-    await page.goto("/host/bookings");
-
-    const hostOverflow = await page.evaluate(
-      () => document.documentElement.scrollWidth - window.innerWidth,
-    );
-    expect(hostOverflow).toBeLessThanOrEqual(0);
-
-    const region = page.getByRole("region", { name: "Host booking requests" });
-    const refreshBtn = region.getByRole("button", { name: "Refresh" });
-    const confirmBtn = region.getByRole("button", { name: "Confirm booking" });
-    const declineBtn = region.getByRole("button", { name: "Decline" });
-
-    for (const btn of [refreshBtn, confirmBtn, declineBtn]) {
-      const box = await btn.boundingBox();
-      expect(box).not.toBeNull();
-      expect(box?.height ?? 0).toBeGreaterThanOrEqual(40);
-    }
-
-    await page.route("**/api/v1/host/bookings*", async (route) => {
-      if (route.request().method() === "GET") {
-        await route.abort("failed");
-        return;
-      }
-      await route.continue();
-    });
-
-    await refreshBtn.click();
-    const alertBanner = region.getByRole("alert");
-    await expect(alertBanner).toBeVisible();
-    await expect(alertBanner).toContainText("Unable to load booking requests");
-
-    const retryBtn = alertBanner.getByRole("button", { name: "Retry" });
-    const retryBox = await retryBtn.boundingBox();
-    expect(retryBox?.height ?? 0).toBeGreaterThanOrEqual(40);
-
-    await page.unroute("**/api/v1/host/bookings*");
-    const retryPromise = page.waitForResponse(
-      (res) =>
-        res.url().includes("/api/v1/host/bookings") &&
-        res.request().method() === "GET",
-    );
-    await retryBtn.click();
-    expect((await retryPromise).status()).toBe(200);
-    await expect(alertBanner).toBeHidden();
-
-    // Check confirmed /trips/[id] with unlocked address at 375x812.
-    const guestMobileCtx = await browser.newContext({
-      viewport: { width: 375, height: 812 },
-    });
-    browserContextsToClose.push(guestMobileCtx);
-    const guestMobilePage = await guestMobileCtx.newPage();
-
-    await signInViaUi(guestMobilePage, guestEmail, password);
-    await guestMobilePage.goto(`/trips/${confirmedBookingId}`);
-    await expect(
-      guestMobilePage.getByText("Confirmed", { exact: true }),
-    ).toBeVisible();
-    await expect(guestMobilePage.getByText(secretAddress)).toBeVisible();
-    await expect(guestMobilePage.getByText(secretInstructions)).toBeVisible();
-
-    const tripOverflow = await guestMobilePage.evaluate(
-      () => document.documentElement.scrollWidth - window.innerWidth,
-    );
-    expect(tripOverflow).toBeLessThanOrEqual(0);
-
-    const backBox = await guestMobilePage
-      .getByRole("link", { name: "Back to Trips" })
-      .boundingBox();
-    expect(backBox?.height ?? 0).toBeGreaterThanOrEqual(40);
   });
 });

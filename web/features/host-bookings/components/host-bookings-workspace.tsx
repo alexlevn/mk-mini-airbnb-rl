@@ -173,6 +173,7 @@ export function HostBookingsWorkspace({
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [statusFocusCount, setStatusFocusCount] = useState(0);
   const [actionAlert, setActionAlert] = useState<ActionAlertState | null>(null);
+  const [alertFocusCount, setAlertFocusCount] = useState(0);
   const [decliningBookingId, setDecliningBookingId] = useState<string | null>(
     null,
   );
@@ -191,6 +192,7 @@ export function HostBookingsWorkspace({
   const actionAbortRef = useRef<AbortController | null>(null);
   const refreshSeqRef = useRef(0);
   const statusBannerRef = useRef<HTMLDivElement | null>(null);
+  const alertBannerRef = useRef<HTMLDivElement | null>(null);
   const declineTriggerRefs = useRef<Map<string, HTMLButtonElement | null>>(
     new Map(),
   );
@@ -215,6 +217,18 @@ export function HostBookingsWorkspace({
       statusBannerRef.current?.focus();
     }
   }, [statusFocusCount]);
+
+  useEffect(() => {
+    // Move focus to action errors so alerts are announced and scrolled into view on long lists.
+    if (alertFocusCount > 0) {
+      alertBannerRef.current?.focus();
+    }
+  }, [alertFocusCount]);
+
+  function showActionAlert(nextAlert: ActionAlertState) {
+    setActionAlert(nextAlert);
+    setAlertFocusCount((count) => count + 1);
+  }
 
   const filterCounts = useMemo(() => {
     let pending = 0;
@@ -381,7 +395,7 @@ export function HostBookingsWorkspace({
       }
 
       if (result.kind === "network") {
-        setActionAlert({
+        showActionAlert({
           title: "Unable to confirm booking",
           message: result.message,
           retryAction: { kind: "confirm", booking },
@@ -395,7 +409,7 @@ export function HostBookingsWorkspace({
           result.message,
           result.details,
         );
-        setActionAlert({
+        showActionAlert({
           title: alertInfo.title,
           message: alertInfo.message,
           retryAction: null,
@@ -407,14 +421,14 @@ export function HostBookingsWorkspace({
         return;
       }
 
-      setActionAlert({
+      showActionAlert({
         title: "Unable to confirm booking",
         message: result.message,
         retryAction: null,
       });
     } catch (error) {
       if (!isAbortError(error, controller.signal)) {
-        setActionAlert({
+        showActionAlert({
           title: "Unable to confirm booking",
           message: ACTION_NETWORK_ERROR_MESSAGE,
           retryAction: { kind: "confirm", booking },
@@ -495,7 +509,7 @@ export function HostBookingsWorkspace({
       }
 
       if (result.kind === "network") {
-        setActionAlert({
+        showActionAlert({
           title: "Unable to decline booking",
           message: result.message,
           retryAction: { kind: "decline", booking, reason: rawReason },
@@ -514,7 +528,7 @@ export function HostBookingsWorkspace({
           result.message,
           result.details,
         );
-        setActionAlert({
+        showActionAlert({
           title: alertInfo.title,
           message: alertInfo.message,
           retryAction: null,
@@ -525,14 +539,14 @@ export function HostBookingsWorkspace({
         return;
       }
 
-      setActionAlert({
+      showActionAlert({
         title: "Unable to decline booking",
         message: result.message,
         retryAction: null,
       });
     } catch (error) {
       if (!isAbortError(error, controller.signal)) {
-        setActionAlert({
+        showActionAlert({
           title: "Unable to decline booking",
           message: ACTION_NETWORK_ERROR_MESSAGE,
           retryAction: { kind: "decline", booking, reason: rawReason },
@@ -548,6 +562,7 @@ export function HostBookingsWorkspace({
     if (pendingAction !== null) {
       return;
     }
+    setActionAlert(null);
     setDecliningBookingId(bookingId);
     setDeclineReason("");
     setDeclineValidationError(null);
@@ -660,8 +675,10 @@ export function HostBookingsWorkspace({
 
       {actionAlert ? (
         <div
+          ref={alertBannerRef}
+          tabIndex={-1}
           role="alert"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-danger-border bg-danger-surface p-4 text-sm text-danger sm:p-5"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-danger-border bg-danger-surface p-4 text-sm text-danger focus:outline-none sm:p-5"
         >
           <div className="min-w-0 flex-1 space-y-1">
             <p className="font-semibold">{actionAlert.title}</p>
