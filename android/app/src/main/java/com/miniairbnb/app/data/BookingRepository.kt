@@ -135,8 +135,11 @@ class RemoteBookingRepository(
         val statusCode = response.code()
         val rawBody = readRawErrorBody(response)
         val decoded = decodeErrorEnvelope(rawBody)
-        val code = decoded?.error?.code?.trim()?.takeIf { it.isNotEmpty() } ?: "HTTP_$statusCode"
-        val message = decoded?.error?.message?.trim().orEmpty()
+        val fallbackError = if (decoded == null) decodeFallbackErrorEnvelope(rawBody) else null
+        val rawCode = decoded?.error?.code ?: fallbackError?.error?.code
+        val rawMessage = decoded?.error?.message ?: fallbackError?.error?.message
+        val code = rawCode?.trim()?.takeIf { it.isNotEmpty() } ?: "HTTP_$statusCode"
+        val message = rawMessage?.trim().orEmpty()
         val details = decoded?.error?.details
 
         return when (statusCode) {
@@ -171,6 +174,20 @@ class RemoteBookingRepository(
         }
         return try {
             json.decodeFromString<BookingErrorEnvelopeDto>(rawBody)
+        } catch (_: SerializationException) {
+            null
+        } catch (_: IllegalArgumentException) {
+            null
+        }
+    }
+
+    // Preserve top-level code and message even if a future server error changes details shape.
+    private fun decodeFallbackErrorEnvelope(rawBody: String?): ErrorResponseDto? {
+        if (rawBody.isNullOrBlank()) {
+            return null
+        }
+        return try {
+            json.decodeFromString<ErrorResponseDto>(rawBody)
         } catch (_: SerializationException) {
             null
         } catch (_: IllegalArgumentException) {

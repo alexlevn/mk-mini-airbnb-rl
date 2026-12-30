@@ -524,6 +524,29 @@ class BookingDtoTest {
                 validationResult
             )
 
+            // Unexpected details field type still preserves top-level error code and message.
+            val unexpectedDetailsBody = """
+                {
+                  "error": {
+                    "code": "BELOW_MIN_NIGHTS",
+                    "message": "Minimum stay is 4 nights.",
+                    "details": {
+                      "issues": "unexpected-shape",
+                      "min_nights": 4
+                    }
+                  }
+                }
+            """.trimIndent()
+            fakeApi.createResponse = Response.error(400, unexpectedDetailsBody.toResponseBody(jsonMediaType))
+            assertEquals(
+                BookingResult.ApiError(
+                    code = "BELOW_MIN_NIGHTS",
+                    message = "Minimum stay is 4 nights.",
+                    fieldErrors = emptyMap()
+                ),
+                repository.createBookingRequest(sampleRequest)
+            )
+
             // IOException maps to NetworkError
             fakeApi.throwOnCreate = IOException("connection refused")
             val networkResult = repository.createBookingRequest(sampleRequest)
