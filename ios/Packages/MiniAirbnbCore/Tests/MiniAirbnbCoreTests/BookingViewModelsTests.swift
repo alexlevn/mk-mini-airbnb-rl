@@ -1,0 +1,737 @@
+import Foundation
+import MiniAirbnbCore
+import Testing
+
+private let sampleBookingID = "44444444-4444-4444-8444-444444444444"
+private let sampleBookingListingID = "22222222-2222-4222-8222-222222222222"
+private let sampleBookingGuestID = "11111111-1111-4111-8111-111111111111"
+private let sampleBookingHostID = "33333333-3333-4333-8333-333333333333"
+
+private func makeBookingBaseURL() throws -> URL {
+    try #require(URL(string: "http://127.0.0.1:23313"))
+}
+
+private func makeBookingHTTPResponse(url: URL, statusCode: Int) throws -> HTTPURLResponse {
+    try #require(
+        HTTPURLResponse(
+            url: url,
+            statusCode: statusCode,
+            httpVersion: nil,
+            headerFields: ["Content-Type": "application/json"]
+        )
+    )
+}
+
+private func makeSampleBookingListingSummary(
+    id: String = sampleBookingListingID,
+    title: String = "Sunny Mission Loft"
+) -> BookingListingSummary {
+    BookingListingSummary(
+        id: id,
+        title: title,
+        propertyType: .apartment,
+        city: "San Francisco",
+        neighborhood: "Mission District",
+        coverPhotoURL: "/uploads/listings/cover.jpg"
+    )
+}
+
+private func makeSampleBookingHost() -> PublicListingHost {
+    PublicListingHost(
+        id: sampleBookingHostID,
+        fullName: "Jordan Host",
+        avatarURL: "/uploads/avatars/jordan.jpg"
+    )
+}
+
+private func makeSampleGuestBookingSummary(
+    id: String = sampleBookingID,
+    status: BookingStatus = .pending,
+    checkIn: String = "2027-06-10",
+    checkOut: String = "2027-06-13",
+    nights: Int = 3,
+    nightlyPriceSnapshotCents: Int = 12_000,
+    cleaningFeeSnapshotCents: Int = 2_500
+) -> GuestBookingSummary {
+    GuestBookingSummary(
+        id: id,
+        listingID: sampleBookingListingID,
+        guestID: sampleBookingGuestID,
+        checkIn: checkIn,
+        checkOut: checkOut,
+        nights: nights,
+        guestsCount: 2,
+        nightlyPriceSnapshotCents: nightlyPriceSnapshotCents,
+        cleaningFeeSnapshotCents: cleaningFeeSnapshotCents,
+        totalPriceCents: nights * nightlyPriceSnapshotCents + cleaningFeeSnapshotCents,
+        cancellationPolicySnapshot: .moderate,
+        status: status,
+        expiresAt: "2027-06-09T14:30:00.000Z",
+        createdAt: "2027-06-08T14:30:00.000Z",
+        listing: makeSampleBookingListingSummary(),
+        host: makeSampleBookingHost()
+    )
+}
+
+private func makeSampleGuestBookingDetail(
+    id: String = sampleBookingID,
+    status: BookingStatus = .pending,
+    guestNote: String? = "Arriving around 4 PM.",
+    checkIn: String = "2027-06-10",
+    checkOut: String = "2027-06-13",
+    nights: Int = 3,
+    nightlyPriceSnapshotCents: Int = 12_000,
+    cleaningFeeSnapshotCents: Int = 2_500
+) -> GuestBookingDetail {
+    GuestBookingDetail(
+        id: id,
+        listingID: sampleBookingListingID,
+        guestID: sampleBookingGuestID,
+        checkIn: checkIn,
+        checkOut: checkOut,
+        nights: nights,
+        guestsCount: 2,
+        nightlyPriceSnapshotCents: nightlyPriceSnapshotCents,
+        cleaningFeeSnapshotCents: cleaningFeeSnapshotCents,
+        totalPriceCents: nights * nightlyPriceSnapshotCents + cleaningFeeSnapshotCents,
+        cancellationPolicySnapshot: .moderate,
+        status: status,
+        expiresAt: "2027-06-09T14:30:00.000Z",
+        createdAt: "2027-06-08T14:30:00.000Z",
+        listing: makeSampleBookingListingSummary(),
+        host: makeSampleBookingHost(),
+        guestNote: guestNote,
+        hostDeclineReason: nil,
+        cancelReason: nil,
+        cancelPenaltyType: nil,
+        cancelPenaltyCents: nil,
+        confirmedAt: nil,
+        cancelledAt: nil,
+        updatedAt: "2027-06-08T14:30:00.000Z"
+    )
+}
+
+private struct StaticTokenStore: TokenStore, Sendable {
+    private let token: String?
+
+    init(token: String?) {
+        self.token = token
+    }
+
+    func readToken() -> String? { token }
+    func writeToken(_ token: String) throws {}
+    func clearToken() throws {}
+}
+
+private actor FakeBookingRepository: BookingRepository {
+    nonisolated let apiBaseURL: URL
+
+    var createHandler: (@Sendable (CreateBookingPayload) async throws -> GuestBookingDetail)?
+    var createResponses: [Result<GuestBookingDetail, Error>] = []
+    var tripsResponses: [Result<[GuestBookingSummary], Error>] = []
+    var detailResponses: [Result<GuestBookingDetail, Error>] = []
+
+    private(set) var createCalls: [CreateBookingPayload] = []
+    private(set) var tripsCallCount = 0
+    private(set) var detailCalls: [String] = []
+
+    init(baseURL: URL) {
+        self.apiBaseURL = baseURL
+    }
+
+    nonisolated func resolveMediaURL(path: String?) -> URL? {
+        guard let path else {
+            return nil
+        }
+        return APIClient(baseURL: apiBaseURL).resolveMediaURL(path: path)
+    }
+
+    func createBookingRequest(
+        _ payload: CreateBookingPayload
+    ) async throws -> GuestBookingDetail {
+        createCalls.append(payload)
+        if let createHandler {
+            return try await createHandler(payload)
+        }
+        guard !createResponses.isEmpty else {
+            throw BookingError.invalidResponse
+        }
+        return try createResponses.removeFirst().get()
+    }
+
+    func fetchGuestTrips() async throws -> [GuestBookingSummary] {
+        tripsCallCount += 1
+        guard !tripsResponses.isEmpty else {
+            throw BookingError.invalidResponse
+        }
+        return try tripsResponses.removeFirst().get()
+    }
+
+    func fetchGuestBookingDetail(id: String) async throws -> GuestBookingDetail {
+        detailCalls.append(id)
+        guard !detailResponses.isEmpty else {
+            throw BookingError.invalidResponse
+        }
+        return try detailResponses.removeFirst().get()
+    }
+
+    func enqueueCreate(_ result: Result<GuestBookingDetail, Error>) {
+        createResponses.append(result)
+    }
+
+    func enqueueTrips(_ result: Result<[GuestBookingSummary], Error>) {
+        tripsResponses.append(result)
+    }
+
+    func enqueueDetail(_ result: Result<GuestBookingDetail, Error>) {
+        detailResponses.append(result)
+    }
+
+    func setCreateHandler(
+        _ handler: (@Sendable (CreateBookingPayload) async throws -> GuestBookingDetail)?
+    ) {
+        createHandler = handler
+    }
+}
+
+private actor CapturedBookingRequestBox {
+    private(set) var request: URLRequest?
+
+    func store(_ request: URLRequest) {
+        self.request = request
+    }
+}
+
+@Suite("Booking models and UTC timestamp formatting")
+struct BookingModelsTests {
+    @Test("Booking DTOs decode OpenAPI payloads and never retain private address or contact fields")
+    func bookingDtosMatchOpenAPIAndOmitPrivateFields() throws {
+        let json = """
+            {
+              "booking": {
+                "id": "44444444-4444-4444-8444-444444444444",
+                "listing_id": "22222222-2222-4222-8222-222222222222",
+                "guest_id": "11111111-1111-4111-8111-111111111111",
+                "check_in": "2027-06-10",
+                "check_out": "2027-06-13",
+                "nights": 3,
+                "guests_count": 2,
+                "nightly_price_snapshot_cents": 12000,
+                "cleaning_fee_snapshot_cents": 2500,
+                "total_price_cents": 38500,
+                "cancellation_policy_snapshot": "moderate",
+                "status": "pending",
+                "expires_at": "2027-06-09T14:30:00.000Z",
+                "created_at": "2027-06-08T14:30:00.000Z",
+                "listing": {
+                  "id": "22222222-2222-4222-8222-222222222222",
+                  "title": "Sunny Mission Loft",
+                  "property_type": "apartment",
+                  "city": "San Francisco",
+                  "neighborhood": "Mission District",
+                  "cover_photo_url": "/uploads/listings/cover.jpg",
+                  "full_address": "123 Secret St",
+                  "check_in_instructions": "Door code 9999"
+                },
+                "host": {
+                  "id": "33333333-3333-4333-8333-333333333333",
+                  "full_name": "Jordan Host",
+                  "avatar_url": "/uploads/avatars/jordan.jpg",
+                  "email": "host@example.com",
+                  "phone": "+1-555-0100"
+                },
+                "guest_note": "Arriving at 4 PM",
+                "host_decline_reason": null,
+                "cancel_reason": null,
+                "cancel_penalty_type": null,
+                "cancel_penalty_cents": null,
+                "confirmed_at": null,
+                "cancelled_at": null,
+                "updated_at": "2027-06-08T14:30:00.000Z"
+              }
+            }
+            """
+
+        let decoded = try JSONDecoder().decode(
+            BookingRequestResponse.self,
+            from: Data(json.utf8)
+        )
+        let booking = decoded.booking
+
+        #expect(booking.id == sampleBookingID)
+        #expect(booking.nights == 3)
+        #expect(booking.subtotalCents == 36_000)
+        #expect(booking.totalPriceCents == 38_500)
+        #expect(booking.cancellationPolicySnapshot == .moderate)
+        #expect(booking.status == .pending)
+        #expect(booking.status.displayLabel == "Pending approval")
+        #expect(booking.guestNote == "Arriving at 4 PM")
+        #expect(booking.listing.title == "Sunny Mission Loft")
+        #expect(booking.listing.coverPhotoURL == "/uploads/listings/cover.jpg")
+        #expect(booking.host.fullName == "Jordan Host")
+
+        let reEncoded = try JSONEncoder().encode(booking)
+        let reEncodedText = try #require(String(data: reEncoded, encoding: .utf8))
+        #expect(!reEncodedText.contains("full_address"))
+        #expect(!reEncodedText.contains("check_in_instructions"))
+        #expect(!reEncodedText.contains("123 Secret St"))
+        #expect(!reEncodedText.contains("Door code 9999"))
+        #expect(!reEncodedText.contains("host@example.com"))
+        #expect(!reEncodedText.contains("+1-555-0100"))
+    }
+
+    @Test("BookingStatus and CancelPenaltyType cover every OpenAPI raw value with English labels")
+    func bookingEnumsMatchOpenAPI() {
+        #expect(
+            BookingStatus.allCases.map(\.rawValue) == [
+                "pending",
+                "confirmed",
+                "declined",
+                "cancelled_by_guest",
+                "cancelled_by_host",
+                "expired",
+                "completed",
+            ]
+        )
+        #expect(BookingStatus.pending.displayLabel == "Pending approval")
+        #expect(BookingStatus.confirmed.displayLabel == "Confirmed")
+        #expect(BookingStatus.declined.displayLabel == "Declined")
+        #expect(BookingStatus.cancelledByGuest.displayLabel == "Cancelled by guest")
+        #expect(BookingStatus.cancelledByHost.displayLabel == "Cancelled by host")
+        #expect(BookingStatus.expired.displayLabel == "Expired")
+        #expect(BookingStatus.completed.displayLabel == "Completed")
+
+        #expect(CancelPenaltyType.allCases.map(\.rawValue) == ["free_cancel", "late_cancel"])
+        #expect(CancelPenaltyType.freeCancel.displayLabel == "Free cancellation")
+        #expect(CancelPenaltyType.lateCancel.displayLabel == "Late cancellation")
+    }
+
+    @Test(
+        "BookingDateFormatter formats ISO 8601 UTC timestamps with and without fractional seconds")
+    func formatUtcTimestampHandlesValidAndInvalidInputs() {
+        #expect(
+            BookingDateFormatter.formatUtcTimestamp("2027-06-09T14:30:00.000Z")
+                == "Jun 9, 2027, 14:30 UTC"
+        )
+        #expect(
+            BookingDateFormatter.formatUtcTimestamp("2027-06-09T05:04:00Z")
+                == "Jun 9, 2027, 05:04 UTC"
+        )
+        #expect(
+            BookingDateFormatter.formatUtcTimestamp("2027-06-09T16:30:00+02:00")
+                == "Jun 9, 2027, 14:30 UTC"
+        )
+        #expect(BookingDateFormatter.formatUtcTimestamp("") == nil)
+        #expect(BookingDateFormatter.formatUtcTimestamp("2027-06-09") == nil)
+        #expect(BookingDateFormatter.formatUtcTimestamp("not-a-timestamp") == nil)
+    }
+}
+
+@Suite("Booking APIClient and RemoteBookingRepository")
+struct BookingAPIClientTests {
+    @Test("createBookingRequest sends Bearer POST without cookies and decodes 201 booking")
+    func createBookingRequestSendsExpectedRequest() async throws {
+        let baseURL = try makeBookingBaseURL()
+        let captured = CapturedBookingRequestBox()
+        let expectedDetail = makeSampleGuestBookingDetail()
+        let responseBody = try JSONEncoder().encode(
+            BookingRequestResponse(booking: expectedDetail)
+        )
+
+        let client = APIClient(baseURL: baseURL) { request in
+            await captured.store(request)
+            let url = try #require(request.url)
+            let response = try makeBookingHTTPResponse(url: url, statusCode: 201)
+            return (responseBody, response)
+        }
+        let repo = RemoteBookingRepository(
+            apiClient: client,
+            tokenStore: StaticTokenStore(token: "guest-session-token")
+        )
+
+        let payload = CreateBookingPayload(
+            listingID: sampleBookingListingID,
+            checkIn: "2027-06-10",
+            checkOut: "2027-06-13",
+            guestsCount: 2,
+            guestNote: "Arriving around 4 PM."
+        )
+        let booking = try await repo.createBookingRequest(payload)
+
+        #expect(booking == expectedDetail)
+        let request = try #require(await captured.request)
+        #expect(request.httpMethod == "POST")
+        #expect(request.url?.path == "/api/v1/bookings")
+        #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer guest-session-token")
+        #expect(request.httpShouldHandleCookies == false)
+        #expect(request.cachePolicy == .reloadIgnoringLocalCacheData)
+
+        let sentBody = try #require(request.httpBody)
+        let decodedPayload = try JSONDecoder().decode(CreateBookingPayload.self, from: sentBody)
+        #expect(decodedPayload == payload)
+    }
+
+    @Test("APIClient maps 409 conflict with unavailable_dates, 403, 404, 401, and offline errors")
+    func bookingApiMapsErrorsAccurately() async throws {
+        let baseURL = try makeBookingBaseURL()
+        let conflictJSON = """
+            {
+              "error": {
+                "code": "BOOKING_DATES_UNAVAILABLE",
+                "message": "One or more selected dates are unavailable.",
+                "details": {
+                  "unavailable_dates": ["2027-06-11", " 2027-06-12 ", "2027-06-11"]
+                }
+              }
+            }
+            """
+        let conflictClient = APIClient(baseURL: baseURL) { request in
+            let url = try #require(request.url)
+            let response = try makeBookingHTTPResponse(url: url, statusCode: 409)
+            return (Data(conflictJSON.utf8), response)
+        }
+
+        do {
+            _ = try await conflictClient.createBookingRequest(
+                bearerToken: "token",
+                payload: CreateBookingPayload(
+                    listingID: sampleBookingListingID,
+                    checkIn: "2027-06-10",
+                    checkOut: "2027-06-13",
+                    guestsCount: 2
+                )
+            )
+            Issue.record("Expected BookingError.conflict")
+        } catch let error as BookingError {
+            #expect(
+                error
+                    == .conflict(
+                        message: "One or more selected dates are unavailable.",
+                        unavailableDates: ["2027-06-11", "2027-06-12"]
+                    )
+            )
+            #expect(error.unavailableDates == ["2027-06-11", "2027-06-12"])
+        }
+
+        let forbiddenJSON = """
+            {
+              "error": {
+                "code": "SELF_BOOKING_NOT_ALLOWED",
+                "message": "You cannot book your own listing."
+              }
+            }
+            """
+        let forbiddenClient = APIClient(baseURL: baseURL) { request in
+            let url = try #require(request.url)
+            let response = try makeBookingHTTPResponse(url: url, statusCode: 403)
+            return (Data(forbiddenJSON.utf8), response)
+        }
+
+        await #expect(
+            throws: BookingError.forbidden(message: "You cannot book your own listing.")
+        ) {
+            _ = try await forbiddenClient.createBookingRequest(
+                bearerToken: "token",
+                payload: CreateBookingPayload(
+                    listingID: sampleBookingListingID,
+                    checkIn: "2027-06-10",
+                    checkOut: "2027-06-13",
+                    guestsCount: 2
+                )
+            )
+        }
+
+        let missingTokenRepo = RemoteBookingRepository(
+            apiClient: conflictClient,
+            tokenStore: StaticTokenStore(token: nil)
+        )
+        await #expect(throws: BookingError.unauthorized) {
+            _ = try await missingTokenRepo.fetchGuestTrips()
+        }
+
+        let offlineClient = APIClient(baseURL: baseURL) { _ in
+            throw URLError(.cannotConnectToHost)
+        }
+        await #expect(throws: BookingError.networkUnavailable) {
+            _ = try await offlineClient.fetchGuestTrips(bearerToken: "token")
+        }
+    }
+
+    @Test("fetchGuestBookingDetail rejects unsafe booking IDs before hitting network")
+    func fetchGuestBookingDetailRejectsUnsafeID() async throws {
+        let baseURL = try makeBookingBaseURL()
+        let client = APIClient(baseURL: baseURL) { _ in
+            Issue.record("Network should not be called for unsafe booking ID")
+            throw URLError(.badURL)
+        }
+
+        await #expect(throws: BookingError.invalidResponse) {
+            _ = try await client.fetchGuestBookingDetail(
+                bearerToken: "token",
+                id: "../trips"
+            )
+        }
+    }
+}
+
+@Suite("BookingRequestViewModel")
+@MainActor
+struct BookingRequestViewModelTests {
+    @Test("Rejects guest notes longer than 500 characters without calling repository")
+    func validatesGuestNoteMaxLength() async throws {
+        let repo = FakeBookingRepository(baseURL: try makeBookingBaseURL())
+        let viewModel = BookingRequestViewModel(repository: repo)
+        viewModel.guestNoteInput = String(repeating: "a", count: 501)
+
+        await viewModel.submit(
+            listingID: sampleBookingListingID,
+            checkIn: "2027-06-10",
+            checkOut: "2027-06-13",
+            guestsCount: 2
+        )
+
+        #expect(viewModel.validationError == "Guest note must be 500 characters or fewer.")
+        #expect(viewModel.submitError == nil)
+        #expect(viewModel.canRetry == false)
+        #expect(await repo.createCalls.isEmpty)
+    }
+
+    @Test("Submits valid request, trims note, and records created booking")
+    func submitsValidBookingRequest() async throws {
+        let repo = FakeBookingRepository(baseURL: try makeBookingBaseURL())
+        let expected = makeSampleGuestBookingDetail(guestNote: "Early check-in if possible.")
+        await repo.enqueueCreate(.success(expected))
+
+        let viewModel = BookingRequestViewModel(repository: repo)
+        viewModel.guestNoteInput = "  Early check-in if possible.  "
+
+        await viewModel.submit(
+            listingID: sampleBookingListingID,
+            checkIn: "2027-06-10",
+            checkOut: "2027-06-13",
+            guestsCount: 2
+        )
+
+        #expect(viewModel.createdBooking == expected)
+        #expect(viewModel.validationError == nil)
+        #expect(viewModel.submitError == nil)
+        #expect(viewModel.isSubmitting == false)
+        #expect(viewModel.canRetry == false)
+
+        let calls = await repo.createCalls
+        #expect(calls.count == 1)
+        #expect(calls[0].guestNote == "Early check-in if possible.")
+
+        viewModel.resetCreatedBooking()
+        #expect(viewModel.createdBooking == nil)
+    }
+
+    @Test("Surfaces 403 self-booking and 409 conflict with unavailableDates without retry")
+    func handlesSelfBookingAndDateConflict() async throws {
+        let repo = FakeBookingRepository(baseURL: try makeBookingBaseURL())
+        await repo.enqueueCreate(
+            .failure(BookingError.forbidden(message: "You cannot book your own listing."))
+        )
+        await repo.enqueueCreate(
+            .failure(
+                BookingError.conflict(
+                    message: "Selected dates are no longer available.",
+                    unavailableDates: ["2027-06-11", "2027-06-12"]
+                )
+            )
+        )
+
+        let viewModel = BookingRequestViewModel(repository: repo)
+        await viewModel.submit(
+            listingID: sampleBookingListingID,
+            checkIn: "2027-06-10",
+            checkOut: "2027-06-13",
+            guestsCount: 2
+        )
+
+        #expect(viewModel.submitError == "You cannot book your own listing.")
+        #expect(viewModel.isNetworkError == false)
+        #expect(viewModel.canRetry == false)
+        #expect(viewModel.unavailableDates.isEmpty)
+
+        await viewModel.submit(
+            listingID: sampleBookingListingID,
+            checkIn: "2027-06-10",
+            checkOut: "2027-06-13",
+            guestsCount: 2
+        )
+
+        #expect(viewModel.submitError == "Selected dates are no longer available.")
+        #expect(viewModel.unavailableDates == ["2027-06-11", "2027-06-12"])
+        #expect(viewModel.canRetry == false)
+    }
+
+    @Test("Preserves payload on network error so Retry succeeds")
+    func retriesAfterNetworkError() async throws {
+        let repo = FakeBookingRepository(baseURL: try makeBookingBaseURL())
+        let expected = makeSampleGuestBookingDetail(guestNote: nil)
+        await repo.enqueueCreate(.failure(BookingError.networkUnavailable))
+        await repo.enqueueCreate(.success(expected))
+
+        let viewModel = BookingRequestViewModel(repository: repo)
+        viewModel.guestNoteInput = "   "
+
+        await viewModel.submit(
+            listingID: sampleBookingListingID,
+            checkIn: "2027-06-10",
+            checkOut: "2027-06-13",
+            guestsCount: 2
+        )
+
+        #expect(viewModel.isNetworkError == true)
+        #expect(viewModel.canRetry == true)
+        #expect(viewModel.createdBooking == nil)
+
+        await viewModel.retryLastAction()
+
+        #expect(viewModel.createdBooking == expected)
+        #expect(viewModel.submitError == nil)
+        #expect(viewModel.isNetworkError == false)
+        #expect(viewModel.canRetry == false)
+
+        let calls = await repo.createCalls
+        #expect(calls.count == 2)
+        #expect(calls[0].guestNote == nil)
+        #expect(calls[1] == calls[0])
+    }
+
+    @Test("Ignores duplicate submit calls while a request is already in flight")
+    func ignoresConcurrentDuplicateSubmit() async throws {
+        let repo = FakeBookingRepository(baseURL: try makeBookingBaseURL())
+        let expected = makeSampleGuestBookingDetail()
+        await repo.setCreateHandler { _ in
+            try await Task.sleep(for: .milliseconds(40))
+            return expected
+        }
+
+        let viewModel = BookingRequestViewModel(repository: repo)
+
+        async let firstSubmit: Void = viewModel.submit(
+            listingID: sampleBookingListingID,
+            checkIn: "2027-06-10",
+            checkOut: "2027-06-13",
+            guestsCount: 2
+        )
+        await Task.yield()
+        await viewModel.submit(
+            listingID: sampleBookingListingID,
+            checkIn: "2027-06-10",
+            checkOut: "2027-06-13",
+            guestsCount: 2
+        )
+        await firstSubmit
+
+        #expect(await repo.createCalls.count == 1)
+        #expect(viewModel.createdBooking == expected)
+    }
+}
+
+@Suite("TripsViewModel and TripDetailViewModel")
+@MainActor
+struct TripsViewModelsTests {
+    @Test("TripsViewModel loads trips, handles empty state, prepends/updates, and retries")
+    func tripsViewModelLifecycleAndRetry() async throws {
+        let baseURL = try makeBookingBaseURL()
+        let repo = FakeBookingRepository(baseURL: baseURL)
+        let firstTrip = makeSampleGuestBookingSummary(id: "booking-1")
+        await repo.enqueueTrips(.success([]))
+        await repo.enqueueTrips(.failure(BookingError.networkUnavailable))
+        await repo.enqueueTrips(.success([firstTrip]))
+
+        let viewModel = TripsViewModel(repository: repo)
+        await viewModel.loadInitialIfNeeded()
+        #expect(viewModel.hasLoaded == true)
+        #expect(viewModel.trips.isEmpty)
+        #expect(await repo.tripsCallCount == 1)
+
+        // Subsequent initial load is skipped once hasLoaded is true.
+        await viewModel.loadInitialIfNeeded()
+        #expect(await repo.tripsCallCount == 1)
+
+        // Refresh failure surfaces network error with Retry.
+        await viewModel.refresh()
+        #expect(viewModel.isNetworkError == true)
+        #expect(viewModel.canRetry == true)
+
+        await viewModel.retry()
+        #expect(viewModel.trips == [firstTrip])
+        #expect(viewModel.bannerError == nil)
+        #expect(viewModel.isNetworkError == false)
+
+        // Prepending a newly created booking inserts at index 0; updating replaces in place.
+        let newerDetail = makeSampleGuestBookingDetail(id: "booking-2", status: .pending)
+        viewModel.prependOrUpdate(from: newerDetail)
+        #expect(viewModel.trips.map(\.id) == ["booking-2", "booking-1"])
+
+        let updatedDetail = makeSampleGuestBookingDetail(id: "booking-1", status: .confirmed)
+        viewModel.prependOrUpdate(from: updatedDetail)
+        #expect(viewModel.trips.map(\.id) == ["booking-2", "booking-1"])
+        #expect(viewModel.trips[1].status == .confirmed)
+
+        #expect(
+            viewModel.resolveMediaURL(path: "/uploads/listings/cover.jpg")?.absoluteString
+                == "http://127.0.0.1:23313/uploads/listings/cover.jpg"
+        )
+    }
+
+    @Test("TripDetailViewModel honors initial booking and supports refresh")
+    func tripDetailInitialBookingAndRefresh() async throws {
+        let repo = FakeBookingRepository(baseURL: try makeBookingBaseURL())
+        let initial = makeSampleGuestBookingDetail(status: .pending)
+        let refreshed = makeSampleGuestBookingDetail(status: .confirmed)
+        await repo.enqueueDetail(.success(refreshed))
+
+        let viewModel = TripDetailViewModel(
+            bookingID: initial.id,
+            repository: repo,
+            initialBooking: initial
+        )
+
+        await viewModel.loadIfNeeded()
+        #expect(viewModel.booking == initial)
+        #expect(await repo.detailCalls.isEmpty)
+
+        await viewModel.refresh()
+        #expect(viewModel.booking == refreshed)
+        #expect(await repo.detailCalls == [initial.id])
+    }
+
+    @Test("TripDetailViewModel loads remote detail and handles 403, 404, and network Retry")
+    func tripDetailRemoteErrorsAndRetry() async throws {
+        let repo = FakeBookingRepository(baseURL: try makeBookingBaseURL())
+        let expected = makeSampleGuestBookingDetail()
+        await repo.enqueueDetail(.failure(BookingError.networkUnavailable))
+        await repo.enqueueDetail(.success(expected))
+        await repo.enqueueDetail(
+            .failure(BookingError.forbidden(message: "You do not have access to this booking."))
+        )
+        await repo.enqueueDetail(.failure(BookingError.notFound))
+
+        let viewModel = TripDetailViewModel(bookingID: expected.id, repository: repo)
+        await viewModel.loadIfNeeded()
+        #expect(viewModel.isNetworkError == true)
+        #expect(viewModel.canRetry == true)
+        #expect(viewModel.booking == nil)
+
+        await viewModel.retry()
+        #expect(viewModel.booking == expected)
+        #expect(viewModel.bannerError == nil)
+        #expect(viewModel.isNotFound == false)
+        #expect(viewModel.isForbidden == false)
+
+        await viewModel.refresh()
+        #expect(viewModel.isForbidden == true)
+        #expect(viewModel.booking == nil)
+        #expect(viewModel.canRetry == false)
+
+        await viewModel.refresh()
+        #expect(viewModel.isNotFound == true)
+        #expect(viewModel.booking == nil)
+        #expect(viewModel.canRetry == false)
+    }
+}

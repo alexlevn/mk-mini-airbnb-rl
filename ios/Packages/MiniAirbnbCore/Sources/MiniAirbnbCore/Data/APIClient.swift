@@ -785,6 +785,167 @@ public final class APIClient: Sendable {
         throw CalendarError.invalidResponse
     }
 
+    // MARK: - Bookings & Trips
+
+    public func createBookingRequest(
+        bearerToken: String,
+        payload: CreateBookingPayload
+    ) async throws -> BookingRequestResponse {
+        try await sendBookingRequest(
+            path: "/api/v1/bookings",
+            method: "POST",
+            body: payload,
+            bearerToken: bearerToken,
+            expectedStatusCodes: [201]
+        )
+    }
+
+    public func fetchGuestTrips(bearerToken: String) async throws -> GuestTripsResponse {
+        try await sendBookingRequest(
+            path: "/api/v1/bookings/trips",
+            method: "GET",
+            bearerToken: bearerToken,
+            expectedStatusCodes: [200]
+        )
+    }
+
+    public func fetchGuestBookingDetail(
+        bearerToken: String,
+        id: String
+    ) async throws -> BookingRequestResponse {
+        guard let safeBookingID = Self.sanitizePathIdentifier(id) else {
+            throw BookingError.invalidResponse
+        }
+
+        return try await sendBookingRequest(
+            path: "/api/v1/bookings/\(safeBookingID)",
+            method: "GET",
+            bearerToken: bearerToken,
+            expectedStatusCodes: [200]
+        )
+    }
+
+    private func sendBookingRequest<Body: Encodable, Response: Decodable>(
+        path: String,
+        method: String,
+        body: Body,
+        bearerToken: String,
+        expectedStatusCodes: Set<Int>
+    ) async throws -> Response {
+        let encodedBody: Data
+        do {
+            encodedBody = try JSONEncoder().encode(body)
+        } catch {
+            throw BookingError.invalidResponse
+        }
+
+        return try await sendBookingRequest(
+            path: path,
+            method: method,
+            bodyData: encodedBody,
+            bearerToken: bearerToken,
+            expectedStatusCodes: expectedStatusCodes
+        )
+    }
+
+    private func sendBookingRequest<Response: Decodable>(
+        path: String,
+        method: String,
+        bodyData: Data? = nil,
+        bearerToken: String,
+        expectedStatusCodes: Set<Int>
+    ) async throws -> Response {
+        guard let endpointURL = makeEndpointURL(path: path) else {
+            throw BookingError.invalidResponse
+        }
+
+        var request = URLRequest(url: endpointURL)
+        request.httpMethod = method
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        // Native clients authenticate strictly via Bearer tokens, never URLSession cookies.
+        request.httpShouldHandleCookies = false
+
+        if let bodyData {
+            request.httpBody = bodyData
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
+
+        let trimmedToken = bearerToken.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedToken.isEmpty else {
+            throw BookingError.unauthorized
+        }
+        guard !trimmedToken.contains("\r"), !trimmedToken.contains("\n") else {
+            throw BookingError.invalidResponse
+        }
+        request.setValue("Bearer \(trimmedToken)", forHTTPHeaderField: "Authorization")
+
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await dataLoader(request)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch let urlError as URLError where urlError.code == .cancelled {
+            throw CancellationError()
+        } catch {
+            throw BookingError.networkUnavailable
+        }
+
+        guard let httpResponse = response as? HTTPURLResponse else {
+            throw BookingError.invalidResponse
+        }
+
+        let decoder = JSONDecoder()
+
+        if expectedStatusCodes.contains(httpResponse.statusCode) {
+            guard let decoded = try? decoder.decode(Response.self, from: data) else {
+                throw BookingError.invalidResponse
+            }
+            return decoded
+        }
+
+        let envelope = try? decoder.decode(AuthErrorEnvelope.self, from: data)
+        let validEnvelope = envelope.flatMap { decoded -> AuthErrorEnvelope? in
+            decoded.error.code.isEmpty || decoded.error.message.isEmpty ? nil : decoded
+        }
+
+        switch httpResponse.statusCode {
+        case 401:
+            throw BookingError.unauthorized
+        case 403:
+            throw BookingError.forbidden(
+                message: validEnvelope?.error.message
+                    ?? "You do not have permission to perform this action."
+            )
+        case 404:
+            throw BookingError.notFound
+        case 409:
+            let unavailableDates = Self.extractUnavailableDates(
+                details: validEnvelope?.error.details
+            )
+            throw BookingError.conflict(
+                message: validEnvelope?.error.message
+                    ?? "Selected dates are no longer available.",
+                unavailableDates: unavailableDates
+            )
+        default:
+            if let validEnvelope {
+                let fieldErrors = Self.extractFieldErrors(
+                    details: validEnvelope.error.details,
+                    fallbackMessage: validEnvelope.error.message
+                )
+                throw BookingError.serverError(
+                    statusCode: httpResponse.statusCode,
+                    code: validEnvelope.error.code,
+                    message: validEnvelope.error.message,
+                    fieldErrors: fieldErrors
+                )
+            }
+            throw BookingError.invalidResponse
+        }
+    }
+
     private func sendListingRequest<Body: Encodable, Response: Decodable>(
         path: String,
         method: String,
@@ -1059,6 +1220,22 @@ public final class APIClient: Sendable {
 
     private static func extractConflictingDates(details: AuthErrorDetails?) -> [String] {
         guard let rawDates = details?.conflictingDates else {
+            return []
+        }
+
+        var seen: Set<String> = []
+        var result: [String] = []
+        for date in rawDates {
+            let trimmed = date.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty, seen.insert(trimmed).inserted {
+                result.append(trimmed)
+            }
+        }
+        return result
+    }
+
+    private static func extractUnavailableDates(details: AuthErrorDetails?) -> [String] {
+        guard let rawDates = details?.unavailableDates else {
             return []
         }
 

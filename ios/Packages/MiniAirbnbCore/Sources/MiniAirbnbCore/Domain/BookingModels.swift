@@ -1,0 +1,514 @@
+import Foundation
+
+// MARK: - Enums
+
+public enum BookingStatus: String, Codable, CaseIterable, Equatable, Hashable, Sendable,
+    Identifiable
+{
+    case pending
+    case confirmed
+    case declined
+    case cancelledByGuest = "cancelled_by_guest"
+    case cancelledByHost = "cancelled_by_host"
+    case expired
+    case completed
+
+    public var id: String { rawValue }
+
+    public var displayLabel: String {
+        switch self {
+        case .pending:
+            return "Pending approval"
+        case .confirmed:
+            return "Confirmed"
+        case .declined:
+            return "Declined"
+        case .cancelledByGuest:
+            return "Cancelled by guest"
+        case .cancelledByHost:
+            return "Cancelled by host"
+        case .expired:
+            return "Expired"
+        case .completed:
+            return "Completed"
+        }
+    }
+}
+
+public enum CancelPenaltyType: String, Codable, CaseIterable, Equatable, Hashable, Sendable,
+    Identifiable
+{
+    case freeCancel = "free_cancel"
+    case lateCancel = "late_cancel"
+
+    public var id: String { rawValue }
+
+    public var displayLabel: String {
+        switch self {
+        case .freeCancel:
+            return "Free cancellation"
+        case .lateCancel:
+            return "Late cancellation"
+        }
+    }
+}
+
+// MARK: - DTOs
+
+// Public stay summary embedded in guest bookings; omits private full_address and check_in_instructions.
+public struct BookingListingSummary: Codable, Equatable, Hashable, Sendable, Identifiable {
+    public let id: String
+    public let title: String
+    public let propertyType: PropertyType
+    public let city: String
+    public let neighborhood: String
+    public let coverPhotoURL: String?
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case title
+        case propertyType = "property_type"
+        case city
+        case neighborhood
+        case coverPhotoURL = "cover_photo_url"
+    }
+
+    public init(
+        id: String,
+        title: String,
+        propertyType: PropertyType,
+        city: String,
+        neighborhood: String,
+        coverPhotoURL: String? = nil
+    ) {
+        self.id = id
+        self.title = title
+        self.propertyType = propertyType
+        self.city = city
+        self.neighborhood = neighborhood
+        self.coverPhotoURL = coverPhotoURL
+    }
+}
+
+public struct GuestBookingSummary: Codable, Equatable, Hashable, Sendable, Identifiable {
+    public let id: String
+    public let listingID: String
+    public let guestID: String
+    public let checkIn: String
+    public let checkOut: String
+    public let nights: Int
+    public let guestsCount: Int
+    public let nightlyPriceSnapshotCents: Int
+    public let cleaningFeeSnapshotCents: Int
+    public let totalPriceCents: Int
+    public let cancellationPolicySnapshot: CancellationPolicy
+    public let status: BookingStatus
+    public let expiresAt: String
+    public let createdAt: String
+    public let listing: BookingListingSummary
+    public let host: PublicListingHost
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case listingID = "listing_id"
+        case guestID = "guest_id"
+        case checkIn = "check_in"
+        case checkOut = "check_out"
+        case nights
+        case guestsCount = "guests_count"
+        case nightlyPriceSnapshotCents = "nightly_price_snapshot_cents"
+        case cleaningFeeSnapshotCents = "cleaning_fee_snapshot_cents"
+        case totalPriceCents = "total_price_cents"
+        case cancellationPolicySnapshot = "cancellation_policy_snapshot"
+        case status
+        case expiresAt = "expires_at"
+        case createdAt = "created_at"
+        case listing
+        case host
+    }
+
+    public var subtotalCents: Int {
+        let (product, overflow) = nights.multipliedReportingOverflow(by: nightlyPriceSnapshotCents)
+        return overflow ? totalPriceCents : product
+    }
+
+    public init(
+        id: String,
+        listingID: String,
+        guestID: String,
+        checkIn: String,
+        checkOut: String,
+        nights: Int,
+        guestsCount: Int,
+        nightlyPriceSnapshotCents: Int,
+        cleaningFeeSnapshotCents: Int,
+        totalPriceCents: Int,
+        cancellationPolicySnapshot: CancellationPolicy,
+        status: BookingStatus,
+        expiresAt: String,
+        createdAt: String,
+        listing: BookingListingSummary,
+        host: PublicListingHost
+    ) {
+        self.id = id
+        self.listingID = listingID
+        self.guestID = guestID
+        self.checkIn = checkIn
+        self.checkOut = checkOut
+        self.nights = nights
+        self.guestsCount = guestsCount
+        self.nightlyPriceSnapshotCents = nightlyPriceSnapshotCents
+        self.cleaningFeeSnapshotCents = cleaningFeeSnapshotCents
+        self.totalPriceCents = totalPriceCents
+        self.cancellationPolicySnapshot = cancellationPolicySnapshot
+        self.status = status
+        self.expiresAt = expiresAt
+        self.createdAt = createdAt
+        self.listing = listing
+        self.host = host
+    }
+}
+
+public struct GuestBookingDetail: Codable, Equatable, Hashable, Sendable, Identifiable {
+    public let id: String
+    public let listingID: String
+    public let guestID: String
+    public let checkIn: String
+    public let checkOut: String
+    public let nights: Int
+    public let guestsCount: Int
+    public let nightlyPriceSnapshotCents: Int
+    public let cleaningFeeSnapshotCents: Int
+    public let totalPriceCents: Int
+    public let cancellationPolicySnapshot: CancellationPolicy
+    public let status: BookingStatus
+    public let expiresAt: String
+    public let createdAt: String
+    public let listing: BookingListingSummary
+    public let host: PublicListingHost
+    public let guestNote: String?
+    public let hostDeclineReason: String?
+    public let cancelReason: String?
+    public let cancelPenaltyType: CancelPenaltyType?
+    public let cancelPenaltyCents: Int?
+    public let confirmedAt: String?
+    public let cancelledAt: String?
+    public let updatedAt: String
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case listingID = "listing_id"
+        case guestID = "guest_id"
+        case checkIn = "check_in"
+        case checkOut = "check_out"
+        case nights
+        case guestsCount = "guests_count"
+        case nightlyPriceSnapshotCents = "nightly_price_snapshot_cents"
+        case cleaningFeeSnapshotCents = "cleaning_fee_snapshot_cents"
+        case totalPriceCents = "total_price_cents"
+        case cancellationPolicySnapshot = "cancellation_policy_snapshot"
+        case status
+        case expiresAt = "expires_at"
+        case createdAt = "created_at"
+        case listing
+        case host
+        case guestNote = "guest_note"
+        case hostDeclineReason = "host_decline_reason"
+        case cancelReason = "cancel_reason"
+        case cancelPenaltyType = "cancel_penalty_type"
+        case cancelPenaltyCents = "cancel_penalty_cents"
+        case confirmedAt = "confirmed_at"
+        case cancelledAt = "cancelled_at"
+        case updatedAt = "updated_at"
+    }
+
+    public var subtotalCents: Int {
+        let (product, overflow) = nights.multipliedReportingOverflow(by: nightlyPriceSnapshotCents)
+        return overflow ? totalPriceCents : product
+    }
+
+    public var summary: GuestBookingSummary {
+        GuestBookingSummary(
+            id: id,
+            listingID: listingID,
+            guestID: guestID,
+            checkIn: checkIn,
+            checkOut: checkOut,
+            nights: nights,
+            guestsCount: guestsCount,
+            nightlyPriceSnapshotCents: nightlyPriceSnapshotCents,
+            cleaningFeeSnapshotCents: cleaningFeeSnapshotCents,
+            totalPriceCents: totalPriceCents,
+            cancellationPolicySnapshot: cancellationPolicySnapshot,
+            status: status,
+            expiresAt: expiresAt,
+            createdAt: createdAt,
+            listing: listing,
+            host: host
+        )
+    }
+
+    public init(
+        id: String,
+        listingID: String,
+        guestID: String,
+        checkIn: String,
+        checkOut: String,
+        nights: Int,
+        guestsCount: Int,
+        nightlyPriceSnapshotCents: Int,
+        cleaningFeeSnapshotCents: Int,
+        totalPriceCents: Int,
+        cancellationPolicySnapshot: CancellationPolicy,
+        status: BookingStatus,
+        expiresAt: String,
+        createdAt: String,
+        listing: BookingListingSummary,
+        host: PublicListingHost,
+        guestNote: String? = nil,
+        hostDeclineReason: String? = nil,
+        cancelReason: String? = nil,
+        cancelPenaltyType: CancelPenaltyType? = nil,
+        cancelPenaltyCents: Int? = nil,
+        confirmedAt: String? = nil,
+        cancelledAt: String? = nil,
+        updatedAt: String
+    ) {
+        self.id = id
+        self.listingID = listingID
+        self.guestID = guestID
+        self.checkIn = checkIn
+        self.checkOut = checkOut
+        self.nights = nights
+        self.guestsCount = guestsCount
+        self.nightlyPriceSnapshotCents = nightlyPriceSnapshotCents
+        self.cleaningFeeSnapshotCents = cleaningFeeSnapshotCents
+        self.totalPriceCents = totalPriceCents
+        self.cancellationPolicySnapshot = cancellationPolicySnapshot
+        self.status = status
+        self.expiresAt = expiresAt
+        self.createdAt = createdAt
+        self.listing = listing
+        self.host = host
+        self.guestNote = guestNote
+        self.hostDeclineReason = hostDeclineReason
+        self.cancelReason = cancelReason
+        self.cancelPenaltyType = cancelPenaltyType
+        self.cancelPenaltyCents = cancelPenaltyCents
+        self.confirmedAt = confirmedAt
+        self.cancelledAt = cancelledAt
+        self.updatedAt = updatedAt
+    }
+}
+
+public struct CreateBookingPayload: Codable, Equatable, Hashable, Sendable {
+    public static let maxGuestNoteLength = 500
+
+    public let listingID: String
+    public let checkIn: String
+    public let checkOut: String
+    public let guestsCount: Int
+    public let guestNote: String?
+
+    enum CodingKeys: String, CodingKey {
+        case listingID = "listing_id"
+        case checkIn = "check_in"
+        case checkOut = "check_out"
+        case guestsCount = "guests_count"
+        case guestNote = "guest_note"
+    }
+
+    public init(
+        listingID: String,
+        checkIn: String,
+        checkOut: String,
+        guestsCount: Int,
+        guestNote: String? = nil
+    ) {
+        self.listingID = listingID
+        self.checkIn = checkIn
+        self.checkOut = checkOut
+        self.guestsCount = guestsCount
+        self.guestNote = guestNote
+    }
+}
+
+public struct BookingRequestResponse: Codable, Equatable, Hashable, Sendable {
+    public let booking: GuestBookingDetail
+
+    public init(booking: GuestBookingDetail) {
+        self.booking = booking
+    }
+}
+
+public struct GuestTripsResponse: Codable, Equatable, Hashable, Sendable {
+    public let trips: [GuestBookingSummary]
+
+    public init(trips: [GuestBookingSummary]) {
+        self.trips = trips
+    }
+}
+
+// MARK: - Errors
+
+public enum BookingError: Error, Equatable, Sendable {
+    case networkUnavailable
+    case unauthorized
+    case forbidden(message: String)
+    case notFound
+    case conflict(message: String, unavailableDates: [String])
+    case serverError(
+        statusCode: Int,
+        code: String,
+        message: String,
+        fieldErrors: [String: String]
+    )
+    case invalidResponse
+
+    public var userMessage: String {
+        switch self {
+        case .networkUnavailable:
+            return
+                "Unable to reach the local Mini-airbnb API. Check that the server is running and tap Retry."
+        case .unauthorized:
+            return "Please sign in to manage your bookings and trips."
+        case .forbidden(let message):
+            let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? "You do not have permission to perform this action." : trimmed
+        case .notFound:
+            return "This booking or stay could not be found."
+        case .conflict(let message, _):
+            let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? "Selected dates are no longer available." : trimmed
+        case .serverError(_, _, let message, _):
+            return message
+        case .invalidResponse:
+            return "The API returned an unexpected response. Tap Retry to try again."
+        }
+    }
+
+    public var isNetworkError: Bool {
+        switch self {
+        case .networkUnavailable:
+            return true
+        case .unauthorized, .forbidden, .notFound, .conflict, .serverError, .invalidResponse:
+            return false
+        }
+    }
+
+    public var unavailableDates: [String] {
+        switch self {
+        case .conflict(_, let unavailableDates):
+            return unavailableDates
+        case .networkUnavailable, .unauthorized, .forbidden, .notFound, .serverError,
+            .invalidResponse:
+            return []
+        }
+    }
+
+    public var isUnauthorized: Bool {
+        switch self {
+        case .unauthorized:
+            return true
+        case .networkUnavailable, .forbidden, .notFound, .conflict, .serverError, .invalidResponse:
+            return false
+        }
+    }
+
+    public var isForbidden: Bool {
+        switch self {
+        case .forbidden:
+            return true
+        case .networkUnavailable, .unauthorized, .notFound, .conflict, .serverError,
+            .invalidResponse:
+            return false
+        }
+    }
+
+    public var isNotFound: Bool {
+        switch self {
+        case .notFound:
+            return true
+        case .networkUnavailable, .unauthorized, .forbidden, .conflict, .serverError,
+            .invalidResponse:
+            return false
+        }
+    }
+
+    public var statusCode: Int? {
+        switch self {
+        case .networkUnavailable, .invalidResponse:
+            return nil
+        case .unauthorized:
+            return 401
+        case .forbidden:
+            return 403
+        case .notFound:
+            return 404
+        case .conflict:
+            return 409
+        case .serverError(let statusCode, _, _, _):
+            return statusCode
+        }
+    }
+
+    public var errorCode: String? {
+        switch self {
+        case .networkUnavailable:
+            return nil
+        case .unauthorized:
+            return "UNAUTHORIZED"
+        case .forbidden:
+            return "FORBIDDEN"
+        case .notFound:
+            return "NOT_FOUND"
+        case .conflict:
+            return "BOOKING_DATES_UNAVAILABLE"
+        case .serverError(_, let code, _, _):
+            return code
+        case .invalidResponse:
+            return "INVALID_RESPONSE"
+        }
+    }
+
+    public var fieldErrors: [String: String] {
+        switch self {
+        case .serverError(_, _, _, let fieldErrors):
+            return fieldErrors
+        case .networkUnavailable, .unauthorized, .forbidden, .notFound, .conflict, .invalidResponse:
+            return [:]
+        }
+    }
+}
+
+// MARK: - UTC Timestamp Formatter
+
+public enum BookingDateFormatter {
+    // Parse ISO 8601 UTC timestamps with or without fractional seconds and render in GMT.
+    public static func formatUtcTimestamp(_ isoString: String) -> String? {
+        let trimmed = isoString.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            return nil
+        }
+
+        let fractionalParser = ISO8601DateFormatter()
+        fractionalParser.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+
+        let standardParser = ISO8601DateFormatter()
+        standardParser.formatOptions = [.withInternetDateTime]
+
+        guard
+            let parsedDate = fractionalParser.date(from: trimmed)
+                ?? standardParser.date(from: trimmed)
+        else {
+            return nil
+        }
+
+        let formatter = DateFormatter()
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.locale = Locale(identifier: "en_US")
+        formatter.timeZone = .gmt
+        formatter.dateFormat = "MMM d, yyyy, HH:mm 'UTC'"
+        return formatter.string(from: parsedDate)
+    }
+}
