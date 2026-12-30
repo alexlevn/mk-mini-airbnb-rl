@@ -8,6 +8,7 @@ import { fetchCurrentUser, logoutUser } from "@/lib/api/auth";
 import { isAbortError } from "@/lib/api/health";
 import { updateActiveMode } from "@/lib/api/profile";
 import type { ServerAuthSession } from "@/lib/auth-session";
+import { useHydrated } from "@/lib/hooks/use-hydrated";
 import type { UserActiveMode } from "@/types/api";
 
 interface SiteHeaderProps {
@@ -55,6 +56,7 @@ function isNavItemActive(pathname: string, href: string): boolean {
 export function SiteHeader({ apiBaseUrl, initialSession }: SiteHeaderProps) {
   const router = useRouter();
   const pathname = usePathname();
+  const isHydrated = useHydrated();
   const [sessionOverride, setSessionOverride] =
     useState<SessionOverride | null>(null);
   const [isSigningOut, setIsSigningOut] = useState(false);
@@ -334,8 +336,8 @@ export function SiteHeader({ apiBaseUrl, initialSession }: SiteHeaderProps) {
                 onClick={() => {
                   void handleSignOut();
                 }}
-                disabled={isSigningOut}
-                className="inline-flex min-h-11 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-border bg-surface-elevated px-3.5 py-2 text-sm font-semibold text-ink transition-colors hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-60"
+                disabled={!isHydrated || isSigningOut}
+                className={`inline-flex min-h-11 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-border bg-surface-elevated px-3.5 py-2 text-sm font-semibold text-ink transition-colors hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${isSigningOut ? "cursor-not-allowed opacity-60" : ""}`}
               >
                 {isSigningOut ? "Signing out..." : "Sign out"}
               </button>
@@ -390,8 +392,8 @@ export function SiteHeader({ apiBaseUrl, initialSession }: SiteHeaderProps) {
               onClick={() => {
                 void handleModeSwitch(nextMode);
               }}
-              disabled={isSwitchingMode || isSigningOut}
-              className="inline-flex min-h-11 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-border bg-surface-elevated px-3.5 py-2 text-sm font-semibold text-ink transition-colors hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-60"
+              disabled={!isHydrated || isSwitchingMode || isSigningOut}
+              className={`inline-flex min-h-11 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-border bg-surface-elevated px-3.5 py-2 text-sm font-semibold text-ink transition-colors hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${isSwitchingMode || isSigningOut ? "cursor-not-allowed opacity-60" : ""}`}
             >
               {isSwitchingMode
                 ? "Switching..."
@@ -461,8 +463,8 @@ export function SiteHeader({ apiBaseUrl, initialSession }: SiteHeaderProps) {
               onClick={() => {
                 void handleRetrySession();
               }}
-              disabled={isRetryingSession}
-              className="inline-flex min-h-11 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-danger-border bg-surface-elevated px-3.5 py-2 text-sm font-semibold text-danger transition-colors hover:bg-danger-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-60"
+              disabled={!isHydrated || isRetryingSession}
+              className={`inline-flex min-h-11 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-danger-border bg-surface-elevated px-3.5 py-2 text-sm font-semibold text-danger transition-colors hover:bg-danger-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${isRetryingSession ? "cursor-not-allowed opacity-60" : ""}`}
             >
               {isRetryingSession ? "Checking..." : "Retry"}
             </button>

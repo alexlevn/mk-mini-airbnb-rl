@@ -22,6 +22,7 @@ import {
 import { isAbortError } from "@/lib/api/health";
 import { LISTING_STATUS_LABELS } from "@/lib/api/listings";
 import { formatIsoDate } from "@/lib/format";
+import { useHydrated } from "@/lib/hooks/use-hydrated";
 import type {
   CalendarDay,
   CalendarDayStatus,
@@ -136,6 +137,7 @@ export function HostCalendarWorkspace({
   initialError,
 }: HostCalendarWorkspaceProps) {
   const router = useRouter();
+  const isHydrated = useHydrated();
 
   const [currentMonth, setCurrentMonth] = useState(initialMonth);
   const [calendar, setCalendar] = useState<HostCalendarMonthResponse | null>(
@@ -648,6 +650,7 @@ export function HostCalendarWorkspace({
               <button
                 type="button"
                 aria-label="Previous month"
+                disabled={!isHydrated}
                 onClick={() => handleShiftMonth(-1)}
                 className="inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-xl border border-border bg-surface px-3 py-2 text-sm font-semibold text-ink transition-colors hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
               >
@@ -664,6 +667,7 @@ export function HostCalendarWorkspace({
               <button
                 type="button"
                 aria-label="Next month"
+                disabled={!isHydrated}
                 onClick={() => handleShiftMonth(1)}
                 className="inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-xl border border-border bg-surface px-3 py-2 text-sm font-semibold text-ink transition-colors hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
               >
@@ -684,8 +688,8 @@ export function HostCalendarWorkspace({
               <button
                 type="button"
                 onClick={handleJumpCurrentMonth}
-                disabled={isLoadingMonth}
-                className="inline-flex min-h-11 cursor-pointer items-center justify-center rounded-xl border border-border bg-surface px-4 py-2 text-sm font-semibold text-ink transition-colors hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50"
+                disabled={!isHydrated || isLoadingMonth}
+                className={`inline-flex min-h-11 cursor-pointer items-center justify-center rounded-xl border border-border bg-surface px-4 py-2 text-sm font-semibold text-ink transition-colors hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${isLoadingMonth ? "cursor-not-allowed opacity-50" : ""}`}
               >
                 Current month
               </button>
@@ -730,13 +734,13 @@ export function HostCalendarWorkspace({
               <div className="mt-3">
                 <button
                   type="button"
-                  disabled={isLoadingMonth}
+                  disabled={!isHydrated || isLoadingMonth}
                   onClick={() => {
                     void loadMonth(currentMonth, {
                       focusHeadingOnSuccess: true,
                     });
                   }}
-                  className="inline-flex min-h-11 cursor-pointer items-center justify-center rounded-xl border border-danger-border bg-surface-elevated px-4 py-2 text-sm font-semibold text-danger transition-colors hover:bg-danger-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-60"
+                  className={`inline-flex min-h-11 cursor-pointer items-center justify-center rounded-xl border border-danger-border bg-surface-elevated px-4 py-2 text-sm font-semibold text-danger transition-colors hover:bg-danger-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${isLoadingMonth ? "cursor-not-allowed opacity-60" : ""}`}
                 >
                   {isLoadingMonth ? "Retrying..." : "Retry"}
                 </button>
@@ -780,6 +784,7 @@ export function HostCalendarWorkspace({
                     <button
                       key={day.date}
                       type="button"
+                      disabled={!isHydrated}
                       data-date={day.date}
                       data-status={day.status}
                       aria-label={buildDayAriaLabel(day)}
@@ -964,7 +969,7 @@ export function HostCalendarWorkspace({
           <div className="mt-4 flex flex-col gap-2.5">
             <button
               type="button"
-              disabled={isSubmitting || !hasAnySelection}
+              disabled={!isHydrated || isSubmitting || !hasAnySelection}
               onClick={handleBlockDates}
               className="inline-flex min-h-11 w-full cursor-pointer items-center justify-center rounded-xl bg-accent px-4 py-2 text-sm font-semibold text-accent-ink transition-colors hover:bg-accent-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-60"
             >
@@ -973,7 +978,7 @@ export function HostCalendarWorkspace({
 
             <button
               type="button"
-              disabled={isSubmitting || !hasAnySelection}
+              disabled={!isHydrated || isSubmitting || !hasAnySelection}
               onClick={handleUnblockDates}
               className="inline-flex min-h-11 w-full cursor-pointer items-center justify-center rounded-xl border border-border bg-surface px-4 py-2 text-sm font-semibold text-ink transition-colors hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-60"
             >
@@ -984,7 +989,11 @@ export function HostCalendarWorkspace({
 
             <button
               type="button"
-              disabled={isSubmitting || (!hasAnySelection && reason.length === 0)}
+              disabled={
+                !isHydrated ||
+                isSubmitting ||
+                (!hasAnySelection && reason.length === 0)
+              }
               onClick={handleClearSelection}
               className="inline-flex min-h-11 w-full cursor-pointer items-center justify-center rounded-xl border border-border bg-surface-elevated px-4 py-2 text-sm font-medium text-ink-muted transition-colors hover:bg-surface-subtle hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50"
             >

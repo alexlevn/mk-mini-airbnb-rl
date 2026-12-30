@@ -30,11 +30,12 @@ export default defineConfig({
       timeout: 60_000,
     },
     {
+      // Run against a prebuilt production server so on-demand dev compilation never eats the 15s test budget or delays hydration.
       command:
-        "API_BASE_URL=http://127.0.0.1:23319 NEXT_PUBLIC_API_BASE_URL=http://127.0.0.1:23319 npx next dev --port 23318",
+        "npm run build && API_BASE_URL=http://127.0.0.1:23319 NEXT_PUBLIC_API_BASE_URL=http://127.0.0.1:23319 npx next start --port 23318",
       url: "http://127.0.0.1:23318",
       reuseExistingServer: false,
-      timeout: 60_000,
+      timeout: 120_000,
     },
   ],
 });
