@@ -303,7 +303,10 @@ struct InboxViewModelTests {
         #expect(viewModel.hasLoaded == true)
         #expect(viewModel.isLoading == false)
         #expect(viewModel.bannerError == nil)
-        #expect(viewModel.conversations.map(\.id) == [sampleSecondConversationID, sampleChatConversationID])
+        #expect(
+            viewModel.conversations.map(\.id) == [
+                sampleSecondConversationID, sampleChatConversationID,
+            ])
         #expect(await repo.listCallCount == 1)
 
         // Subsequent initial load is ignored once loaded.
@@ -321,7 +324,8 @@ struct InboxViewModelTests {
         #expect(viewModel.resolveMediaURL(path: nil) == nil)
     }
 
-    @Test("Upsert inserts and updates conversations sorted by lastMessageAt or createdAt descending")
+    @Test(
+        "Upsert inserts and updates conversations sorted by lastMessageAt or createdAt descending")
     func upsertSortsByMostRecentActivity() async throws {
         let repo = FakeConversationRepository(baseURL: try makeMessagingBaseURL())
         let first = makeSampleConversationSummary(
@@ -434,7 +438,10 @@ struct InboxViewModelTests {
         await gate.advanceOneTick()
         await gate.waitUntilSleepCount(2)
 
-        #expect(viewModel.conversations.map(\.id) == [sampleSecondConversationID, sampleChatConversationID])
+        #expect(
+            viewModel.conversations.map(\.id) == [
+                sampleSecondConversationID, sampleChatConversationID,
+            ])
         #expect(await repo.listCallCount == 2)
 
         // Cancelling the polling task exits silently with no extra repository calls.
@@ -450,7 +457,9 @@ struct InboxViewModelTests {
 @Suite("ChatViewModel")
 @MainActor
 struct ChatViewModelTests {
-    @Test("Loads detail, auto marks counterpart messages read, and skips markRead when unreadCount is 0")
+    @Test(
+        "Loads detail, auto marks counterpart messages read, and skips markRead when unreadCount is 0"
+    )
     func loadDetailAutoMarkReadAndNoOpWhenRead() async throws {
         let repo = FakeConversationRepository(baseURL: try makeMessagingBaseURL())
         let unreadSummary = makeSampleConversationSummary(
@@ -465,7 +474,8 @@ struct ChatViewModelTests {
             createdAt: "2027-06-08T15:00:00.000Z"
         )
         await repo.enqueueDetail(
-            .success(ConversationDetailResponse(conversation: unreadSummary, messages: [hostMessage]))
+            .success(
+                ConversationDetailResponse(conversation: unreadSummary, messages: [hostMessage]))
         )
         await repo.enqueueMarkRead(
             .success(
@@ -529,7 +539,8 @@ struct ChatViewModelTests {
         #expect(viewModel.messages.map(\.id) == ["msg-host-1", "msg-guest-1"])
     }
 
-    @Test("Rejects empty, whitespace, NUL-byte, and over-2000-character drafts without calling repo")
+    @Test(
+        "Rejects empty, whitespace, NUL-byte, and over-2000-character drafts without calling repo")
     func validatesMessageBodyBeforeCallingRepo() async throws {
         let repo = FakeConversationRepository(baseURL: try makeMessagingBaseURL())
         let viewModel = ChatViewModel(
@@ -555,7 +566,8 @@ struct ChatViewModelTests {
         #expect(viewModel.canRetry == false)
     }
 
-    @Test("Sends valid message, appends to thread, clears draft, and notifies onConversationUpdated")
+    @Test(
+        "Sends valid message, appends to thread, clears draft, and notifies onConversationUpdated")
     func sendMessageSucceedsAndNotifies() async throws {
         let repo = FakeConversationRepository(baseURL: try makeMessagingBaseURL())
         let sentMessage = makeSampleMessage(
@@ -611,7 +623,9 @@ struct ChatViewModelTests {
         #expect(calls[0].body == "Is parking included?")
     }
 
-    @Test("Preserves draft on network error and retries sending successfully even after a background poll")
+    @Test(
+        "Preserves draft on network error and retries sending successfully even after a background poll"
+    )
     func sendNetworkErrorPreservesDraftAndRetrySucceeds() async throws {
         let repo = FakeConversationRepository(baseURL: try makeMessagingBaseURL())
         let initialSummary = makeSampleConversationSummary(unreadCount: 0)
