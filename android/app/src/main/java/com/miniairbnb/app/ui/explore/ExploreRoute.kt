@@ -27,6 +27,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -49,24 +50,17 @@ fun ExploreRoute(
     exploreRepository: ExploreRepository,
     onOpenHealthStatus: () -> Unit,
     modifier: Modifier = Modifier,
-    detailContent: @Composable (
-        detailKey: String,
-        listingId: String,
-        exploreRepository: ExploreRepository,
-        initialCheckIn: String?,
-        initialCheckOut: String?,
-        initialGuests: Int?,
-        onNavigateBack: () -> Unit
-    ) -> Unit = { _, listingId, _, checkIn, checkOut, guests, onNavigateBack ->
-        ExploreListingDetailSummaryView(
-            listing = null,
-            fallbackTitle = listingId,
-            initialCheckIn = checkIn,
-            initialCheckOut = checkOut,
-            initialGuests = guests,
-            onNavigateBack = onNavigateBack
-        )
-    }
+    detailContent: (
+        @Composable (
+            detailKey: String,
+            listingId: String,
+            exploreRepository: ExploreRepository,
+            initialCheckIn: String?,
+            initialCheckOut: String?,
+            initialGuests: Int?,
+            onNavigateBack: () -> Unit
+        ) -> Unit
+    )? = null
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     var hasRequestedInitialLoad by rememberSaveable(userId) { mutableStateOf(false) }
@@ -101,20 +95,7 @@ fun ExploreRoute(
     }
 
     if (activeDetailKey != null && activeListingId != null) {
-        val selectedListing = uiState.listings.firstOrNull { it.id == activeListingId }
-        val resolvedTitle = selectedListing?.title ?: selectedListingTitle
-        // Replace this temporary summary view with ListingDetailRoute using the same session key and context.
-        if (selectedListing != null) {
-            ExploreListingDetailSummaryView(
-                listing = selectedListing,
-                fallbackTitle = resolvedTitle,
-                initialCheckIn = selectedCheckIn,
-                initialCheckOut = selectedCheckOut,
-                initialGuests = selectedGuests,
-                onNavigateBack = clearSelection,
-                modifier = modifier
-            )
-        } else {
+        if (detailContent != null) {
             detailContent(
                 activeDetailKey,
                 activeListingId,
@@ -123,6 +104,19 @@ fun ExploreRoute(
                 selectedCheckOut,
                 selectedGuests,
                 clearSelection
+            )
+        } else {
+            val selectedListing = uiState.listings.firstOrNull { it.id == activeListingId }
+            val resolvedTitle = selectedListing?.title ?: selectedListingTitle
+            // Replace this temporary summary view with ListingDetailRoute using the same session key and context.
+            ExploreListingDetailSummaryView(
+                listing = selectedListing,
+                fallbackTitle = resolvedTitle,
+                initialCheckIn = selectedCheckIn,
+                initialCheckOut = selectedCheckOut,
+                initialGuests = selectedGuests,
+                onNavigateBack = clearSelection,
+                modifier = modifier
             )
         }
     } else {
@@ -218,6 +212,9 @@ private fun ExploreListingDetailSummaryView(
                     )
 
                     if (listing != null) {
+                        val nightlyRateText = remember(listing.nightlyPriceCents) {
+                            formatNightlyRate(listing.nightlyPriceCents)
+                        }
                         Text(
                             text = stringResource(
                                 R.string.explore_listing_location,
@@ -228,15 +225,19 @@ private fun ExploreListingDetailSummaryView(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Text(
-                            text = formatNightlyRate(listing.nightlyPriceCents),
+                            text = nightlyRateText,
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.primary
                         )
                     }
 
                     if (!initialCheckIn.isNullOrBlank() && !initialCheckOut.isNullOrBlank()) {
-                        val checkInLabel = formatIsoDate(initialCheckIn) ?: initialCheckIn
-                        val checkOutLabel = formatIsoDate(initialCheckOut) ?: initialCheckOut
+                        val checkInLabel = remember(initialCheckIn) {
+                            formatIsoDate(initialCheckIn) ?: initialCheckIn
+                        }
+                        val checkOutLabel = remember(initialCheckOut) {
+                            formatIsoDate(initialCheckOut) ?: initialCheckOut
+                        }
                         Text(
                             text = stringResource(
                                 R.string.explore_detail_selected_dates,

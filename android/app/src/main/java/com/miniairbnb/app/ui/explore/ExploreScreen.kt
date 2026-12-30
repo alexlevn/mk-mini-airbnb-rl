@@ -193,7 +193,7 @@ fun ExploreScreen(
                 }
             }
 
-            if (uiState.isLoading && !uiState.hasLoaded && uiState.listings.isEmpty()) {
+            if (uiState.isLoading && uiState.listings.isEmpty()) {
                 item(key = "loading", contentType = "loading") {
                     ExploreLoadingCard()
                 }
@@ -256,10 +256,12 @@ fun ExploreScreen(
                 onPropertyTypeSelect = onPropertyTypeSelect,
                 onToggleAmenity = onToggleAmenity,
                 onClearFilters = {
+                    focusManager.clearFocus()
                     isFiltersSheetVisible = false
                     onClearFilters()
                 },
                 onApplyFilters = {
+                    focusManager.clearFocus()
                     isFiltersSheetVisible = false
                     onApplySearch()
                 }
@@ -1082,11 +1084,16 @@ private fun ExploreListingCard(listing: PublicListingSummary, coverUrl: String?,
         bedroomsText,
         bedsText
     )
-    val ratingText = if (listing.avgRating != null && listing.reviewCount > 0) {
-        val formattedRating = String.format(Locale.US, "%.1f", listing.avgRating)
+    val formattedRating = remember(listing.avgRating) {
+        listing.avgRating?.let { String.format(Locale.US, "%.1f", it) }
+    }
+    val ratingText = if (formattedRating != null && listing.reviewCount > 0) {
         stringResource(R.string.explore_rating_with_count, formattedRating, listing.reviewCount)
     } else {
         stringResource(R.string.explore_rating_new)
+    }
+    val nightlyRateText = remember(listing.nightlyPriceCents) {
+        formatNightlyRate(listing.nightlyPriceCents)
     }
 
     Card(
@@ -1183,7 +1190,7 @@ private fun ExploreListingCard(listing: PublicListingSummary, coverUrl: String?,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = formatNightlyRate(listing.nightlyPriceCents),
+                        text = nightlyRateText,
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.primary,
                         maxLines = 1,
