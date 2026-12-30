@@ -499,7 +499,7 @@ test.describe("Guest explore search, filters, and listing detail workspace", () 
     expect(publicDetailText).not.toContain(hostEmail);
     expect(publicDetailText).not.toContain(privateBlockReason);
 
-    // Monthly calendar reflects unavailable blocked dates vs open dates.
+    // Monthly calendar reflects unavailable blocked dates vs open dates and navigates months.
     const calendarGrid = page.getByRole("grid");
     await expect(
       calendarGrid.locator(`[data-date="${nextMonth}-15"]`),
@@ -510,6 +510,29 @@ test.describe("Guest explore search, filters, and listing detail workspace", () 
     await expect(
       calendarGrid.locator(`[data-date="${nextMonth}-10"]`),
     ).toHaveAttribute("data-availability", "available");
+
+    const monthAfterNext = getUtcMonthOffset(2);
+    const nextMonthPromise = page.waitForResponse(
+      (res) =>
+        res.url().includes(`/api/v1/listings/${loftId}`) &&
+        res.url().includes(`month=${monthAfterNext}`),
+    );
+    await page.getByRole("button", { name: "Next month" }).click();
+    expect((await nextMonthPromise).status()).toBe(200);
+    await expect(
+      calendarGrid.locator(`[data-date="${monthAfterNext}-01"]`),
+    ).toHaveAttribute("data-availability", "available");
+
+    const prevMonthPromise = page.waitForResponse(
+      (res) =>
+        res.url().includes(`/api/v1/listings/${loftId}`) &&
+        res.url().includes(`month=${nextMonth}`),
+    );
+    await page.getByRole("button", { name: "Previous month" }).click();
+    expect((await prevMonthPromise).status()).toBe(200);
+    await expect(
+      calendarGrid.locator(`[data-date="${nextMonth}-15"]`),
+    ).toHaveAttribute("data-availability", "unavailable");
 
     // Initial SSR quote breakdown for 3 nights ($120 * 3 + $35 = $395).
     const quoteCard = page.getByRole("complementary");

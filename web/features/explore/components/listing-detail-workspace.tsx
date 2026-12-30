@@ -251,6 +251,7 @@ export function ListingDetailWorkspace({
   const quoteAbortRef = useRef<AbortController | null>(null);
   const quoteSeqRef = useRef(0);
   const quoteRetryLockRef = useRef(false);
+  const inFlightQuoteKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
     return () => {
@@ -375,6 +376,7 @@ export function ListingDetailWorkspace({
     quoteAbortRef.current = controller;
     const seq = ++quoteSeqRef.current;
     quoteRetryLockRef.current = isRetry;
+    inFlightQuoteKeyRef.current = `${params.check_in}|${params.check_out}|${params.guests}`;
 
     setIsCalculatingQuote(true);
 
@@ -425,6 +427,7 @@ export function ListingDetailWorkspace({
       }
       if (seq === quoteSeqRef.current) {
         quoteRetryLockRef.current = false;
+        inFlightQuoteKeyRef.current = null;
         setIsCalculatingQuote(false);
       }
     }
@@ -446,6 +449,7 @@ export function ListingDetailWorkspace({
     // Abort in-flight calculation and clear stale quote while inputs are incomplete/invalid.
     quoteAbortRef.current?.abort();
     quoteSeqRef.current += 1;
+    inFlightQuoteKeyRef.current = null;
     setIsCalculatingQuote(false);
     setQuoteResultOverride({
       baseKey: quoteBaseKey,
@@ -463,6 +467,7 @@ export function ListingDetailWorkspace({
     if (!params) {
       quoteAbortRef.current?.abort();
       quoteSeqRef.current += 1;
+      inFlightQuoteKeyRef.current = null;
       setIsCalculatingQuote(false);
       setQuoteResultOverride({
         baseKey: quoteBaseKey,
@@ -471,6 +476,11 @@ export function ListingDetailWorkspace({
         quote: null,
         error: null,
       });
+      return;
+    }
+
+    const requestKey = `${params.check_in}|${params.check_out}|${params.guests}`;
+    if (inFlightQuoteKeyRef.current === requestKey) {
       return;
     }
 
@@ -498,6 +508,17 @@ export function ListingDetailWorkspace({
       return displayedMonth;
     }
   }, [displayedMonth]);
+
+  const loadedCalendarMonthHeading = useMemo(() => {
+    try {
+      return formatCalendarMonthHeading(calendar.month);
+    } catch {
+      return calendar.month;
+    }
+  }, [calendar.month]);
+
+  const showCalendarGrid =
+    calendarError === null || calendar.month === displayedMonth;
 
   return (
     <article className="space-y-6">
@@ -551,7 +572,7 @@ export function ListingDetailWorkspace({
 
       {/* Photo gallery ordered by sort_order */}
       <section aria-label="Listing photo gallery" className="space-y-3">
-        <div className="relative aspect-[16/10] w-full overflow-hidden rounded-2xl border border-border bg-surface-subtle">
+        <div className="relative aspect-[16/10] w-full overflow-hidden rounded-2xl border border-border bg-surface-subtle sm:max-h-104">
           {showActivePhoto ? (
             <Image
               src={activePhotoSrc}
@@ -900,81 +921,86 @@ export function ListingDetailWorkspace({
               </div>
             ) : null}
 
-            <div
-              role="grid"
-              aria-label={`Availability for ${displayedMonthHeading}`}
-              className="space-y-1.5"
-            >
-              <div role="row" className="grid grid-cols-7 gap-1 sm:gap-1.5">
-                {CALENDAR_WEEKDAY_LABELS.map((weekday) => (
-                  <div
-                    key={weekday}
-                    role="columnheader"
-                    className="py-1 text-center text-xs font-semibold text-ink-muted"
-                  >
-                    {weekday}
-                  </div>
-                ))}
-              </div>
+            {showCalendarGrid ? (
+              <div
+                role="grid"
+                aria-label={`Availability for ${loadedCalendarMonthHeading}`}
+                className="space-y-1.5"
+              >
+                <div role="row" className="grid grid-cols-7 gap-1 sm:gap-1.5">
+                  {CALENDAR_WEEKDAY_LABELS.map((weekday) => (
+                    <div
+                      key={weekday}
+                      role="columnheader"
+                      className="py-1 text-center text-xs font-semibold text-ink-muted"
+                    >
+                      {weekday}
+                    </div>
+                  ))}
+                </div>
 
-              <div role="rowgroup" className="grid grid-cols-7 gap-1 sm:gap-1.5">
-                {calendarGrid.map((day, index) => {
-                  if (day === null) {
+                <div
+                  role="rowgroup"
+                  className="grid grid-cols-7 gap-1 sm:gap-1.5"
+                >
+                  {calendarGrid.map((day, index) => {
+                    if (day === null) {
+                      return (
+                        <div
+                          key={`empty-${calendar.month}-${index}`}
+                          aria-hidden="true"
+                          className="min-h-12 rounded-lg bg-surface-subtle/50"
+                        />
+                      );
+                    }
+
+                    const dayNumber = Number.parseInt(
+                      day.date.split("-")[2] ?? "0",
+                      10,
+                    );
+                    const isUnavailable = day.status === "unavailable";
+                    const statusLabel = isUnavailable
+                      ? "Unavailable"
+                      : "Available";
+
                     return (
                       <div
-                        key={`empty-${calendar.month}-${index}`}
-                        aria-hidden="true"
-                        className="min-h-12 rounded-lg bg-surface-subtle/50"
-                      />
+                        key={day.date}
+                        role="gridcell"
+                        data-date={day.date}
+                        data-availability={day.status}
+                        aria-label={`${safeFormatIsoDate(day.date)} — ${statusLabel}`}
+                        className={
+                          isUnavailable
+                            ? "flex min-h-12 flex-col items-center justify-center rounded-lg border border-danger-border bg-danger-surface px-1 py-1.5 text-center text-danger"
+                            : "flex min-h-12 flex-col items-center justify-center rounded-lg border border-success-border bg-success-surface/60 px-1 py-1.5 text-center text-ink"
+                        }
+                      >
+                        <span
+                          className={
+                            isUnavailable
+                              ? "text-xs font-semibold line-through sm:text-sm"
+                              : "text-xs font-semibold sm:text-sm"
+                          }
+                        >
+                          {dayNumber}
+                        </span>
+                        <span
+                          aria-hidden="true"
+                          className={
+                            isUnavailable
+                              ? "mt-0.5 text-[10px] font-semibold leading-none text-danger"
+                              : "mt-0.5 text-[10px] font-semibold leading-none text-success"
+                          }
+                        >
+                          {isUnavailable ? "× Busy" : "✓ Open"}
+                        </span>
+                      </div>
                     );
-                  }
-
-                  const dayNumber = Number.parseInt(
-                    day.date.split("-")[2] ?? "0",
-                    10,
-                  );
-                  const isUnavailable = day.status === "unavailable";
-                  const statusLabel = isUnavailable
-                    ? "Unavailable"
-                    : "Available";
-
-                  return (
-                    <div
-                      key={day.date}
-                      role="gridcell"
-                      data-date={day.date}
-                      data-availability={day.status}
-                      aria-label={`${safeFormatIsoDate(day.date)} — ${statusLabel}`}
-                      className={
-                        isUnavailable
-                          ? "flex min-h-12 flex-col items-center justify-center rounded-lg border border-danger-border bg-danger-surface px-1 py-1.5 text-center text-danger"
-                          : "flex min-h-12 flex-col items-center justify-center rounded-lg border border-success-border bg-success-surface/60 px-1 py-1.5 text-center text-ink"
-                      }
-                    >
-                      <span
-                        className={
-                          isUnavailable
-                            ? "text-xs font-semibold line-through sm:text-sm"
-                            : "text-xs font-semibold sm:text-sm"
-                        }
-                      >
-                        {dayNumber}
-                      </span>
-                      <span
-                        aria-hidden="true"
-                        className={
-                          isUnavailable
-                            ? "mt-0.5 text-[10px] font-semibold leading-none text-danger"
-                            : "mt-0.5 text-[10px] font-semibold leading-none text-success"
-                        }
-                      >
-                        {isUnavailable ? "× Busy" : "✓ Open"}
-                      </span>
-                    </div>
-                  );
-                })}
+                  })}
+                </div>
               </div>
-            </div>
+            ) : null}
           </section>
         </div>
 
