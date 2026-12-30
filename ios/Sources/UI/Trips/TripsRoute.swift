@@ -167,7 +167,8 @@ struct TripsRoute<Header: View>: View {
     }
 
     private func enqueue(_ kind: PendingTripsAction.Kind) {
-        if kind == .retry, viewModel.isLoading {
+        // Ignore rapid duplicate taps while a queued action or list load is already in flight.
+        guard pendingAction == nil, !viewModel.isLoading else {
             return
         }
         nextActionID += 1

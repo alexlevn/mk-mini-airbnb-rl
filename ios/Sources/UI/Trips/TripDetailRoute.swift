@@ -84,7 +84,7 @@ struct TripDetailRoute: View {
                     return
                 }
                 viewModel.cancelReasonInput = newValue
-                if viewModel.cancelValidationError != nil {
+                if viewModel.cancelValidationError != nil || viewModel.cancelBannerError != nil {
                     viewModel.clearCancelFeedback()
                 }
             }
@@ -352,6 +352,10 @@ struct TripDetailRoute: View {
     }
 
     private func enqueue(_ kind: PendingTripDetailAction.Kind) {
+        // Ignore rapid duplicate taps while another queued action is already in flight.
+        guard pendingAction == nil else {
+            return
+        }
         switch kind {
         case .retry:
             guard !viewModel.isLoading, !viewModel.isSubmittingCancel else {
