@@ -6,6 +6,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { UserAvatar } from "@/components/user-avatar";
 import { fetchCurrentUser, logoutUser } from "@/lib/api/auth";
 import { isAbortError } from "@/lib/api/health";
+import {
+  NOTIFICATION_POLL_INTERVAL_MS,
+  NOTIFICATIONS_UPDATED_EVENT,
+  fetchUnreadNotificationCount,
+  formatNotificationBadgeCount,
+  type NotificationsUpdatedEventDetail,
+} from "@/lib/api/notifications";
 import { updateActiveMode } from "@/lib/api/profile";
 import type { ServerAuthSession } from "@/lib/auth-session";
 import { useHydrated } from "@/lib/hooks/use-hydrated";
@@ -30,6 +37,11 @@ interface SessionOverride {
   session: ServerAuthSession;
 }
 
+interface UnreadNotificationState {
+  userId: string;
+  count: number;
+}
+
 interface PrimaryNavItem {
   readonly href: string;
   readonly label: string;
@@ -39,6 +51,7 @@ const GUEST_NAV_ITEMS: readonly PrimaryNavItem[] = [
   { href: "/", label: "Explore" },
   { href: "/trips", label: "Trips" },
   { href: "/inbox", label: "Inbox" },
+  { href: "/notifications", label: "Notifications" },
   { href: "/profile", label: "Profile" },
 ];
 
@@ -46,6 +59,7 @@ const HOST_NAV_ITEMS: readonly PrimaryNavItem[] = [
   { href: "/host", label: "Host Hub" },
   { href: "/host/bookings", label: "Bookings" },
   { href: "/inbox", label: "Inbox" },
+  { href: "/notifications", label: "Notifications" },
   { href: "/profile", label: "Profile" },
 ];
 
@@ -69,6 +83,8 @@ export function SiteHeader({ apiBaseUrl, initialSession }: SiteHeaderProps) {
   const isHydrated = useHydrated();
   const [sessionOverride, setSessionOverride] =
     useState<SessionOverride | null>(null);
+  const [unreadState, setUnreadState] =
+    useState<UnreadNotificationState | null>(null);
   const [isSigningOut, setIsSigningOut] = useState(false);
   const [isSwitchingMode, setIsSwitchingMode] = useState(false);
   const [isRetryingSession, setIsRetryingSession] = useState(false);
@@ -81,6 +97,15 @@ export function SiteHeader({ apiBaseUrl, initialSession }: SiteHeaderProps) {
     sessionOverride && sessionOverride.base === initialSession
       ? sessionOverride.session
       : initialSession;
+  const authenticatedUserId =
+    session.status === "authenticated" ? session.user.id : null;
+  const unreadNotificationCount =
+    authenticatedUserId !== null && unreadState?.userId === authenticatedUserId
+      ? unreadState.count
+      : 0;
+  const notificationBadge = formatNotificationBadgeCount(
+    unreadNotificationCount,
+  );
 
   // Ref locks block same-render double clicks; state only drives disabled UI.
   const signOutLockRef = useRef(false);
@@ -94,6 +119,124 @@ export function SiteHeader({ apiBaseUrl, initialSession }: SiteHeaderProps) {
       abortControllerRef.current?.abort();
     };
   }, []);
+
+  useEffect(() => {
+    if (authenticatedUserId === null) {
+      return;
+    }
+
+    let active = true;
+    let stopped = false;
+    let pollSeq = 0;
+    let inFlight = false;
+    let pollAbortController: AbortController | null = null;
+    let intervalId: number | null = null;
+
+    const stopPolling = () => {
+      stopped = true;
+      if (intervalId !== null) {
+        window.clearInterval(intervalId);
+        intervalId = null;
+      }
+      pollAbortController?.abort();
+      pollAbortController = null;
+      inFlight = false;
+    };
+
+    const loadUnreadCount = async (force: boolean) => {
+      if (!active || stopped) {
+        return;
+      }
+      if (inFlight) {
+        if (!force) {
+          return;
+        }
+        pollAbortController?.abort();
+      }
+
+      inFlight = true;
+      const controller = new AbortController();
+      pollAbortController = controller;
+      const seq = ++pollSeq;
+
+      try {
+        const result = await fetchUnreadNotificationCount({
+          baseUrl: apiBaseUrl,
+          signal: controller.signal,
+        });
+
+        if (!active || stopped || seq !== pollSeq) {
+          return;
+        }
+
+        if (result.ok) {
+          setUnreadState({
+            userId: authenticatedUserId,
+            count: result.data.unread_count,
+          });
+          return;
+        }
+
+        if (result.kind === "api" && result.status === 401) {
+          stopPolling();
+          setUnreadState({
+            userId: authenticatedUserId,
+            count: 0,
+          });
+        }
+      } catch (error) {
+        if (!isAbortError(error, controller.signal)) {
+          // Keep the last known unread badge during transient background network failures.
+        }
+      } finally {
+        if (seq === pollSeq) {
+          inFlight = false;
+          pollAbortController = null;
+        }
+      }
+    };
+
+    const handleNotificationsUpdated = (event: Event) => {
+      if (!active) {
+        return;
+      }
+      const customEvent = event as CustomEvent<NotificationsUpdatedEventDetail>;
+      const nextCount = customEvent.detail?.unreadCount;
+      if (typeof nextCount !== "number" || !Number.isFinite(nextCount)) {
+        return;
+      }
+
+      const normalizedCount = nextCount > 0 ? Math.floor(nextCount) : 0;
+      // Drop any older in-flight poll so it cannot overwrite the freshly synced badge count.
+      pollSeq += 1;
+      pollAbortController?.abort();
+      pollAbortController = null;
+      inFlight = false;
+      setUnreadState({
+        userId: authenticatedUserId,
+        count: normalizedCount,
+      });
+    };
+
+    window.addEventListener(
+      NOTIFICATIONS_UPDATED_EVENT,
+      handleNotificationsUpdated,
+    );
+    void loadUnreadCount(true);
+    intervalId = window.setInterval(() => {
+      void loadUnreadCount(false);
+    }, NOTIFICATION_POLL_INTERVAL_MS);
+
+    return () => {
+      active = false;
+      pollSeq += 1;
+      stopPolling();
+      window.removeEventListener(
+        NOTIFICATIONS_UPDATED_EVENT,
+        handleNotificationsUpdated,
+      );
+    };
+  }, [apiBaseUrl, authenticatedUserId, pathname]);
 
   const handleSignOut = useCallback(async () => {
     if (signOutLockRef.current) {
@@ -380,18 +523,35 @@ export function SiteHeader({ apiBaseUrl, initialSession }: SiteHeaderProps) {
             >
               {navItems.map((item) => {
                 const active = isNavItemActive(pathname, item.href);
+                const isNotificationsItem = item.href === "/notifications";
+                const notificationsAriaLabel = isNotificationsItem
+                  ? unreadNotificationCount > 0
+                    ? `Notifications, ${unreadNotificationCount} unread`
+                    : "Notifications"
+                  : undefined;
+
                 return (
                   <Link
                     key={item.href}
                     href={item.href}
                     aria-current={active ? "page" : undefined}
+                    aria-label={notificationsAriaLabel}
                     className={
                       active
-                        ? "inline-flex min-h-11 shrink-0 items-center justify-center rounded-xl bg-surface-elevated px-3.5 py-2 text-sm font-semibold text-accent shadow-2xs ring-1 ring-border focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-                        : "inline-flex min-h-11 shrink-0 items-center justify-center rounded-xl px-3.5 py-2 text-sm font-medium text-ink-muted transition-colors hover:bg-surface-subtle hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                        ? "inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-surface-elevated px-3.5 py-2 text-sm font-semibold text-accent shadow-2xs ring-1 ring-border focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                        : "inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-xl px-3.5 py-2 text-sm font-medium text-ink-muted transition-colors hover:bg-surface-subtle hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
                     }
                   >
-                    {item.label}
+                    <span>{item.label}</span>
+                    {isNotificationsItem && notificationBadge ? (
+                      <span
+                        data-testid="notifications-unread-badge"
+                        aria-hidden="true"
+                        className="inline-flex min-w-5 items-center justify-center rounded-full bg-accent px-1.5 py-0.5 text-xs font-semibold leading-none text-accent-ink"
+                      >
+                        {notificationBadge}
+                      </span>
+                    ) : null}
                   </Link>
                 );
               })}

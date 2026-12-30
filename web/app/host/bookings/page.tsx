@@ -22,7 +22,30 @@ export const metadata: Metadata = {
 const HOST_BOOKINGS_LOAD_ERROR_MESSAGE =
   "Unable to load booking requests from the local Mini-airbnb API. Check that the server is running and try again.";
 
-export default async function HostBookingsPage() {
+interface HostBookingsPageProps {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}
+
+function getFirstParam(
+  value: string | string[] | undefined,
+): string | undefined {
+  if (typeof value === "string") {
+    return value;
+  }
+  if (Array.isArray(value)) {
+    return value.find((entry) => entry.trim().length > 0);
+  }
+  return undefined;
+}
+
+export default async function HostBookingsPage({
+  searchParams,
+}: HostBookingsPageProps) {
+  const resolvedSearchParams = await searchParams;
+  const rawBookingParam = getFirstParam(resolvedSearchParams.booking)?.trim();
+  const highlightedBookingId =
+    rawBookingParam && rawBookingParam.length > 0 ? rawBookingParam : null;
+
   const apiBaseUrl = resolveApiBaseUrl(
     process.env.API_BASE_URL,
     process.env.NEXT_PUBLIC_API_BASE_URL,
@@ -137,6 +160,13 @@ export default async function HostBookingsPage() {
               {session.message}
             </p>
             <form method="get" action="/host/bookings" className="mt-4">
+              {highlightedBookingId ? (
+                <input
+                  type="hidden"
+                  name="booking"
+                  value={highlightedBookingId}
+                />
+              ) : null}
               <button
                 type="submit"
                 className="inline-flex min-h-11 cursor-pointer items-center justify-center rounded-xl border border-danger-border bg-surface-elevated px-4 py-2 text-sm font-semibold text-danger transition-colors hover:bg-danger-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
@@ -150,6 +180,7 @@ export default async function HostBookingsPage() {
             apiBaseUrl={apiBaseUrl}
             initialBookings={initialBookings}
             initialError={initialError}
+            highlightedBookingId={highlightedBookingId}
           />
         )}
       </main>

@@ -43,9 +43,15 @@ interface HostBookingsWorkspaceProps {
   apiBaseUrl: string;
   initialBookings: HostBookingDetail[];
   initialError: string | null;
+  highlightedBookingId?: string | null;
 }
 
 type HostBookingFilter = "all" | BookingStatusGroup;
+
+interface HostBookingFilterState {
+  baseHighlightedBookingId: string | null;
+  filter: HostBookingFilter;
+}
 
 interface BookingsOverride {
   baseBookings: HostBookingDetail[];
@@ -179,11 +185,25 @@ export function HostBookingsWorkspace({
   apiBaseUrl,
   initialBookings,
   initialError,
+  highlightedBookingId = null,
 }: HostBookingsWorkspaceProps) {
   const router = useRouter();
   const isHydrated = useHydrated();
   const [override, setOverride] = useState<BookingsOverride | null>(null);
-  const [activeFilter, setActiveFilter] = useState<HostBookingFilter>("all");
+  const [filterState, setFilterState] = useState<HostBookingFilterState>({
+    baseHighlightedBookingId: highlightedBookingId,
+    filter: "all",
+  });
+  const activeFilter: HostBookingFilter =
+    filterState.baseHighlightedBookingId === highlightedBookingId
+      ? filterState.filter
+      : "all";
+  const setActiveFilter = (nextFilter: HostBookingFilter) => {
+    setFilterState({
+      baseHighlightedBookingId: highlightedBookingId,
+      filter: nextFilter,
+    });
+  };
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [pendingAction, setPendingAction] = useState<PendingAction | null>(
     null,
@@ -218,6 +238,7 @@ export function HostBookingsWorkspace({
   const refreshSeqRef = useRef(0);
   const actionSeqRef = useRef(0);
   const allTabButtonRef = useRef<HTMLButtonElement | null>(null);
+  const highlightedBookingRef = useRef<HTMLElement | null>(null);
   const statusBannerRef = useRef<HTMLDivElement | null>(null);
   const alertBannerRef = useRef<HTMLDivElement | null>(null);
   const declineTriggerRefs = useRef<Map<string, HTMLButtonElement | null>>(
@@ -264,6 +285,16 @@ export function HostBookingsWorkspace({
       alertBannerRef.current?.focus();
     }
   }, [alertFocusCount]);
+
+  useEffect(() => {
+    if (!highlightedBookingId) {
+      return;
+    }
+    const element = highlightedBookingRef.current;
+    if (element && typeof element.scrollIntoView === "function") {
+      element.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+  }, [highlightedBookingId]);
 
   function showActionAlert(nextAlert: ActionAlertState) {
     setActionAlert(nextAlert);
@@ -1031,12 +1062,21 @@ export function HostBookingsWorkspace({
             const cancelHeadingId = `cancel-confirmed-heading-${booking.id}`;
             const cancelReasonFieldId = `host-cancel-reason-${booking.id}`;
             const cancelErrorId = `host-cancel-error-${booking.id}`;
+            const isHighlighted =
+              highlightedBookingId !== null &&
+              booking.id === highlightedBookingId;
 
             return (
               <li key={booking.id}>
                 <article
+                  ref={isHighlighted ? highlightedBookingRef : undefined}
                   aria-label={`${booking.listing.title} — ${booking.guest.full_name}`}
-                  className="overflow-hidden rounded-2xl border border-border bg-surface-elevated shadow-2xs"
+                  data-highlighted={isHighlighted ? "true" : undefined}
+                  className={
+                    isHighlighted
+                      ? "overflow-hidden rounded-2xl border border-accent bg-surface-elevated shadow-2xs ring-2 ring-accent"
+                      : "overflow-hidden rounded-2xl border border-border bg-surface-elevated shadow-2xs"
+                  }
                 >
                   <div className="flex flex-col sm:flex-row">
                     <div className="relative aspect-[16/10] w-full shrink-0 bg-surface-subtle sm:aspect-auto sm:w-52">
@@ -1084,6 +1124,11 @@ export function HostBookingsWorkspace({
                           </div>
 
                           <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
+                            {isHighlighted ? (
+                              <span className="inline-flex items-center rounded-full bg-accent px-3 py-1 text-xs font-semibold text-accent-ink">
+                                From notification
+                              </span>
+                            ) : null}
                             <span
                               className={`inline-flex items-center rounded-full border px-3 py-1 text-xs font-semibold ${statusBadgeClass}`}
                             >
