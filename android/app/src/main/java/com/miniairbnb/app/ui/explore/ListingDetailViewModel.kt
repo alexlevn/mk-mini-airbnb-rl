@@ -119,6 +119,8 @@ class ListingDetailViewModel(
             !current.isNotFound &&
             current.hasCompleteQuoteDates &&
             current.quote == null &&
+            current.quoteError == null &&
+            current.quoteValidationError == null &&
             !current.isLoadingQuote
         ) {
             refreshQuote()
@@ -313,6 +315,7 @@ class ListingDetailViewModel(
 
                 ExploreResult.NotFound -> {
                     pendingRetryMonth = null
+                    cancelInFlightQuote()
                     _uiState.update { state ->
                         state.copy(
                             isLoadingDetail = false,
@@ -320,7 +323,9 @@ class ListingDetailViewModel(
                             detailError = NOT_FOUND_MESSAGE,
                             isDetailNetworkError = false,
                             canRetryDetail = false,
-                            isNotFound = true
+                            isNotFound = true,
+                            isLoadingQuote = false,
+                            canRetryQuote = false
                         )
                     }
                 }
@@ -336,6 +341,9 @@ class ListingDetailViewModel(
         }
 
         val notFound = error.statusCode == HTTP_NOT_FOUND
+        if (notFound) {
+            cancelInFlightQuote()
+        }
         val canRetryNow = pendingRetryMonth != null && !notFound
         val message = when {
             error.message.isNotBlank() -> error.message
@@ -351,7 +359,9 @@ class ListingDetailViewModel(
                 detailError = message,
                 isDetailNetworkError = false,
                 canRetryDetail = canRetryNow,
-                isNotFound = notFound
+                isNotFound = notFound,
+                isLoadingQuote = if (notFound) false else state.isLoadingQuote,
+                canRetryQuote = if (notFound) false else state.canRetryQuote
             )
         }
     }
@@ -411,7 +421,7 @@ class ListingDetailViewModel(
 
                 ExploreResult.NotFound -> {
                     lastQuoteParams = null
-                    pendingRetryMonth = null
+                    cancelInFlightDetail()
                     _uiState.update { state ->
                         state.copy(
                             quote = null,
@@ -420,6 +430,8 @@ class ListingDetailViewModel(
                             isQuoteNetworkError = false,
                             canRetryQuote = false,
                             isNotFound = true,
+                            isLoadingDetail = false,
+                            isLoadingMonth = false,
                             canRetryDetail = false
                         )
                     }
@@ -437,7 +449,7 @@ class ListingDetailViewModel(
 
         val notFound = error.statusCode == HTTP_NOT_FOUND
         if (notFound) {
-            pendingRetryMonth = null
+            cancelInFlightDetail()
         }
         val canRetryNow = lastQuoteParams != null && !notFound
         val message = when {
@@ -455,9 +467,17 @@ class ListingDetailViewModel(
                 isQuoteNetworkError = false,
                 canRetryQuote = canRetryNow,
                 isNotFound = if (notFound) true else state.isNotFound,
+                isLoadingDetail = if (notFound) false else state.isLoadingDetail,
+                isLoadingMonth = if (notFound) false else state.isLoadingMonth,
                 canRetryDetail = if (notFound) false else state.canRetryDetail
             )
         }
+    }
+
+    private fun cancelInFlightDetail() {
+        detailJob?.cancel()
+        latestDetailRequestId += 1
+        pendingRetryMonth = null
     }
 
     private fun cancelInFlightQuote() {

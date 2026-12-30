@@ -542,6 +542,61 @@ class ExploreViewModelsTest {
         assertEquals(quoteResult, viewModel.uiState.value.quote)
     }
 
+    @Test
+    fun `loadInitialIfNeeded preserves quote error and quote 404 cancels in-flight month load`() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val detail = sampleDetail()
+        val mayPayload = PublicListingDetailPayload(
+            listing = detail,
+            calendar = PublicListingCalendarMonth(month = "2027-05", unavailableDates = emptyList())
+        )
+        val junePayload = PublicListingDetailPayload(
+            listing = detail,
+            calendar = PublicListingCalendarMonth(month = "2027-06", unavailableDates = emptyList())
+        )
+        val monthGate = CompletableDeferred<ExploreResult<PublicListingDetailPayload>>()
+        val repository = FakeExploreRepository(
+            detailResponses = ArrayDeque(listOf(ExploreResult.Success(mayPayload))),
+            quoteResponses = ArrayDeque(listOf(ExploreResult.NetworkError, ExploreResult.NotFound)),
+            pendingDetailGates = ArrayDeque(listOf(monthGate))
+        )
+        val viewModel = ListingDetailViewModel(
+            listingId = listingId,
+            repository = repository,
+            initialCheckIn = "2027-05-10",
+            initialCheckOut = "2027-05-13",
+            initialGuests = 2,
+            dispatcher = dispatcher,
+            clock = fixedClock
+        )
+
+        viewModel.loadInitialIfNeeded()
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.isQuoteNetworkError)
+        assertEquals(1, repository.quoteCalls.size)
+
+        // Calling loadInitialIfNeeded again must not overwrite or silently retry an errored quote.
+        viewModel.loadInitialIfNeeded()
+        advanceUntilIdle()
+        assertEquals(1, repository.quoteCalls.size)
+        assertTrue(viewModel.uiState.value.isQuoteNetworkError)
+
+        // A 404 on quote cancels a concurrent month switch so isNotFound remains terminal.
+        viewModel.goToNextMonth()
+        runCurrent()
+        assertTrue(viewModel.uiState.value.isLoadingMonth)
+
+        viewModel.retryQuote()
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.isNotFound)
+        assertFalse(viewModel.uiState.value.isLoadingMonth)
+
+        monthGate.complete(ExploreResult.Success(junePayload))
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.isNotFound)
+        assertEquals("2027-05", viewModel.uiState.value.currentMonth)
+    }
+
     private fun sampleSummary(id: String, title: String, nightlyPriceCents: Long): PublicListingSummary =
         PublicListingSummary(
             id = id,
