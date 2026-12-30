@@ -22,11 +22,14 @@ struct MainShellView: View {
     private let listingRepository: any ListingRepository
     private let calendarRepository: any CalendarRepository
     private let exploreRepository: any ExploreRepository
+    private let bookingRepository: any BookingRepository
 
     @State private var profileViewModel: ProfileViewModel
     @State private var selectedTab: MainShellTab
     @State private var explorePath: [ExploreDestination] = []
     @State private var listingsPath: [HostListingsDestination] = []
+    // Held until TripsRoute consumes it to open the newly submitted booking detail.
+    @State private var pendingCreatedBooking: GuestBookingDetail?
     @State private var pendingAction: PendingShellAction?
     @State private var nextActionID = 0
 
@@ -36,6 +39,7 @@ struct MainShellView: View {
         listingRepository: any ListingRepository,
         calendarRepository: any CalendarRepository,
         exploreRepository: any ExploreRepository,
+        bookingRepository: any BookingRepository,
         isSigningOut: Bool,
         authBannerError: String?,
         isAuthNetworkError: Bool,
@@ -48,6 +52,7 @@ struct MainShellView: View {
         self.listingRepository = listingRepository
         self.calendarRepository = calendarRepository
         self.exploreRepository = exploreRepository
+        self.bookingRepository = bookingRepository
         self.isSigningOut = isSigningOut
         self.authBannerError = authBannerError
         self.isAuthNetworkError = isAuthNetworkError
@@ -120,7 +125,14 @@ struct MainShellView: View {
         NavigationStack(path: $explorePath) {
             ExploreRoute(
                 exploreRepository: exploreRepository,
+                bookingRepository: bookingRepository,
+                currentUserID: activeUser.id,
                 navigationPath: $explorePath,
+                onBookingCreated: { createdBooking in
+                    pendingCreatedBooking = createdBooking
+                    explorePath = []
+                    selectedTab = .trips
+                },
                 header: {
                     ShellFeedbackSection(
                         bannerError: profileViewModel.bannerError,
@@ -280,6 +292,7 @@ struct MainShellView: View {
             }
         case .host:
             explorePath = []
+            pendingCreatedBooking = nil
             if selectedTab == .explore || selectedTab == .trips {
                 selectedTab = .listings
             }
@@ -733,6 +746,26 @@ private final class PreviewExploreRepository: ExploreRepository, Sendable {
     }
 }
 
+private final class PreviewBookingRepository: BookingRepository, Sendable {
+    var apiBaseURL: URL { URL(filePath: "/") }
+
+    func resolveMediaURL(path: String?) -> URL? { nil }
+
+    func createBookingRequest(
+        _ payload: CreateBookingPayload
+    ) async throws -> GuestBookingDetail {
+        throw BookingError.notFound
+    }
+
+    func fetchGuestTrips() async throws -> [GuestBookingSummary] {
+        []
+    }
+
+    func fetchGuestBookingDetail(id: String) async throws -> GuestBookingDetail {
+        throw BookingError.notFound
+    }
+}
+
 #Preview("Guest Shell - Light") {
     let previewUser = AuthUser(
         id: "usr-1",
@@ -751,6 +784,7 @@ private final class PreviewExploreRepository: ExploreRepository, Sendable {
         listingRepository: PreviewListingRepository(listings: []),
         calendarRepository: PreviewCalendarRepository(),
         exploreRepository: PreviewExploreRepository(),
+        bookingRepository: PreviewBookingRepository(),
         isSigningOut: false,
         authBannerError: nil,
         isAuthNetworkError: false,
@@ -780,6 +814,7 @@ private final class PreviewExploreRepository: ExploreRepository, Sendable {
         listingRepository: PreviewListingRepository(listings: []),
         calendarRepository: PreviewCalendarRepository(),
         exploreRepository: PreviewExploreRepository(),
+        bookingRepository: PreviewBookingRepository(),
         isSigningOut: false,
         authBannerError: nil,
         isAuthNetworkError: false,

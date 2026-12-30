@@ -4,17 +4,26 @@ import SwiftUI
 
 struct ListingDetailRoute: View {
     @State private var viewModel: ListingDetailViewModel
+    @State private var bookingViewModel: BookingRequestViewModel
     @State private var pendingDetailAction: PendingDetailAction?
     @State private var nextDetailActionID = 0
     @State private var pendingQuoteAction: PendingQuoteAction?
     @State private var nextQuoteActionID = 0
+    @State private var pendingBookingAction: PendingBookingAction?
+    @State private var nextBookingActionID = 0
+
+    private let currentUserID: String
+    private let onBookingCreated: (GuestBookingDetail) -> Void
 
     init(
         repository: any ExploreRepository,
+        bookingRepository: any BookingRepository,
         listingID: String,
+        currentUserID: String,
         initialCheckIn: String? = nil,
         initialCheckOut: String? = nil,
-        initialGuests: Int? = nil
+        initialGuests: Int? = nil,
+        onBookingCreated: @escaping (GuestBookingDetail) -> Void
     ) {
         _viewModel = State(
             initialValue: ListingDetailViewModel(
@@ -25,6 +34,11 @@ struct ListingDetailRoute: View {
                 initialGuests: initialGuests
             )
         )
+        _bookingViewModel = State(
+            initialValue: BookingRequestViewModel(repository: bookingRepository)
+        )
+        self.currentUserID = currentUserID
+        self.onBookingCreated = onBookingCreated
     }
 
     var body: some View {
@@ -32,11 +46,13 @@ struct ListingDetailRoute: View {
             state: screenState,
             checkInInput: checkInBinding,
             checkOutInput: checkOutBinding,
+            guestNoteInput: guestNoteBinding,
             onGuestsChange: { newGuests in
                 viewModel.guestsCount = newGuests
                 if viewModel.quoteError != nil {
                     viewModel.clearQuoteError()
                 }
+                clearBookingFeedbackIfNeeded()
             },
             onPreviousMonth: {
                 enqueueDetail(.previousMonth)
@@ -52,6 +68,12 @@ struct ListingDetailRoute: View {
             },
             onRetryQuote: {
                 enqueueQuote(.retryQuote)
+            },
+            onRequestBooking: {
+                enqueueBooking(.submit)
+            },
+            onRetryBooking: {
+                enqueueBooking(.retry)
             }
         )
         .task(id: viewModel.listingID) {
@@ -69,6 +91,19 @@ struct ListingDetailRoute: View {
             }
             await performQuote(action.kind)
         }
+        .task(id: pendingBookingAction) {
+            guard let action = pendingBookingAction else {
+                return
+            }
+            await performBooking(action.kind)
+        }
+        .onChange(of: bookingViewModel.createdBooking) { _, createdBooking in
+            guard let createdBooking else {
+                return
+            }
+            bookingViewModel.resetCreatedBooking()
+            onBookingCreated(createdBooking)
+        }
     }
 
     private var checkInBinding: Binding<String> {
@@ -82,6 +117,7 @@ struct ListingDetailRoute: View {
                 if viewModel.quoteError != nil {
                     viewModel.clearQuoteError()
                 }
+                clearBookingFeedbackIfNeeded()
             }
         )
     }
@@ -97,6 +133,20 @@ struct ListingDetailRoute: View {
                 if viewModel.quoteError != nil {
                     viewModel.clearQuoteError()
                 }
+                clearBookingFeedbackIfNeeded()
+            }
+        )
+    }
+
+    private var guestNoteBinding: Binding<String> {
+        Binding(
+            get: { bookingViewModel.guestNoteInput },
+            set: { newValue in
+                guard newValue != bookingViewModel.guestNoteInput else {
+                    return
+                }
+                bookingViewModel.guestNoteInput = newValue
+                clearBookingFeedbackIfNeeded()
             }
         )
     }
@@ -106,6 +156,14 @@ struct ListingDetailRoute: View {
         let trimmedCheckOut = viewModel.checkOutInput.trimmingCharacters(
             in: .whitespacesAndNewlines
         )
+        let quoteDisplay = viewModel.quote.map { quote in
+            makeQuoteDisplay(
+                from: quote,
+                currentCheckIn: trimmedCheckIn,
+                currentCheckOut: trimmedCheckOut,
+                currentGuests: viewModel.guestsCount
+            )
+        }
 
         return ListingDetailScreenState(
             content: viewModel.listing.map(makeListingContent),
@@ -124,20 +182,57 @@ struct ListingDetailRoute: View {
             checkInDisplay: formatIsoDate(trimmedCheckIn),
             checkOutDisplay: formatIsoDate(trimmedCheckOut),
             guestsCount: viewModel.guestsCount,
-            quote: viewModel.quote.map { quote in
-                makeQuoteDisplay(
-                    from: quote,
-                    currentCheckIn: trimmedCheckIn,
-                    currentCheckOut: trimmedCheckOut,
-                    currentGuests: viewModel.guestsCount
-                )
-            },
+            quote: quoteDisplay,
             isLoadingQuote: viewModel.isLoadingQuote,
             quoteValidationError: viewModel.quoteValidationError,
             quoteError: viewModel.quoteError,
             isQuoteNetworkError: viewModel.isQuoteNetworkError,
-            canRetryQuote: viewModel.canRetryQuote
+            canRetryQuote: viewModel.canRetryQuote,
+            booking: makeBookingRequestState(quoteDisplay: quoteDisplay)
         )
+    }
+
+    private func makeBookingRequestState(
+        quoteDisplay: ListingQuoteDisplay?
+    ) -> ListingBookingRequestState {
+        let isOwnListing = viewModel.listing.map { $0.host.id == currentUserID } ?? false
+        let trimmedNoteCount = bookingViewModel.guestNoteInput
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .count
+        let maxNoteLength = BookingRequestViewModel.maxGuestNoteLength
+        let isNoteOverLimit = trimmedNoteCount > maxNoteLength
+        let validationError =
+            isNoteOverLimit
+            ? "Guest note must be \(maxNoteLength) characters or fewer."
+            : bookingViewModel.validationError
+        let hasValidMatchingQuote =
+            quoteDisplay.map { $0.available && !$0.isOutOfDate } ?? false
+        let canSubmit =
+            !isOwnListing
+            && !bookingViewModel.isSubmitting
+            && !viewModel.isLoadingQuote
+            && hasValidMatchingQuote
+            && !isNoteOverLimit
+
+        return ListingBookingRequestState(
+            isOwnListing: isOwnListing,
+            noteCharacterCount: trimmedNoteCount,
+            maxNoteLength: maxNoteLength,
+            isNoteOverLimit: isNoteOverLimit,
+            isSubmitting: bookingViewModel.isSubmitting,
+            canSubmit: canSubmit,
+            validationError: validationError,
+            submitError: bookingViewModel.submitError,
+            isNetworkError: bookingViewModel.isNetworkError,
+            canRetry: bookingViewModel.canRetry,
+            unavailableDateLabels: bookingViewModel.unavailableDates.map { formatIsoDate($0) ?? $0 }
+        )
+    }
+
+    private func clearBookingFeedbackIfNeeded() {
+        if bookingViewModel.validationError != nil || bookingViewModel.submitError != nil {
+            bookingViewModel.clearErrors()
+        }
     }
 
     private func makeListingContent(from listing: PublicListingDetail) -> ListingDetailContent {
@@ -399,6 +494,28 @@ struct ListingDetailRoute: View {
             await viewModel.retryQuote()
         }
     }
+
+    private func enqueueBooking(_ kind: PendingBookingAction.Kind) {
+        guard !bookingViewModel.isSubmitting else {
+            return
+        }
+        nextBookingActionID += 1
+        pendingBookingAction = PendingBookingAction(id: nextBookingActionID, kind: kind)
+    }
+
+    private func performBooking(_ kind: PendingBookingAction.Kind) async {
+        switch kind {
+        case .submit:
+            await bookingViewModel.submit(
+                listingID: viewModel.listingID,
+                checkIn: viewModel.checkInInput,
+                checkOut: viewModel.checkOutInput,
+                guestsCount: viewModel.guestsCount
+            )
+        case .retry:
+            await bookingViewModel.retryLastAction()
+        }
+    }
 }
 
 private struct PendingDetailAction: Equatable {
@@ -416,6 +533,16 @@ private struct PendingQuoteAction: Equatable {
     enum Kind: Equatable {
         case checkPrice
         case retryQuote
+    }
+
+    let id: Int
+    let kind: Kind
+}
+
+private struct PendingBookingAction: Equatable {
+    enum Kind: Equatable {
+        case submit
+        case retry
     }
 
     let id: Int

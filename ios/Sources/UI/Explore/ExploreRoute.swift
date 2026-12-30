@@ -19,18 +19,27 @@ struct ExploreRoute<Header: View, Footer: View>: View {
     @Binding private var navigationPath: [ExploreDestination]
 
     private let exploreRepository: any ExploreRepository
+    private let bookingRepository: any BookingRepository
+    private let currentUserID: String
+    private let onBookingCreated: (GuestBookingDetail) -> Void
     @ViewBuilder private let header: () -> Header
     @ViewBuilder private let footer: () -> Footer
 
     init(
         exploreRepository: any ExploreRepository,
+        bookingRepository: any BookingRepository,
+        currentUserID: String,
         navigationPath: Binding<[ExploreDestination]>,
+        onBookingCreated: @escaping (GuestBookingDetail) -> Void,
         @ViewBuilder header: @escaping () -> Header,
         @ViewBuilder footer: @escaping () -> Footer
     ) {
         _viewModel = State(initialValue: SearchViewModel(repository: exploreRepository))
         _navigationPath = navigationPath
         self.exploreRepository = exploreRepository
+        self.bookingRepository = bookingRepository
+        self.currentUserID = currentUserID
+        self.onBookingCreated = onBookingCreated
         self.header = header
         self.footer = footer
     }
@@ -117,10 +126,13 @@ struct ExploreRoute<Header: View, Footer: View>: View {
             ):
                 ListingDetailRoute(
                     repository: exploreRepository,
+                    bookingRepository: bookingRepository,
                     listingID: listingID,
+                    currentUserID: currentUserID,
                     initialCheckIn: initialCheckIn,
                     initialCheckOut: initialCheckOut,
-                    initialGuests: initialGuests
+                    initialGuests: initialGuests,
+                    onBookingCreated: onBookingCreated
                 )
             }
         }

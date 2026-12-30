@@ -87,6 +87,46 @@ struct ListingQuoteDisplay: Equatable {
     }
 }
 
+struct ListingBookingRequestState: Equatable {
+    let isOwnListing: Bool
+    let noteCharacterCount: Int
+    let maxNoteLength: Int
+    let isNoteOverLimit: Bool
+    let isSubmitting: Bool
+    let canSubmit: Bool
+    let validationError: String?
+    let submitError: String?
+    let isNetworkError: Bool
+    let canRetry: Bool
+    let unavailableDateLabels: [String]
+
+    init(
+        isOwnListing: Bool = false,
+        noteCharacterCount: Int = 0,
+        maxNoteLength: Int = BookingRequestViewModel.maxGuestNoteLength,
+        isNoteOverLimit: Bool = false,
+        isSubmitting: Bool = false,
+        canSubmit: Bool = false,
+        validationError: String? = nil,
+        submitError: String? = nil,
+        isNetworkError: Bool = false,
+        canRetry: Bool = false,
+        unavailableDateLabels: [String] = []
+    ) {
+        self.isOwnListing = isOwnListing
+        self.noteCharacterCount = noteCharacterCount
+        self.maxNoteLength = maxNoteLength
+        self.isNoteOverLimit = isNoteOverLimit
+        self.isSubmitting = isSubmitting
+        self.canSubmit = canSubmit
+        self.validationError = validationError
+        self.submitError = submitError
+        self.isNetworkError = isNetworkError
+        self.canRetry = canRetry
+        self.unavailableDateLabels = unavailableDateLabels
+    }
+}
+
 struct ListingDetailScreenState: Equatable {
     let content: ListingDetailContent?
     let monthTitle: String
@@ -109,6 +149,7 @@ struct ListingDetailScreenState: Equatable {
     let quoteError: String?
     let isQuoteNetworkError: Bool
     let canRetryQuote: Bool
+    let booking: ListingBookingRequestState
 
     init(
         content: ListingDetailContent?,
@@ -131,7 +172,8 @@ struct ListingDetailScreenState: Equatable {
         quoteValidationError: String? = nil,
         quoteError: String? = nil,
         isQuoteNetworkError: Bool = false,
-        canRetryQuote: Bool = false
+        canRetryQuote: Bool = false,
+        booking: ListingBookingRequestState = ListingBookingRequestState()
     ) {
         self.content = content
         self.monthTitle = monthTitle
@@ -154,6 +196,7 @@ struct ListingDetailScreenState: Equatable {
         self.quoteError = quoteError
         self.isQuoteNetworkError = isQuoteNetworkError
         self.canRetryQuote = canRetryQuote
+        self.booking = booking
     }
 }
 
@@ -161,12 +204,15 @@ struct ListingDetailScreen: View {
     let state: ListingDetailScreenState
     @Binding var checkInInput: String
     @Binding var checkOutInput: String
+    @Binding var guestNoteInput: String
     let onGuestsChange: (Int) -> Void
     let onPreviousMonth: () -> Void
     let onNextMonth: () -> Void
     let onRetryDetail: () -> Void
     let onCheckPrice: () -> Void
     let onRetryQuote: () -> Void
+    let onRequestBooking: () -> Void
+    let onRetryBooking: () -> Void
 
     @State private var activeDatePickerField: QuoteDateField?
 
@@ -236,6 +282,7 @@ struct ListingDetailScreen: View {
                 cleaningFeeSummary: content.cleaningFeeSummary,
                 checkInInput: $checkInInput,
                 checkOutInput: $checkOutInput,
+                guestNoteInput: $guestNoteInput,
                 checkInDisplay: state.checkInDisplay,
                 checkOutDisplay: state.checkOutDisplay,
                 guestsCount: state.guestsCount,
@@ -245,11 +292,14 @@ struct ListingDetailScreen: View {
                 quoteError: state.quoteError,
                 isQuoteNetworkError: state.isQuoteNetworkError,
                 canRetryQuote: state.canRetryQuote,
+                booking: state.booking,
                 onOpenCheckInPicker: { activeDatePickerField = .checkIn },
                 onOpenCheckOutPicker: { activeDatePickerField = .checkOut },
                 onGuestsChange: onGuestsChange,
                 onCheckPrice: onCheckPrice,
-                onRetryQuote: onRetryQuote
+                onRetryQuote: onRetryQuote,
+                onRequestBooking: onRequestBooking,
+                onRetryBooking: onRetryBooking
             )
         } else if state.isLoadingDetail {
             ListingDetailLoadingCard()
@@ -986,6 +1036,7 @@ private struct PublicCalendarDayStyle {
 private enum QuoteFormField: Hashable {
     case checkIn
     case checkOut
+    case guestNote
 }
 
 private struct ListingPriceCalculatorCard: View {
@@ -993,6 +1044,7 @@ private struct ListingPriceCalculatorCard: View {
     let cleaningFeeSummary: String
     @Binding var checkInInput: String
     @Binding var checkOutInput: String
+    @Binding var guestNoteInput: String
     let checkInDisplay: String?
     let checkOutDisplay: String?
     let guestsCount: Int
@@ -1002,13 +1054,20 @@ private struct ListingPriceCalculatorCard: View {
     let quoteError: String?
     let isQuoteNetworkError: Bool
     let canRetryQuote: Bool
+    let booking: ListingBookingRequestState
     let onOpenCheckInPicker: () -> Void
     let onOpenCheckOutPicker: () -> Void
     let onGuestsChange: (Int) -> Void
     let onCheckPrice: () -> Void
     let onRetryQuote: () -> Void
+    let onRequestBooking: () -> Void
+    let onRetryBooking: () -> Void
 
     @FocusState private var focusedField: QuoteFormField?
+
+    private var areQuoteInputsDisabled: Bool {
+        isLoadingQuote || booking.isSubmitting
+    }
 
     var body: some View {
         AuthCard {
@@ -1030,7 +1089,7 @@ private struct ListingPriceCalculatorCard: View {
 
             QuoteGuestsStepperRow(
                 guestsCount: guestsCount,
-                isDisabled: isLoadingQuote,
+                isDisabled: areQuoteInputsDisabled,
                 onGuestsChange: onGuestsChange
             )
 
@@ -1057,16 +1116,29 @@ private struct ListingPriceCalculatorCard: View {
                     onCheckPrice()
                 }
             )
+            .disabled(booking.isSubmitting)
 
             if let quote {
                 Divider()
                 ListingQuoteBreakdownView(quote: quote)
             }
 
-            Text("Booking requests will open in the next milestone.")
-                .font(AppTheme.Fonts.metricLabel)
-                .foregroundStyle(AppTheme.Colors.secondaryText)
-                .fixedSize(horizontal: false, vertical: true)
+            Divider()
+
+            BookingRequestSectionView(
+                quote: quote,
+                booking: booking,
+                guestNoteInput: $guestNoteInput,
+                focusedField: $focusedField,
+                onRequestBooking: {
+                    focusedField = nil
+                    onRequestBooking()
+                },
+                onRetryBooking: {
+                    focusedField = nil
+                    onRetryBooking()
+                }
+            )
         }
         .toolbar {
             ToolbarItemGroup(placement: .keyboard) {
@@ -1087,7 +1159,7 @@ private struct ListingPriceCalculatorCard: View {
             field: .checkIn,
             focusedField: $focusedField,
             submitLabel: .next,
-            isDisabled: isLoadingQuote,
+            isDisabled: areQuoteInputsDisabled,
             onSubmit: { focusedField = .checkOut },
             onOpenPicker: {
                 focusedField = nil
@@ -1105,7 +1177,7 @@ private struct ListingPriceCalculatorCard: View {
             field: .checkOut,
             focusedField: $focusedField,
             submitLabel: .done,
-            isDisabled: isLoadingQuote,
+            isDisabled: areQuoteInputsDisabled,
             onSubmit: {
                 focusedField = nil
                 onCheckPrice()
@@ -1115,6 +1187,206 @@ private struct ListingPriceCalculatorCard: View {
                 onOpenCheckOutPicker()
             }
         )
+    }
+}
+
+private struct BookingRequestSectionView: View {
+    let quote: ListingQuoteDisplay?
+    let booking: ListingBookingRequestState
+    @Binding var guestNoteInput: String
+    let focusedField: FocusState<QuoteFormField?>.Binding
+    let onRequestBooking: () -> Void
+    let onRetryBooking: () -> Void
+
+    private var isNoteFocused: Bool {
+        focusedField.wrappedValue == .guestNote
+    }
+
+    private var helperCopy: LocalizedStringKey {
+        if let quote {
+            if quote.isOutOfDate {
+                return "Tap Check price to refresh your quote before requesting to book."
+            }
+            if !quote.available {
+                return "Select available dates and guest count to request this stay."
+            }
+            return
+                "Your request stays pending until the host responds. Pricing and cancellation policy are locked in when you submit."
+        }
+        return "Check price for your dates before requesting to book."
+    }
+
+    var body: some View {
+        if booking.isOwnListing {
+            BookingOwnListingNoticeView()
+        } else {
+            VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text("Message for host (optional)")
+                            .font(AppTheme.Fonts.metricLabel)
+                            .foregroundStyle(AppTheme.Colors.primaryText)
+
+                        Spacer(minLength: 8)
+
+                        Text("\(booking.noteCharacterCount) / \(booking.maxNoteLength)")
+                            .font(AppTheme.Fonts.metricLabel)
+                            .monospacedDigit()
+                            .foregroundStyle(
+                                booking.isNoteOverLimit
+                                    ? AppTheme.Colors.dangerForeground
+                                    : AppTheme.Colors.secondaryText
+                            )
+                            .accessibilityLabel(
+                                "\(booking.noteCharacterCount) of \(booking.maxNoteLength) characters"
+                            )
+                    }
+
+                    TextField(
+                        "Share your arrival window or questions for the host",
+                        text: $guestNoteInput,
+                        axis: .vertical
+                    )
+                    .font(AppTheme.Fonts.subheadline)
+                    .lineLimit(3...5)
+                    .focused(focusedField, equals: .guestNote)
+                    .disabled(booking.isSubmitting)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 10)
+                    .frame(minHeight: 44, alignment: .topLeading)
+                    .background(AppTheme.Colors.subtleSurface, in: AppTheme.Shapes.subtlePanel)
+                    .overlay(
+                        AppTheme.Shapes.subtlePanel.stroke(
+                            noteBorderColor,
+                            lineWidth: (isNoteFocused || booking.validationError != nil) ? 1 : 0.5
+                        )
+                    )
+
+                    if let validationError = booking.validationError {
+                        Label {
+                            Text(validationError)
+                                .font(AppTheme.Fonts.metricLabel)
+                                .fixedSize(horizontal: false, vertical: true)
+                        } icon: {
+                            Image(systemName: "exclamationmark.circle.fill")
+                                .accessibilityHidden(true)
+                        }
+                        .foregroundStyle(AppTheme.Colors.dangerForeground)
+                        .accessibilityElement(children: .combine)
+                    }
+                }
+
+                if let submitError = booking.submitError {
+                    BookingSubmitErrorBox(
+                        message: submitError,
+                        isNetworkError: booking.isNetworkError,
+                        unavailableDateLabels: booking.unavailableDateLabels,
+                        showRetry: booking.canRetry,
+                        isRetrying: booking.isSubmitting,
+                        onRetry: onRetryBooking
+                    )
+                }
+
+                AuthPrimaryButton(
+                    title: "Request to book",
+                    loadingTitle: "Sending request...",
+                    isLoading: booking.isSubmitting,
+                    action: onRequestBooking
+                )
+                .disabled(!booking.canSubmit)
+
+                Text(helperCopy)
+                    .font(AppTheme.Fonts.metricLabel)
+                    .foregroundStyle(AppTheme.Colors.secondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private var noteBorderColor: Color {
+        if booking.validationError != nil {
+            return AppTheme.Colors.dangerForeground
+        }
+        return isNoteFocused ? AppTheme.Colors.accent : AppTheme.Colors.border
+    }
+}
+
+private struct BookingOwnListingNoticeView: View {
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "info.circle.fill")
+                .foregroundStyle(AppTheme.Colors.secondaryText)
+                .accessibilityHidden(true)
+
+            Text("You are the host of this stay and cannot book your own listing.")
+                .font(AppTheme.Fonts.subheadline)
+                .foregroundStyle(AppTheme.Colors.secondaryText)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .background(AppTheme.Colors.subtleSurface, in: AppTheme.Shapes.subtlePanel)
+        .overlay(AppTheme.Shapes.subtlePanel.stroke(AppTheme.Colors.border, lineWidth: 0.5))
+        .accessibilityElement(children: .combine)
+    }
+}
+
+private struct BookingSubmitErrorBox: View {
+    let message: String
+    let isNetworkError: Bool
+    let unavailableDateLabels: [String]
+    let showRetry: Bool
+    let isRetrying: Bool
+    let onRetry: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top, spacing: 10) {
+                Image(
+                    systemName: isNetworkError
+                        ? "wifi.exclamationmark" : "exclamationmark.triangle.fill"
+                )
+                .foregroundStyle(AppTheme.Colors.dangerForeground)
+                .accessibilityHidden(true)
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(
+                        isNetworkError
+                            ? "Connection error" : "Unable to send booking request"
+                    )
+                    .font(AppTheme.Fonts.metricValue)
+                    .foregroundStyle(AppTheme.Colors.dangerForeground)
+
+                    Text(message)
+                        .font(AppTheme.Fonts.subheadline)
+                        .foregroundStyle(AppTheme.Colors.dangerForeground)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    if !unavailableDateLabels.isEmpty {
+                        Text("Unavailable dates: \(unavailableDateLabels.joined(separator: ", "))")
+                            .font(AppTheme.Fonts.metricLabel)
+                            .foregroundStyle(AppTheme.Colors.dangerForeground)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+            .accessibilityElement(children: .combine)
+
+            if showRetry {
+                Button(action: onRetry) {
+                    Text(isRetrying ? "Retrying..." : "Retry")
+                        .font(AppTheme.Fonts.buttonLabel)
+                        .frame(minWidth: 100, minHeight: 44)
+                        .padding(.horizontal, 12)
+                }
+                .buttonStyle(.bordered)
+                .tint(AppTheme.Colors.dangerForeground)
+                .disabled(isRetrying)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .background(AppTheme.Colors.dangerBackground, in: AppTheme.Shapes.subtlePanel)
     }
 }
 
@@ -1624,16 +1896,23 @@ private let previewListingContent = ListingDetailContent(
                     totalLabel: formatUsdCents(47_500),
                     available: true,
                     reasons: []
+                ),
+                booking: ListingBookingRequestState(
+                    noteCharacterCount: 22,
+                    canSubmit: true
                 )
             ),
             checkInInput: .constant("2027-07-10"),
             checkOutInput: .constant("2027-07-13"),
+            guestNoteInput: .constant("Arriving around 4 PM."),
             onGuestsChange: { _ in },
             onPreviousMonth: {},
             onNextMonth: {},
             onRetryDetail: {},
             onCheckPrice: {},
-            onRetryQuote: {}
+            onRetryQuote: {},
+            onRequestBooking: {},
+            onRetryBooking: {}
         )
     }
     .preferredColorScheme(.light)
@@ -1675,16 +1954,24 @@ private let previewListingContent = ListingDetailContent(
                         ),
                     ],
                     unavailableDateLabels: ["Jul 4, 2027"]
+                ),
+                booking: ListingBookingRequestState(
+                    canSubmit: false,
+                    submitError: "Selected dates are no longer available.",
+                    unavailableDateLabels: ["Jul 4, 2027"]
                 )
             ),
             checkInInput: .constant("2027-07-04"),
             checkOutInput: .constant("2027-07-05"),
+            guestNoteInput: .constant(""),
             onGuestsChange: { _ in },
             onPreviousMonth: {},
             onNextMonth: {},
             onRetryDetail: {},
             onCheckPrice: {},
-            onRetryQuote: {}
+            onRetryQuote: {},
+            onRequestBooking: {},
+            onRetryBooking: {}
         )
     }
     .preferredColorScheme(.dark)

@@ -49,6 +49,12 @@ final class AppContainer {
         apiClient: apiClient
     )
 
+    @ObservationIgnored
+    lazy var bookingRepository: any BookingRepository = RemoteBookingRepository(
+        apiClient: apiClient,
+        tokenStore: tokenStore
+    )
+
     init(bundle: Bundle = .main) {
         guard let fallbackURL = URL(string: Self.defaultBaseURLString) else {
             preconditionFailure("Static fallback API base URL must always be valid.")
