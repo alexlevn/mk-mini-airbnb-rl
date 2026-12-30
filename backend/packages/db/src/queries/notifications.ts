@@ -249,16 +249,18 @@ export async function markNotificationRead(
     if (updated) {
       finalRow = updated;
     } else {
-      // Another concurrent call already set read_at; reload to preserve the original read_at.
+      // Another concurrent call already set read_at (or deleted the row); reload to preserve read_at.
       const [refetched] = await db
         .select()
         .from(notifications)
         .where(eq(notifications.id, existing.id))
         .limit(1);
 
-      if (refetched) {
-        finalRow = refetched;
+      if (!refetched) {
+        return { kind: "not_found" };
       }
+
+      finalRow = refetched;
     }
   }
 
