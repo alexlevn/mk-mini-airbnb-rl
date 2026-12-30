@@ -204,7 +204,12 @@ struct ListingDetailScreen: View {
 
     @ViewBuilder
     private var mainContent: some View {
-        if let content = state.content {
+        if state.isNotFound {
+            ListingDetailNotFoundCard(
+                message: state.detailError ?? state.quoteError
+                    ?? "This stay is no longer available."
+            )
+        } else if let content = state.content {
             ListingPhotoGalleryCard(photos: content.photos)
             ListingHeaderCard(content: content)
             ListingHostCard(
@@ -248,10 +253,6 @@ struct ListingDetailScreen: View {
             )
         } else if state.isLoadingDetail {
             ListingDetailLoadingCard()
-        } else if state.isNotFound {
-            ListingDetailNotFoundCard(
-                message: state.detailError ?? "This stay is no longer available."
-            )
         } else if let detailError = state.detailError {
             AuthErrorBanner(
                 message: detailError,
@@ -314,7 +315,8 @@ private struct ListingPhotoGalleryCard: View {
     @State private var selectedIndex = 0
 
     var body: some View {
-        ZStack(alignment: .bottomTrailing) {
+        // Place counter at topTrailing so it never overlaps bottom page dots on narrow screens.
+        ZStack(alignment: .topTrailing) {
             if photos.isEmpty {
                 ListingPhotoPlaceholderView()
                     .frame(maxWidth: .infinity)
@@ -456,14 +458,26 @@ private struct ListingHeaderCard: View {
                         .accessibilityHidden(true)
                 }
 
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(content.nightlyRateLabel)
-                        .font(AppTheme.Fonts.metricValue)
-                        .foregroundStyle(AppTheme.Colors.primaryText)
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(content.nightlyRateLabel)
+                            .font(AppTheme.Fonts.metricValue)
+                            .foregroundStyle(AppTheme.Colors.primaryText)
 
-                    Text(content.cleaningFeeSummary)
-                        .font(AppTheme.Fonts.metricLabel)
-                        .foregroundStyle(AppTheme.Colors.secondaryText)
+                        Text(content.cleaningFeeSummary)
+                            .font(AppTheme.Fonts.metricLabel)
+                            .foregroundStyle(AppTheme.Colors.secondaryText)
+                    }
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(content.nightlyRateLabel)
+                            .font(AppTheme.Fonts.metricValue)
+                            .foregroundStyle(AppTheme.Colors.primaryText)
+
+                        Text(content.cleaningFeeSummary)
+                            .font(AppTheme.Fonts.metricLabel)
+                            .foregroundStyle(AppTheme.Colors.secondaryText)
+                    }
                 }
             }
 
@@ -588,113 +602,139 @@ private struct HostAvatarView: View {
 private struct ListingDetailsCard: View {
     let content: ListingDetailContent
 
-    private let chipColumns = [GridItem(.adaptive(minimum: 132), spacing: 8)]
-
     var body: some View {
         AuthCard {
-            VStack(alignment: .leading, spacing: 10) {
-                Text("About this stay")
-                    .font(AppTheme.Fonts.cardTitle)
-                    .foregroundStyle(AppTheme.Colors.primaryText)
-                    .accessibilityAddTraits(.isHeader)
-
-                LazyVGrid(columns: chipColumns, alignment: .leading, spacing: 8) {
-                    ForEach(content.specs) { spec in
-                        HStack(spacing: 6) {
-                            Image(systemName: spec.symbolName)
-                                .font(AppTheme.Fonts.metricLabel)
-                                .foregroundStyle(AppTheme.Colors.accent)
-                                .accessibilityHidden(true)
-
-                            Text(spec.label)
-                                .font(AppTheme.Fonts.metricLabel)
-                                .foregroundStyle(AppTheme.Colors.primaryText)
-                                .lineLimit(2)
-
-                            Spacer(minLength: 0)
-                        }
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 8)
-                        .background(AppTheme.Colors.subtleSurface, in: AppTheme.Shapes.subtlePanel)
-                        .accessibilityElement(children: .combine)
-                    }
-                }
-
-                Text(content.description)
-                    .font(AppTheme.Fonts.subheadline)
-                    .foregroundStyle(AppTheme.Colors.primaryText)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+            ListingAboutSection(specs: content.specs, description: content.description)
 
             if !content.amenities.isEmpty {
                 Divider()
-
-                VStack(alignment: .leading, spacing: 10) {
-                    Text("Amenities")
-                        .font(AppTheme.Fonts.cardTitle)
-                        .foregroundStyle(AppTheme.Colors.primaryText)
-                        .accessibilityAddTraits(.isHeader)
-
-                    LazyVGrid(columns: chipColumns, alignment: .leading, spacing: 8) {
-                        ForEach(content.amenities) { amenity in
-                            HStack(spacing: 6) {
-                                Image(systemName: amenity.symbolName)
-                                    .font(AppTheme.Fonts.metricLabel)
-                                    .foregroundStyle(AppTheme.Colors.accent)
-                                    .accessibilityHidden(true)
-
-                                Text(amenity.label)
-                                    .font(AppTheme.Fonts.metricLabel)
-                                    .foregroundStyle(AppTheme.Colors.primaryText)
-                                    .lineLimit(2)
-
-                                Spacer(minLength: 0)
-                            }
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 8)
-                            .background(
-                                AppTheme.Colors.subtleSurface,
-                                in: AppTheme.Shapes.subtlePanel
-                            )
-                            .accessibilityElement(children: .combine)
-                        }
-                    }
-                }
+                ListingAmenitiesSection(amenities: content.amenities)
             }
 
             if let houseRules = content.houseRules {
                 Divider()
-
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("House rules")
-                        .font(AppTheme.Fonts.cardTitle)
-                        .foregroundStyle(AppTheme.Colors.primaryText)
-                        .accessibilityAddTraits(.isHeader)
-
-                    Text(houseRules)
-                        .font(AppTheme.Fonts.subheadline)
-                        .foregroundStyle(AppTheme.Colors.secondaryText)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+                ListingHouseRulesSection(houseRules: houseRules)
             }
 
             Divider()
+            ListingCancellationSection(
+                title: content.cancellationPolicyTitle,
+                description: content.cancellationPolicyDescription
+            )
+        }
+    }
+}
 
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Cancellation policy")
-                    .font(AppTheme.Fonts.cardTitle)
-                    .foregroundStyle(AppTheme.Colors.primaryText)
-                    .accessibilityAddTraits(.isHeader)
+private struct ListingAboutSection: View {
+    let specs: [ListingDetailSpecItem]
+    let description: String
 
-                Text(content.cancellationPolicyTitle)
-                    .font(AppTheme.Fonts.metricValue)
-                    .foregroundStyle(AppTheme.Colors.primaryText)
+    private let chipColumns = [GridItem(.adaptive(minimum: 132), spacing: 8)]
 
-                Text(content.cancellationPolicyDescription)
-                    .font(AppTheme.Fonts.subheadline)
-                    .foregroundStyle(AppTheme.Colors.secondaryText)
-                    .fixedSize(horizontal: false, vertical: true)
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("About this stay")
+                .font(AppTheme.Fonts.cardTitle)
+                .foregroundStyle(AppTheme.Colors.primaryText)
+                .accessibilityAddTraits(.isHeader)
+
+            LazyVGrid(columns: chipColumns, alignment: .leading, spacing: 8) {
+                ForEach(specs) { spec in
+                    ListingInfoChip(symbolName: spec.symbolName, label: spec.label)
+                }
             }
+
+            Text(description)
+                .font(AppTheme.Fonts.subheadline)
+                .foregroundStyle(AppTheme.Colors.primaryText)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+private struct ListingAmenitiesSection: View {
+    let amenities: [ListingDetailAmenityItem]
+
+    private let chipColumns = [GridItem(.adaptive(minimum: 132), spacing: 8)]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Amenities")
+                .font(AppTheme.Fonts.cardTitle)
+                .foregroundStyle(AppTheme.Colors.primaryText)
+                .accessibilityAddTraits(.isHeader)
+
+            LazyVGrid(columns: chipColumns, alignment: .leading, spacing: 8) {
+                ForEach(amenities) { amenity in
+                    ListingInfoChip(symbolName: amenity.symbolName, label: amenity.label)
+                }
+            }
+        }
+    }
+}
+
+private struct ListingInfoChip: View {
+    let symbolName: String
+    let label: String
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: symbolName)
+                .font(AppTheme.Fonts.metricLabel)
+                .foregroundStyle(AppTheme.Colors.accent)
+                .accessibilityHidden(true)
+
+            Text(label)
+                .font(AppTheme.Fonts.metricLabel)
+                .foregroundStyle(AppTheme.Colors.primaryText)
+                .lineLimit(2)
+
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .background(AppTheme.Colors.subtleSurface, in: AppTheme.Shapes.subtlePanel)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+private struct ListingHouseRulesSection: View {
+    let houseRules: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("House rules")
+                .font(AppTheme.Fonts.cardTitle)
+                .foregroundStyle(AppTheme.Colors.primaryText)
+                .accessibilityAddTraits(.isHeader)
+
+            Text(houseRules)
+                .font(AppTheme.Fonts.subheadline)
+                .foregroundStyle(AppTheme.Colors.secondaryText)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+private struct ListingCancellationSection: View {
+    let title: String
+    let description: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Cancellation policy")
+                .font(AppTheme.Fonts.cardTitle)
+                .foregroundStyle(AppTheme.Colors.primaryText)
+                .accessibilityAddTraits(.isHeader)
+
+            Text(title)
+                .font(AppTheme.Fonts.metricValue)
+                .foregroundStyle(AppTheme.Colors.primaryText)
+
+            Text(description)
+                .font(AppTheme.Fonts.subheadline)
+                .foregroundStyle(AppTheme.Colors.secondaryText)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 }
@@ -983,16 +1023,9 @@ private struct ListingPriceCalculatorCard: View {
                     .foregroundStyle(AppTheme.Colors.secondaryText)
             }
 
-            ViewThatFits(in: .horizontal) {
-                HStack(alignment: .top, spacing: 10) {
-                    checkInField
-                    checkOutField
-                }
-
-                VStack(spacing: 12) {
-                    checkInField
-                    checkOutField
-                }
+            VStack(spacing: 12) {
+                checkInField
+                checkOutField
             }
 
             QuoteGuestsStepperRow(
@@ -1051,15 +1084,16 @@ private struct ListingPriceCalculatorCard: View {
             helperDate: checkInDisplay,
             text: $checkInInput,
             pickerAccessibilityLabel: "Choose check-in date",
-            isFocused: focusedField == .checkIn,
-            onFocus: { focusedField = .checkIn },
+            field: .checkIn,
+            focusedField: $focusedField,
+            submitLabel: .next,
+            isDisabled: isLoadingQuote,
             onSubmit: { focusedField = .checkOut },
             onOpenPicker: {
                 focusedField = nil
                 onOpenCheckInPicker()
             }
         )
-        .focused($focusedField, equals: .checkIn)
     }
 
     private var checkOutField: some View {
@@ -1068,8 +1102,10 @@ private struct ListingPriceCalculatorCard: View {
             helperDate: checkOutDisplay,
             text: $checkOutInput,
             pickerAccessibilityLabel: "Choose check-out date",
-            isFocused: focusedField == .checkOut,
-            onFocus: { focusedField = .checkOut },
+            field: .checkOut,
+            focusedField: $focusedField,
+            submitLabel: .done,
+            isDisabled: isLoadingQuote,
             onSubmit: {
                 focusedField = nil
                 onCheckPrice()
@@ -1079,7 +1115,6 @@ private struct ListingPriceCalculatorCard: View {
                 onOpenCheckOutPicker()
             }
         )
-        .focused($focusedField, equals: .checkOut)
     }
 }
 
@@ -1088,10 +1123,14 @@ private struct QuoteDateInputField: View {
     let helperDate: String?
     @Binding var text: String
     let pickerAccessibilityLabel: LocalizedStringKey
-    let isFocused: Bool
-    let onFocus: () -> Void
+    let field: QuoteFormField
+    let focusedField: FocusState<QuoteFormField?>.Binding
+    let submitLabel: SubmitLabel
+    let isDisabled: Bool
     let onSubmit: () -> Void
     let onOpenPicker: () -> Void
+
+    private var isFocused: Bool { focusedField.wrappedValue == field }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -1105,9 +1144,10 @@ private struct QuoteDateInputField: View {
                     .keyboardType(.numbersAndPunctuation)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
-                    .submitLabel(.done)
+                    .submitLabel(submitLabel)
+                    .focused(focusedField, equals: field)
+                    .disabled(isDisabled)
                     .onSubmit(onSubmit)
-                    .onTapGesture(perform: onFocus)
 
                 Button(action: onOpenPicker) {
                     Image(systemName: "calendar")
@@ -1116,6 +1156,7 @@ private struct QuoteDateInputField: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .disabled(isDisabled)
                 .accessibilityLabel(pickerAccessibilityLabel)
             }
             .padding(.leading, 12)
@@ -1259,19 +1300,26 @@ private struct QuoteUnavailableReasonsBox: View {
             }
             .foregroundStyle(AppTheme.Colors.warningForeground)
 
-            VStack(alignment: .leading, spacing: 6) {
-                ForEach(reasons) { reason in
-                    HStack(alignment: .top, spacing: 8) {
-                        Image(systemName: "circle.fill")
-                            .font(.caption2)
-                            .padding(.top, 5)
-                            .accessibilityHidden(true)
-
-                        Text(reason.message)
-                            .font(AppTheme.Fonts.subheadline)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
+            if reasons.isEmpty {
+                Text("This stay is not available for the selected dates or guest count.")
+                    .font(AppTheme.Fonts.subheadline)
                     .foregroundStyle(AppTheme.Colors.warningForeground)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(reasons) { reason in
+                        HStack(alignment: .top, spacing: 8) {
+                            Image(systemName: "circle.fill")
+                                .font(.caption2)
+                                .padding(.top, 5)
+                                .accessibilityHidden(true)
+
+                            Text(reason.message)
+                                .font(AppTheme.Fonts.subheadline)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .foregroundStyle(AppTheme.Colors.warningForeground)
+                    }
                 }
             }
 
