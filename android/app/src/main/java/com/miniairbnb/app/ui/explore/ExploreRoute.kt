@@ -9,7 +9,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.miniairbnb.app.data.BookingRepository
 import com.miniairbnb.app.data.ExploreRepository
+import com.miniairbnb.app.domain.GuestBookingDetail
 import java.util.UUID
 
 @Composable
@@ -17,19 +19,10 @@ fun ExploreRoute(
     userId: String,
     viewModel: SearchViewModel,
     exploreRepository: ExploreRepository,
+    bookingRepository: BookingRepository,
+    onBookingCreated: (GuestBookingDetail) -> Unit,
     onOpenHealthStatus: () -> Unit,
-    modifier: Modifier = Modifier,
-    detailContent: (
-        @Composable (
-            detailKey: String,
-            listingId: String,
-            exploreRepository: ExploreRepository,
-            initialCheckIn: String?,
-            initialCheckOut: String?,
-            initialGuests: Int?,
-            onNavigateBack: () -> Unit
-        ) -> Unit
-    )? = null
+    modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     var hasRequestedInitialLoad by rememberSaveable(userId) { mutableStateOf(false) }
@@ -55,6 +48,11 @@ fun ExploreRoute(
         selectedGuests = null
     }
 
+    val handleBookingCreated: (GuestBookingDetail) -> Unit = { createdBooking ->
+        clearSelection()
+        onBookingCreated(createdBooking)
+    }
+
     val activeDetailKey = detailSessionKey
     val activeListingId = selectedListingId
     BackHandler(enabled = activeDetailKey != null && activeListingId != null) {
@@ -62,28 +60,19 @@ fun ExploreRoute(
     }
 
     if (activeDetailKey != null && activeListingId != null) {
-        if (detailContent != null) {
-            detailContent(
-                activeDetailKey,
-                activeListingId,
-                exploreRepository,
-                selectedCheckIn,
-                selectedCheckOut,
-                selectedGuests,
-                clearSelection
-            )
-        } else {
-            ListingDetailRoute(
-                detailKey = activeDetailKey,
-                listingId = activeListingId,
-                exploreRepository = exploreRepository,
-                initialCheckIn = selectedCheckIn,
-                initialCheckOut = selectedCheckOut,
-                initialGuests = selectedGuests,
-                onNavigateBack = clearSelection,
-                modifier = modifier
-            )
-        }
+        ListingDetailRoute(
+            detailKey = activeDetailKey,
+            listingId = activeListingId,
+            exploreRepository = exploreRepository,
+            bookingRepository = bookingRepository,
+            currentUserId = userId,
+            initialCheckIn = selectedCheckIn,
+            initialCheckOut = selectedCheckOut,
+            initialGuests = selectedGuests,
+            onNavigateBack = clearSelection,
+            onBookingCreated = handleBookingCreated,
+            modifier = modifier
+        )
     } else {
         ExploreScreen(
             uiState = uiState,

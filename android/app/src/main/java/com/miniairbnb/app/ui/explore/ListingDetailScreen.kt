@@ -33,6 +33,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -62,6 +63,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -76,6 +78,7 @@ import com.miniairbnb.app.domain.ListingAmenity
 import com.miniairbnb.app.domain.ListingPhoto
 import com.miniairbnb.app.domain.ListingQuote
 import com.miniairbnb.app.domain.ListingStatus
+import com.miniairbnb.app.domain.MAX_GUEST_NOTE_LENGTH
 import com.miniairbnb.app.domain.MAX_SEARCH_GUESTS
 import com.miniairbnb.app.domain.MIN_SEARCH_GUESTS
 import com.miniairbnb.app.domain.PropertyType
@@ -90,11 +93,14 @@ import com.miniairbnb.app.domain.formatNightlyRate
 import com.miniairbnb.app.domain.formatUsdCents
 import com.miniairbnb.app.domain.shiftCalendarMonth
 import com.miniairbnb.app.ui.theme.MiniAirbnbTheme
+import com.miniairbnb.app.ui.trips.BookingRequestUiState
 import java.util.Locale
 
 @Composable
 fun ListingDetailScreen(
     uiState: ListingDetailUiState,
+    bookingUiState: BookingRequestUiState,
+    currentUserId: String,
     resolvePhotoUrl: (String?) -> String?,
     resolveHostAvatarUrl: () -> String?,
     onNavigateBack: () -> Unit,
@@ -106,6 +112,9 @@ fun ListingDetailScreen(
     onGuestsChange: (Int) -> Unit,
     onCheckPrice: () -> Unit,
     onRetryQuote: () -> Unit,
+    onGuestNoteChange: (String) -> Unit,
+    onRequestBooking: () -> Unit,
+    onRetryBooking: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val focusManager = LocalFocusManager.current
@@ -189,6 +198,7 @@ fun ListingDetailScreen(
                 item(key = "quote", contentType = "quote") {
                     ListingPriceCalculatorCard(
                         listing = listing,
+                        currentUserId = currentUserId,
                         checkInInput = uiState.checkInInput,
                         checkOutInput = uiState.checkOutInput,
                         guestsCount = uiState.guestsCount,
@@ -198,6 +208,7 @@ fun ListingDetailScreen(
                         quoteError = uiState.quoteError,
                         isQuoteNetworkError = uiState.isQuoteNetworkError,
                         canRetryQuote = uiState.canRetryQuote,
+                        bookingUiState = bookingUiState,
                         onCheckInChange = onCheckInChange,
                         onCheckOutChange = onCheckOutChange,
                         onGuestsChange = onGuestsChange,
@@ -208,6 +219,15 @@ fun ListingDetailScreen(
                         onRetryQuote = {
                             focusManager.clearFocus()
                             onRetryQuote()
+                        },
+                        onGuestNoteChange = onGuestNoteChange,
+                        onRequestBooking = {
+                            focusManager.clearFocus()
+                            onRequestBooking()
+                        },
+                        onRetryBooking = {
+                            focusManager.clearFocus()
+                            onRetryBooking()
                         }
                     )
                 }
@@ -1190,6 +1210,7 @@ private fun PublicCalendarDayCell(day: PublicCalendarDay, modifier: Modifier = M
 @Composable
 private fun ListingPriceCalculatorCard(
     listing: PublicListingDetail,
+    currentUserId: String,
     checkInInput: String,
     checkOutInput: String,
     guestsCount: Int,
@@ -1199,15 +1220,21 @@ private fun ListingPriceCalculatorCard(
     quoteError: String?,
     isQuoteNetworkError: Boolean,
     canRetryQuote: Boolean,
+    bookingUiState: BookingRequestUiState,
     onCheckInChange: (String) -> Unit,
     onCheckOutChange: (String) -> Unit,
     onGuestsChange: (Int) -> Unit,
     onCheckPrice: () -> Unit,
-    onRetryQuote: () -> Unit
+    onRetryQuote: () -> Unit,
+    onGuestNoteChange: (String) -> Unit,
+    onRequestBooking: () -> Unit,
+    onRetryBooking: () -> Unit
 ) {
     val nightlyRateText = remember(listing.nightlyPriceCents) {
         formatNightlyRate(listing.nightlyPriceCents)
     }
+    val areQuoteControlsEnabled = !isLoadingQuote && !bookingUiState.isSubmitting
+    val isOwnListing = currentUserId == listing.host.id
 
     DetailCard {
         Row(
@@ -1238,7 +1265,7 @@ private fun ListingPriceCalculatorCard(
                     value = checkInInput,
                     onValueChange = onCheckInChange,
                     modifier = Modifier.weight(1f),
-                    enabled = !isLoadingQuote,
+                    enabled = areQuoteControlsEnabled,
                     singleLine = true,
                     label = {
                         Text(
@@ -1265,7 +1292,7 @@ private fun ListingPriceCalculatorCard(
                     value = checkOutInput,
                     onValueChange = onCheckOutChange,
                     modifier = Modifier.weight(1f),
-                    enabled = !isLoadingQuote,
+                    enabled = areQuoteControlsEnabled,
                     singleLine = true,
                     label = {
                         Text(
@@ -1287,7 +1314,11 @@ private fun ListingPriceCalculatorCard(
                         imeAction = ImeAction.Done
                     ),
                     keyboardActions = KeyboardActions(
-                        onDone = { onCheckPrice() }
+                        onDone = {
+                            if (areQuoteControlsEnabled) {
+                                onCheckPrice()
+                            }
+                        }
                     )
                 )
             }
@@ -1302,7 +1333,7 @@ private fun ListingPriceCalculatorCard(
         QuoteGuestsStepperRow(
             guestsCount = guestsCount,
             maxListingGuests = listing.maxGuests,
-            enabled = !isLoadingQuote,
+            enabled = areQuoteControlsEnabled,
             onGuestsChange = onGuestsChange
         )
 
@@ -1334,7 +1365,7 @@ private fun ListingPriceCalculatorCard(
 
         Button(
             onClick = onCheckPrice,
-            enabled = !isLoadingQuote,
+            enabled = areQuoteControlsEnabled,
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 48.dp)
@@ -1363,7 +1394,7 @@ private fun ListingPriceCalculatorCard(
             ListingDetailErrorBanner(
                 message = error,
                 isNetworkError = isQuoteNetworkError,
-                showRetry = canRetryQuote || isQuoteNetworkError,
+                showRetry = (canRetryQuote || isQuoteNetworkError) && !bookingUiState.isSubmitting,
                 isRetrying = isLoadingQuote,
                 onRetry = onRetryQuote
             )
@@ -1373,11 +1404,297 @@ private fun ListingPriceCalculatorCard(
             QuoteBreakdownSection(quote = activeQuote)
         }
 
+        HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+
+        if (isOwnListing) {
+            BookingOwnListingNotice()
+        } else {
+            BookingRequestSection(
+                checkInInput = checkInInput,
+                checkOutInput = checkOutInput,
+                guestsCount = guestsCount,
+                quote = quote,
+                isLoadingQuote = isLoadingQuote,
+                bookingUiState = bookingUiState,
+                onGuestNoteChange = onGuestNoteChange,
+                onRequestBooking = onRequestBooking,
+                onRetryBooking = onRetryBooking
+            )
+        }
+    }
+}
+
+@Composable
+private fun BookingOwnListingNotice() {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.small,
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp)
+                .semantics(mergeDescendants = true) {},
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.Top
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.Info,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp)
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = stringResource(R.string.booking_request_own_listing_title),
+                    style = MaterialTheme.typography.labelLarge
+                )
+                Text(
+                    text = stringResource(R.string.booking_request_own_listing_notice),
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun BookingRequestSection(
+    checkInInput: String,
+    checkOutInput: String,
+    guestsCount: Int,
+    quote: ListingQuote?,
+    isLoadingQuote: Boolean,
+    bookingUiState: BookingRequestUiState,
+    onGuestNoteChange: (String) -> Unit,
+    onRequestBooking: () -> Unit,
+    onRetryBooking: () -> Unit
+) {
+    val trimmedCheckIn = checkInInput.trim()
+    val trimmedCheckOut = checkOutInput.trim()
+    val hasMatchingQuote = quote != null &&
+        quote.checkIn == trimmedCheckIn &&
+        quote.checkOut == trimmedCheckOut &&
+        quote.guests == guestsCount
+    val isQuoteStale = quote != null && !hasMatchingQuote
+    val noteCharCount = remember(bookingUiState.guestNote) {
+        bookingUiState.guestNote.trim().length
+    }
+    val hasInvalidNoteChars = remember(bookingUiState.guestNote) {
+        bookingUiState.guestNote.contains('\u0000')
+    }
+    val isNoteOverLimit = noteCharCount > MAX_GUEST_NOTE_LENGTH
+    val inlineNoteError = bookingUiState.validationError
+        ?: when {
+            hasInvalidNoteChars -> stringResource(R.string.booking_request_note_invalid_chars)
+            isNoteOverLimit -> pluralStringResource(
+                id = R.plurals.booking_request_note_too_long,
+                count = MAX_GUEST_NOTE_LENGTH,
+                MAX_GUEST_NOTE_LENGTH
+            )
+            else -> null
+        }
+    val canSubmitBooking = hasMatchingQuote &&
+        quote?.available == true &&
+        !isLoadingQuote &&
+        !bookingUiState.isSubmitting &&
+        inlineNoteError == null
+    val counterText = stringResource(
+        R.string.booking_request_note_counter,
+        noteCharCount,
+        MAX_GUEST_NOTE_LENGTH
+    )
+    val counterDesc = pluralStringResource(
+        id = R.plurals.booking_request_note_counter_desc,
+        count = MAX_GUEST_NOTE_LENGTH,
+        noteCharCount,
+        MAX_GUEST_NOTE_LENGTH
+    )
+    val helperMessage = when {
+        quote == null -> stringResource(R.string.booking_request_helper_check_price)
+        isQuoteStale -> stringResource(R.string.booking_request_helper_refresh_quote)
+        !quote.available -> stringResource(R.string.booking_request_helper_unavailable)
+        else -> stringResource(R.string.booking_request_helper_pending)
+    }
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        OutlinedTextField(
+            value = bookingUiState.guestNote,
+            onValueChange = onGuestNoteChange,
+            modifier = Modifier.fillMaxWidth(),
+            enabled = !bookingUiState.isSubmitting,
+            singleLine = false,
+            minLines = 3,
+            maxLines = 5,
+            isError = inlineNoteError != null,
+            label = {
+                Text(text = stringResource(R.string.booking_request_note_label))
+            },
+            placeholder = {
+                Text(text = stringResource(R.string.booking_request_note_placeholder))
+            },
+            supportingText = {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.Top
+                ) {
+                    Text(
+                        text = inlineNoteError ?: stringResource(R.string.booking_request_note_helper),
+                        color = if (inlineNoteError != null) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        text = counterText,
+                        color = if (isNoteOverLimit) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        maxLines = 1,
+                        modifier = Modifier.semantics { contentDescription = counterDesc }
+                    )
+                }
+            },
+            keyboardOptions = KeyboardOptions(
+                capitalization = KeyboardCapitalization.Sentences,
+                autoCorrectEnabled = true,
+                keyboardType = KeyboardType.Text
+            )
+        )
+
+        bookingUiState.submitError?.let { submitError ->
+            BookingRequestErrorBanner(
+                message = submitError,
+                isNetworkError = bookingUiState.isNetworkError,
+                unavailableDates = bookingUiState.unavailableDates,
+                showRetry = bookingUiState.canRetry,
+                isRetrying = bookingUiState.isSubmitting,
+                onRetry = onRetryBooking
+            )
+        }
+
+        Button(
+            onClick = onRequestBooking,
+            enabled = canSubmitBooking,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+        ) {
+            if (bookingUiState.isSubmitting) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(16.dp),
+                    strokeWidth = 2.dp
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+            }
+            Text(
+                text = stringResource(
+                    if (bookingUiState.isSubmitting) {
+                        R.string.booking_request_action_submitting
+                    } else {
+                        R.string.booking_request_action_submit
+                    }
+                ),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
         Text(
-            text = stringResource(R.string.listing_detail_booking_note),
+            text = helperMessage,
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+    }
+}
+
+@Composable
+private fun BookingRequestErrorBanner(
+    message: String,
+    isNetworkError: Boolean,
+    unavailableDates: List<String>,
+    showRetry: Boolean,
+    isRetrying: Boolean,
+    onRetry: () -> Unit
+) {
+    val titleRes = if (isNetworkError) {
+        R.string.auth_banner_network_title
+    } else {
+        R.string.booking_request_error_title
+    }
+    val formattedUnavailableDates = remember(unavailableDates) {
+        unavailableDates
+            .map { iso -> formatIsoDate(iso) ?: iso }
+            .joinToString(separator = ", ")
+    }
+
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.small,
+        color = MaterialTheme.colorScheme.errorContainer,
+        contentColor = MaterialTheme.colorScheme.onErrorContainer
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Column(
+                modifier = Modifier.semantics(mergeDescendants = true) {},
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = stringResource(titleRes),
+                    style = MaterialTheme.typography.labelLarge
+                )
+                Text(
+                    text = message,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                if (formattedUnavailableDates.isNotEmpty()) {
+                    Text(
+                        text = stringResource(
+                            R.string.booking_request_unavailable_dates,
+                            formattedUnavailableDates
+                        ),
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                }
+            }
+
+            if (showRetry) {
+                val borderColor = if (isRetrying) {
+                    MaterialTheme.colorScheme.outline
+                } else {
+                    MaterialTheme.colorScheme.onErrorContainer
+                }
+                OutlinedButton(
+                    onClick = onRetry,
+                    enabled = !isRetrying,
+                    border = BorderStroke(1.dp, borderColor),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = MaterialTheme.colorScheme.onErrorContainer
+                    ),
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Text(
+                        text = stringResource(
+                            if (isRetrying) R.string.auth_action_retrying else R.string.auth_action_retry
+                        )
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -1891,6 +2208,10 @@ private fun ListingDetailScreenLightPreview() {
                     reasons = emptyList()
                 )
             ),
+            bookingUiState = BookingRequestUiState(
+                guestNote = "Arriving around 3 PM and excited to stay."
+            ),
+            currentUserId = "usr-guest-1",
             resolvePhotoUrl = { null },
             resolveHostAvatarUrl = { null },
             onNavigateBack = {},
@@ -1901,7 +2222,10 @@ private fun ListingDetailScreenLightPreview() {
             onCheckOutChange = {},
             onGuestsChange = {},
             onCheckPrice = {},
-            onRetryQuote = {}
+            onRetryQuote = {},
+            onGuestNoteChange = {},
+            onRequestBooking = {},
+            onRetryBooking = {}
         )
     }
 }
@@ -1948,6 +2272,11 @@ private fun ListingDetailScreenDarkPreview() {
                     )
                 )
             ),
+            bookingUiState = BookingRequestUiState(
+                submitError = "Selected dates are no longer available.",
+                unavailableDates = listOf("2027-02-05")
+            ),
+            currentUserId = "usr-guest-1",
             resolvePhotoUrl = { null },
             resolveHostAvatarUrl = { null },
             onNavigateBack = {},
@@ -1958,7 +2287,10 @@ private fun ListingDetailScreenDarkPreview() {
             onCheckOutChange = {},
             onGuestsChange = {},
             onCheckPrice = {},
-            onRetryQuote = {}
+            onRetryQuote = {},
+            onGuestNoteChange = {},
+            onRequestBooking = {},
+            onRetryBooking = {}
         )
     }
 }

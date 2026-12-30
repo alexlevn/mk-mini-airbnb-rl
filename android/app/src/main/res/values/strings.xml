@@ -416,7 +416,29 @@
     <string name="listing_detail_quote_unavailable_title">Unavailable for your selection</string>
     <string name="listing_detail_quote_reason_item">• %1$s</string>
     <string name="listing_detail_quote_unavailable_dates">Unavailable nights: %1$s</string>
-    <string name="listing_detail_booking_note">Booking requests will open in the next milestone.</string>
+    <string name="booking_request_own_listing_title">Your listing</string>
+    <string name="booking_request_own_listing_notice">You are the host of this stay and cannot request a booking for your own listing.</string>
+    <string name="booking_request_note_label">Message for host (optional)</string>
+    <string name="booking_request_note_placeholder">Share your arrival window or questions for the host</string>
+    <string name="booking_request_note_helper">Optional note sent to the host with your request.</string>
+    <string name="booking_request_note_counter">%1$d / %2$d</string>
+    <string name="booking_request_note_invalid_chars">Message contains invalid characters.</string>
+    <string name="booking_request_action_submit">Request to book</string>
+    <string name="booking_request_action_submitting">Sending request…</string>
+    <string name="booking_request_error_title">Unable to send booking request</string>
+    <string name="booking_request_unavailable_dates">Unavailable nights: %1$s</string>
+    <string name="booking_request_helper_check_price">Check price for your dates before requesting to book.</string>
+    <string name="booking_request_helper_refresh_quote">Tap Check price to refresh your quote before requesting to book.</string>
+    <string name="booking_request_helper_unavailable">Select available dates and guest count to request this stay.</string>
+    <string name="booking_request_helper_pending">Your request stays pending until the host responds. Pricing and cancellation policy are locked in when you submit.</string>
+    <plurals name="booking_request_note_counter_desc">
+        <item quantity="one">%1$d of %2$d character</item>
+        <item quantity="other">%1$d of %2$d characters</item>
+    </plurals>
+    <plurals name="booking_request_note_too_long">
+        <item quantity="one">Message must be %1$d character or fewer.</item>
+        <item quantity="other">Message must be %1$d characters or fewer.</item>
+    </plurals>
     <plurals name="listing_detail_up_to_guests">
         <item quantity="one">Up to %1$d guest</item>
         <item quantity="other">Up to %1$d guests</item>
