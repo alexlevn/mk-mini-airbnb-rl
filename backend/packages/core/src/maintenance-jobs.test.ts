@@ -136,6 +136,28 @@ describe("startPeriodicMaintenanceJob", () => {
 
     controller.stop();
   });
+
+  it("clamps oversized intervalMs to 32-bit timer max so setInterval does not fire every 1ms", async () => {
+    vi.useFakeTimers();
+    const run = vi.fn<() => Promise<MaintenanceRunResult>>(() =>
+      Promise.resolve({
+        expiredCount: 0,
+        completedCount: 0,
+        ranAt: new Date("2027-06-10T12:00:00.000Z"),
+      }),
+    );
+
+    const controller = startPeriodicMaintenanceJob({
+      intervalMs: 5_000_000_000,
+      run,
+    });
+    expect(controller.isRunning()).toBe(true);
+
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(run).not.toHaveBeenCalled();
+
+    controller.stop();
+  });
 });
 
 describe("parseConfig MAINTENANCE_INTERVAL_MS", () => {

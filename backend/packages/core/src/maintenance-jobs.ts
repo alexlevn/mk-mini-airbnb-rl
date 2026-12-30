@@ -17,6 +17,8 @@ export interface PeriodicMaintenanceJobOptions {
   readonly onError?: (error: unknown) => void;
 }
 
+const MAX_SET_INTERVAL_MS = 2_147_483_647;
+
 export function startPeriodicMaintenanceJob(
   options: PeriodicMaintenanceJobOptions,
 ): PeriodicMaintenanceController {
@@ -24,6 +26,19 @@ export function startPeriodicMaintenanceJob(
     return {
       stop(): void {
         // No-op when periodic maintenance is disabled (intervalMs <= 0).
+      },
+      isRunning(): boolean {
+        return false;
+      },
+    };
+  }
+
+  // Clamp to Node's 32-bit signed timer ceiling so oversized values never overflow to 1ms.
+  const effectiveIntervalMs = Math.min(Math.trunc(options.intervalMs), MAX_SET_INTERVAL_MS);
+  if (effectiveIntervalMs <= 0) {
+    return {
+      stop(): void {
+        // No-op for sub-millisecond intervals that truncate to 0.
       },
       isRunning(): boolean {
         return false;
@@ -53,7 +68,7 @@ export function startPeriodicMaintenanceJob(
       .finally(() => {
         inFlight = false;
       });
-  }, options.intervalMs);
+  }, effectiveIntervalMs);
 
   // Unref so the background interval never blocks graceful Node process shutdown.
   if (typeof timer.unref === "function") {

@@ -696,12 +696,19 @@ export async function findHostBookingDetailById(
   };
 }
 
+function assertValidDate(value: Date, label: string): void {
+  if (!Number.isFinite(value.getTime())) {
+    throw new RangeError(`${label} must be a valid Date.`);
+  }
+}
+
 export async function confirmHostBooking(
   db: Database,
   input: ConfirmHostBookingDbInput,
   confirmedDatesProvider: ConfirmedDatesProvider = defaultConfirmedDatesProvider,
 ): Promise<ConfirmHostBookingResult> {
   const now = input.now ?? new Date();
+  assertValidDate(now, "Confirmation timestamp");
 
   try {
     return await db.transaction(async (tx) => {
@@ -743,6 +750,10 @@ export async function confirmHostBooking(
 
       if (!listing) {
         return { kind: "not_found" };
+      }
+
+      if (listing.hostId !== input.hostId) {
+        return { kind: "forbidden" };
       }
 
       // Re-read the booking after acquiring the listing lock to observe any freshly committed state.
@@ -978,6 +989,7 @@ export async function declineHostBooking(
   input: DeclineHostBookingDbInput,
 ): Promise<DeclineHostBookingResult> {
   const now = input.now ?? new Date();
+  assertValidDate(now, "Decline timestamp");
 
   return db.transaction(async (tx) => {
     const [initial] = await tx
@@ -1003,6 +1015,7 @@ export async function declineHostBooking(
     const [listing] = await tx
       .select({
         id: listings.id,
+        hostId: listings.hostId,
         title: listings.title,
         propertyType: listings.propertyType,
         city: listings.city,
@@ -1014,6 +1027,10 @@ export async function declineHostBooking(
 
     if (!listing) {
       return { kind: "not_found" };
+    }
+
+    if (listing.hostId !== input.hostId) {
+      return { kind: "forbidden" };
     }
 
     const [current] = await tx
@@ -1134,6 +1151,7 @@ export async function expireOverduePendingBookings(
   db: Database,
   now: Date = new Date(),
 ): Promise<ExpireOverduePendingBookingsResult> {
+  assertValidDate(now, "Maintenance timestamp");
   // Single atomic UPDATE ensures repeated maintenance sweeps are strictly idempotent.
   const expiredRows = await db
     .update(bookings)
