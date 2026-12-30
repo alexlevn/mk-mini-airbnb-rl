@@ -737,8 +737,15 @@ describe("host decision & expiration email builders", () => {
   });
 });
 
+interface OpenApiOperation {
+  operationId?: string;
+  parameters?: Array<{ name?: string; in?: string }>;
+  requestBody?: { required?: boolean };
+  responses?: Record<string, unknown>;
+}
+
 interface OpenApiDocument {
-  paths: Record<string, Record<string, { operationId?: string; responses?: Record<string, unknown> }>>;
+  paths: Record<string, Record<string, OpenApiOperation>>;
   components: {
     schemas: Record<
       string,
@@ -768,6 +775,7 @@ describe("OpenAPI booking contract parity", () => {
 
     const tripsOp = spec.paths["/api/v1/bookings/trips"]?.get;
     expect(tripsOp?.operationId).toBe("listGuestTrips");
+    expect(tripsOp?.parameters?.map((param) => param.name)).toEqual(["status", "group"]);
     for (const status of ["200", "400", "401"]) {
       expect(tripsOp?.responses).toHaveProperty(status);
     }
@@ -792,6 +800,10 @@ describe("OpenAPI booking contract parity", () => {
 
     const hostListOp = spec.paths["/api/v1/host/bookings"]?.get;
     expect(hostListOp?.operationId).toBe("listHostBookings");
+    expect(hostListOp?.parameters?.map((param) => param.name)).toEqual([
+      "status",
+      "group",
+    ]);
     for (const status of ["200", "400", "401"]) {
       expect(hostListOp?.responses).toHaveProperty(status);
     }
@@ -816,6 +828,7 @@ describe("OpenAPI booking contract parity", () => {
 
     const hostCancelOp = spec.paths["/api/v1/host/bookings/{bookingId}/cancel"]?.post;
     expect(hostCancelOp?.operationId).toBe("cancelHostBooking");
+    expect(hostCancelOp?.requestBody?.required).toBe(true);
     for (const status of ["200", "400", "401", "403", "404", "409"]) {
       expect(hostCancelOp?.responses).toHaveProperty(status);
     }

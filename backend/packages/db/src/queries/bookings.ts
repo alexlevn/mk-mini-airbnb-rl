@@ -1540,6 +1540,12 @@ export async function cancelHostBooking(
   const now = input.now ?? new Date();
   assertValidDate(now, "Cancellation timestamp");
 
+  // Enforce non-blank host cancellation reason even if called directly without HTTP Zod validation.
+  const trimmedReason = input.reason.trim();
+  if (trimmedReason.length === 0) {
+    throw new RangeError("Host cancellation reason must be non-empty.");
+  }
+
   return db.transaction(async (tx) => {
     const [initial] = await tx
       .select({
@@ -1601,7 +1607,7 @@ export async function cancelHostBooking(
       .update(bookings)
       .set({
         status: "cancelled_by_host",
-        cancelReason: input.reason,
+        cancelReason: trimmedReason,
         cancelPenaltyType: null,
         cancelPenaltyCents: null,
         cancelledAt: now,
@@ -1668,7 +1674,7 @@ export async function cancelHostBooking(
         checkIn: cancelledRow.checkIn,
         checkOut: cancelledRow.checkOut,
         nights: cancelledRow.nights,
-        cancelReason: input.reason,
+        cancelReason: trimmedReason,
       },
     };
   });
