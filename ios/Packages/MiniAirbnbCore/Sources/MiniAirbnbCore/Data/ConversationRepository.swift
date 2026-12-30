@@ -53,6 +53,12 @@ public final class RemoteConversationRepository: ConversationRepository, Sendabl
         let token = try requireBearerToken()
         let normalizedListingID = Self.normalizeIdentifier(listingID)
         let normalizedBookingID = Self.normalizeIdentifier(bookingID)
+        guard normalizedListingID != nil || normalizedBookingID != nil else {
+            throw ConversationError.validation(
+                fieldErrors: [:],
+                message: "Either listing_id or booking_id is required."
+            )
+        }
         let payload = CreateOrOpenConversationPayload(
             listingID: normalizedListingID,
             bookingID: normalizedBookingID

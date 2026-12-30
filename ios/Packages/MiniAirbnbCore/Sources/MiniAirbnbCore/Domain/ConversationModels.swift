@@ -338,7 +338,16 @@ public enum ConversationError: Error, Equatable, Sendable {
             {
                 return bodyError
             }
-            return "Please check your message and try again."
+            for key in fieldErrors.keys.sorted() {
+                if let candidate = fieldErrors[key]?.trimmingCharacters(
+                    in: .whitespacesAndNewlines
+                ),
+                    !candidate.isEmpty
+                {
+                    return candidate
+                }
+            }
+            return "Please check your input and try again."
         case .api(_, let message):
             let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
             return trimmed.isEmpty

@@ -270,6 +270,17 @@ struct ConversationDtoTests {
         } else {
             Issue.record("Expected NUL-byte message body to fail validation")
         }
+
+        // Validation displayMessage falls back to non-body field errors when message is empty.
+        let fieldFallback = ConversationError.validation(
+            fieldErrors: ["listing_id": "Listing ID does not match the specified booking."],
+            message: ""
+        )
+        #expect(
+            fieldFallback.displayMessage == "Listing ID does not match the specified booking."
+        )
+        let genericFallback = ConversationError.validation(fieldErrors: [:], message: "  ")
+        #expect(genericFallback.displayMessage == "Please check your input and try again.")
     }
 }
 
@@ -676,6 +687,19 @@ struct ConversationAPIClientTests {
         }
         await #expect(throws: ConversationError.invalidResponse) {
             _ = try await client.markConversationRead(bearerToken: "token", conversationID: "   ")
+        }
+
+        let repo = RemoteConversationRepository(
+            apiClient: client,
+            tokenStore: ConversationStaticTokenStore(token: "token")
+        )
+        await #expect(
+            throws: ConversationError.validation(
+                fieldErrors: [:],
+                message: "Either listing_id or booking_id is required."
+            )
+        ) {
+            _ = try await repo.createOrOpenConversation(listingID: "  ", bookingID: nil)
         }
     }
 }
