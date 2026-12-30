@@ -340,7 +340,7 @@ test.describe("Guest booking requests and Trips screens", () => {
     await expect(page).toHaveURL(
       new RegExp(`/trips/${bookingId}\\?created=1$`),
     );
-    await expect(page.getByRole("status")).toContainText(
+    await expect(page.getByRole("main").getByRole("status")).toContainText(
       "Booking request sent! Your request is waiting for the host's response.",
     );
     await expect(page.getByText("Pending approval")).toBeVisible();
@@ -568,7 +568,7 @@ test.describe("Guest booking requests and Trips screens", () => {
 
     // Check /trips/[id] at 375px.
     await expect(page).toHaveURL(/\/trips\/[0-9a-f-]+\?created=1$/);
-    await expect(page.getByRole("status")).toBeVisible();
+    await expect(page.getByRole("main").getByRole("status")).toBeVisible();
 
     const detailOverflow = await page.evaluate(
       () => document.documentElement.scrollWidth - window.innerWidth,

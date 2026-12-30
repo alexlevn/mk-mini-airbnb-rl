@@ -29,6 +29,7 @@ interface TripDetailWorkspaceProps {
 interface BookingOverride {
   baseBooking: GuestBookingDetail;
   booking: GuestBookingDetail;
+  error: string | null;
 }
 
 const STATUS_BADGE_CLASSES: Readonly<Record<BookingStatus, string>> = {
@@ -72,7 +73,6 @@ export function TripDetailWorkspace({
   const router = useRouter();
   const [override, setOverride] = useState<BookingOverride | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
-  const [refreshError, setRefreshError] = useState<string | null>(null);
   const [failedPhotoSrc, setFailedPhotoSrc] = useState<string | null>(null);
 
   // Ref lock prevents same-render double clicks; sequence counter drops superseded responses.
@@ -80,16 +80,19 @@ export function TripDetailWorkspace({
   const refreshAbortRef = useRef<AbortController | null>(null);
   const refreshSeqRef = useRef(0);
 
-  const booking =
-    override !== null && override.baseBooking === initialBooking
-      ? override.booking
-      : initialBooking;
+  const hasMatchingOverride =
+    override !== null && override.baseBooking === initialBooking;
+  const booking = hasMatchingOverride ? override.booking : initialBooking;
+  const refreshError = hasMatchingOverride ? override.error : null;
 
   useEffect(() => {
     return () => {
+      refreshSeqRef.current += 1;
       refreshAbortRef.current?.abort();
+      refreshLockRef.current = false;
+      setIsRefreshing(false);
     };
-  }, []);
+  }, [initialBooking.id]);
 
   async function handleRefreshStatus() {
     if (refreshLockRef.current) {
@@ -118,8 +121,8 @@ export function TripDetailWorkspace({
         setOverride({
           baseBooking: initialBooking,
           booking: result.data.booking,
+          error: null,
         });
-        setRefreshError(null);
         return;
       }
 
@@ -128,13 +131,21 @@ export function TripDetailWorkspace({
         return;
       }
 
-      setRefreshError(result.message);
+      setOverride({
+        baseBooking: initialBooking,
+        booking,
+        error: result.message,
+      });
     } catch (error) {
       if (isAbortError(error, controller.signal) || seq !== refreshSeqRef.current) {
         return;
       }
 
-      setRefreshError(REFRESH_ERROR_MESSAGE);
+      setOverride({
+        baseBooking: initialBooking,
+        booking,
+        error: REFRESH_ERROR_MESSAGE,
+      });
     } finally {
       if (seq === refreshSeqRef.current) {
         refreshLockRef.current = false;
