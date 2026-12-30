@@ -19,7 +19,7 @@ Stages of the automated build pipeline for this project.
 | P04 | agent | Plan: Host listings & photo management | ✅ |  |
 | B04 | runner | Build: Host listings & photo management | ✅ | 9 tasks |
 | P05 | agent | Plan: Host availability calendar | ✅ |  |
-| B05 | runner | Build: Host availability calendar | 🔲 |   |
+| B05 | runner | Build: Host availability calendar | ⏳ | 0 tasks done, 9 left |
 | P06 | agent | Plan: Stay search, filters & details | 🔲 |   |
 | B06 | runner | Build: Stay search, filters & details | 🔲 |   |
 | P07 | agent | Plan: Booking requests & guest trips | 🔲 |   |
