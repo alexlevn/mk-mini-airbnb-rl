@@ -535,6 +535,57 @@ class BookingViewModelsTest {
         assertNotNull(TripDetailViewModel.factory(bookingId = bookingId, repository = repository))
     }
 
+    @Test
+    fun `trip detail keeps address locked when pending and unlocks address after refresh to confirmed`() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val pendingDetail = sampleDetail(
+            id = bookingId,
+            status = BookingStatus.PENDING,
+            confirmedAt = null,
+            fullAddress = null,
+            checkInInstructions = null
+        )
+        val confirmedDetail = sampleDetail(
+            id = bookingId,
+            status = BookingStatus.CONFIRMED,
+            confirmedAt = "2027-06-08T16:00:00.000Z",
+            fullAddress = "123 Marina Blvd, Apt 4B, San Francisco, CA",
+            checkInInstructions = "Smart lock code 4829# on the front door."
+        )
+        val repository = FakeBookingRepository(
+            detailResponses = ArrayDeque(
+                listOf(
+                    BookingResult.Success(pendingDetail),
+                    BookingResult.Success(confirmedDetail)
+                )
+            )
+        )
+        val viewModel = TripDetailViewModel(
+            bookingId = bookingId,
+            repository = repository,
+            dispatcher = dispatcher
+        )
+
+        viewModel.loadInitialIfNeeded()
+        advanceUntilIdle()
+
+        val pendingBooking = requireNotNull(viewModel.uiState.value.booking)
+        assertEquals(BookingStatus.PENDING, pendingBooking.status)
+        assertFalse(pendingBooking.hasUnlockedAddress)
+        assertNull(pendingBooking.fullAddress)
+        assertNull(pendingBooking.checkInInstructions)
+
+        viewModel.refresh()
+        advanceUntilIdle()
+
+        val confirmedBooking = requireNotNull(viewModel.uiState.value.booking)
+        assertEquals(BookingStatus.CONFIRMED, confirmedBooking.status)
+        assertTrue(confirmedBooking.hasUnlockedAddress)
+        assertEquals("123 Marina Blvd, Apt 4B, San Francisco, CA", confirmedBooking.fullAddress)
+        assertEquals("Smart lock code 4829# on the front door.", confirmedBooking.checkInInstructions)
+        assertEquals("2027-06-08T16:00:00.000Z", confirmedBooking.confirmedAt)
+    }
+
     private fun sampleListingSummary(title: String = "Sunny Marina Loft"): BookingListingSummary =
         BookingListingSummary(
             id = listingId,
@@ -578,7 +629,10 @@ class BookingViewModelsTest {
         id: String = bookingId,
         title: String = "Sunny Marina Loft",
         status: BookingStatus = BookingStatus.PENDING,
-        guestNote: String? = "Arriving around 6 PM."
+        guestNote: String? = "Arriving around 6 PM.",
+        confirmedAt: String? = null,
+        fullAddress: String? = null,
+        checkInInstructions: String? = null
     ): GuestBookingDetail = GuestBookingDetail(
         id = id,
         listingId = listingId,
@@ -601,9 +655,11 @@ class BookingViewModelsTest {
         cancelReason = null,
         cancelPenaltyType = null,
         cancelPenaltyCents = null,
-        confirmedAt = null,
+        confirmedAt = confirmedAt,
         cancelledAt = null,
-        updatedAt = "2027-06-08T14:30:00.000Z"
+        updatedAt = "2027-06-08T14:30:00.000Z",
+        fullAddress = fullAddress,
+        checkInInstructions = checkInInstructions
     )
 
     private class FakeBookingRepository(
