@@ -6,12 +6,15 @@ struct TripDetailContent: Equatable {
     let id: String
     let status: BookingStatus
     let expiresLabel: String?
+    let confirmedAtLabel: String?
     let requestedAtLabel: String
     let listingTitle: String
     let locationSummary: String
     let propertyTypeLabel: String
     let coverPhotoURL: URL?
     let isAddressHidden: Bool
+    let unlockedFullAddress: String?
+    let unlockedCheckInInstructions: String?
     let hostName: String
     let hostAvatarURL: URL?
     let checkInLabel: String
@@ -27,6 +30,64 @@ struct TripDetailContent: Equatable {
     let totalPriceLabel: String
     let cancellationPolicyTitle: String
     let cancellationPolicyDescription: String
+
+    init(
+        id: String,
+        status: BookingStatus,
+        expiresLabel: String?,
+        confirmedAtLabel: String? = nil,
+        requestedAtLabel: String,
+        listingTitle: String,
+        locationSummary: String,
+        propertyTypeLabel: String,
+        coverPhotoURL: URL?,
+        isAddressHidden: Bool,
+        unlockedFullAddress: String? = nil,
+        unlockedCheckInInstructions: String? = nil,
+        hostName: String,
+        hostAvatarURL: URL?,
+        checkInLabel: String,
+        checkOutLabel: String,
+        nightsSummary: String,
+        guestsSummary: String,
+        guestNote: String?,
+        hostDeclineReason: String?,
+        cancelReason: String?,
+        nightsFormulaLabel: String,
+        subtotalLabel: String,
+        cleaningFeeLabel: String,
+        totalPriceLabel: String,
+        cancellationPolicyTitle: String,
+        cancellationPolicyDescription: String
+    ) {
+        self.id = id
+        self.status = status
+        self.expiresLabel = expiresLabel
+        self.confirmedAtLabel = confirmedAtLabel
+        self.requestedAtLabel = requestedAtLabel
+        self.listingTitle = listingTitle
+        self.locationSummary = locationSummary
+        self.propertyTypeLabel = propertyTypeLabel
+        self.coverPhotoURL = coverPhotoURL
+        self.isAddressHidden = isAddressHidden
+        self.unlockedFullAddress = unlockedFullAddress
+        self.unlockedCheckInInstructions = unlockedCheckInInstructions
+        self.hostName = hostName
+        self.hostAvatarURL = hostAvatarURL
+        self.checkInLabel = checkInLabel
+        self.checkOutLabel = checkOutLabel
+        self.nightsSummary = nightsSummary
+        self.guestsSummary = guestsSummary
+        self.guestNote = guestNote
+        self.hostDeclineReason = hostDeclineReason
+        self.cancelReason = cancelReason
+        self.nightsFormulaLabel = nightsFormulaLabel
+        self.subtotalLabel = subtotalLabel
+        self.cleaningFeeLabel = cleaningFeeLabel
+        self.totalPriceLabel = totalPriceLabel
+        self.cancellationPolicyTitle = cancellationPolicyTitle
+        self.cancellationPolicyDescription = cancellationPolicyDescription
+    }
 }
 
 struct TripDetailScreenState: Equatable {
@@ -136,6 +197,7 @@ struct TripDetailScreen: View {
         TripDetailStatusCard(
             status: content.status,
             expiresLabel: content.expiresLabel,
+            confirmedAtLabel: content.confirmedAtLabel,
             requestedAtLabel: content.requestedAtLabel
         )
         TripDetailStayCard(
@@ -145,7 +207,12 @@ struct TripDetailScreen: View {
             coverPhotoURL: content.coverPhotoURL
         )
 
-        if content.isAddressHidden {
+        if !content.isAddressHidden, let unlockedFullAddress = content.unlockedFullAddress {
+            TripDetailUnlockedAddressCard(
+                fullAddress: unlockedFullAddress,
+                checkInInstructions: content.unlockedCheckInInstructions
+            )
+        } else if content.isAddressHidden {
             TripDetailPrivacyCard()
         }
 
@@ -223,6 +290,7 @@ private struct TripDetailUnavailableCard: View {
 private struct TripDetailStatusCard: View {
     let status: BookingStatus
     let expiresLabel: String?
+    let confirmedAtLabel: String?
     let requestedAtLabel: String
 
     var body: some View {
@@ -249,6 +317,19 @@ private struct TripDetailStatusCard: View {
                 } icon: {
                     Image(systemName: "clock")
                         .foregroundStyle(AppTheme.Colors.warningForeground)
+                        .accessibilityHidden(true)
+                }
+            }
+
+            if let confirmedAtLabel {
+                Label {
+                    Text(confirmedAtLabel)
+                        .font(AppTheme.Fonts.metricValue)
+                        .foregroundStyle(AppTheme.Colors.successForeground)
+                        .fixedSize(horizontal: false, vertical: true)
+                } icon: {
+                    Image(systemName: "checkmark.circle")
+                        .foregroundStyle(AppTheme.Colors.successForeground)
                         .accessibilityHidden(true)
                 }
             }
@@ -325,6 +406,91 @@ private struct TripDetailPrivacyCard: View {
         .background(AppTheme.Colors.subtleSurface, in: AppTheme.Shapes.card)
         .overlay(AppTheme.Shapes.card.stroke(AppTheme.Colors.border, lineWidth: 0.5))
         .accessibilityElement(children: .combine)
+    }
+}
+
+private struct TripDetailUnlockedAddressCard: View {
+    let fullAddress: String
+    let checkInInstructions: String?
+
+    var body: some View {
+        AuthCard {
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .center, spacing: 8) {
+                    headerLabel
+                    Spacer(minLength: 8)
+                    unlockedBadge
+                }
+
+                VStack(alignment: .leading, spacing: 6) {
+                    headerLabel
+                    unlockedBadge
+                }
+            }
+
+            VStack(alignment: .leading, spacing: 4) {
+                Label {
+                    Text("Street address")
+                        .font(AppTheme.Fonts.metricLabel)
+                        .foregroundStyle(AppTheme.Colors.secondaryText)
+                } icon: {
+                    Image(systemName: "mappin.and.ellipse")
+                        .foregroundStyle(AppTheme.Colors.successForeground)
+                        .accessibilityHidden(true)
+                }
+
+                Text(fullAddress)
+                    .font(AppTheme.Fonts.metricValue)
+                    .foregroundStyle(AppTheme.Colors.primaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+            }
+            .accessibilityElement(children: .combine)
+
+            Divider()
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Check-in instructions")
+                    .font(AppTheme.Fonts.metricLabel)
+                    .foregroundStyle(AppTheme.Colors.secondaryText)
+
+                if let checkInInstructions {
+                    Text(checkInInstructions)
+                        .font(AppTheme.Fonts.subheadline)
+                        .foregroundStyle(AppTheme.Colors.primaryText)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
+                } else {
+                    Text("No special check-in instructions provided.")
+                        .font(AppTheme.Fonts.subheadline)
+                        .foregroundStyle(AppTheme.Colors.secondaryText)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .accessibilityElement(children: .combine)
+        }
+    }
+
+    private var headerLabel: some View {
+        Label {
+            Text("Address & check-in details")
+                .font(AppTheme.Fonts.cardTitle)
+                .foregroundStyle(AppTheme.Colors.primaryText)
+        } icon: {
+            Image(systemName: "key.fill")
+                .foregroundStyle(AppTheme.Colors.successForeground)
+                .accessibilityHidden(true)
+        }
+        .accessibilityAddTraits(.isHeader)
+    }
+
+    private var unlockedBadge: some View {
+        Text("Unlocked")
+            .font(AppTheme.Fonts.badge)
+            .foregroundStyle(AppTheme.Colors.successForeground)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 4)
+            .background(AppTheme.Colors.successBackground, in: AppTheme.Shapes.badge)
     }
 }
 
@@ -545,12 +711,46 @@ private let sampleTripDetailContent = TripDetailContent(
     id: "bkg-preview-1",
     status: .pending,
     expiresLabel: "Expires Apr 9, 2027, 15:30 UTC",
+    confirmedAtLabel: nil,
     requestedAtLabel: "Requested Apr 8, 2027, 15:30 UTC",
     listingTitle: "Sunlit Courtyard Loft",
     locationSummary: "Silver Lake, Los Angeles",
     propertyTypeLabel: "Apartment",
     coverPhotoURL: nil,
     isAddressHidden: true,
+    unlockedFullAddress: nil,
+    unlockedCheckInInstructions: nil,
+    hostName: "Jordan Rivera",
+    hostAvatarURL: nil,
+    checkInLabel: "Apr 10, 2027",
+    checkOutLabel: "Apr 13, 2027",
+    nightsSummary: "3 nights",
+    guestsSummary: "2 guests",
+    guestNote: "Arriving around 4 PM with two carry-on bags. Looking forward to the stay!",
+    hostDeclineReason: nil,
+    cancelReason: nil,
+    nightsFormulaLabel: "$150 × 3 nights",
+    subtotalLabel: "$450",
+    cleaningFeeLabel: "$60",
+    totalPriceLabel: "$510",
+    cancellationPolicyTitle: "Moderate",
+    cancellationPolicyDescription: "Full refund up to 5 days before check-in."
+)
+
+private let sampleConfirmedTripDetailContent = TripDetailContent(
+    id: "bkg-preview-2",
+    status: .confirmed,
+    expiresLabel: nil,
+    confirmedAtLabel: "Confirmed Apr 8, 2027, 16:45 UTC",
+    requestedAtLabel: "Requested Apr 8, 2027, 15:30 UTC",
+    listingTitle: "Sunlit Courtyard Loft",
+    locationSummary: "Silver Lake, Los Angeles",
+    propertyTypeLabel: "Apartment",
+    coverPhotoURL: nil,
+    isAddressHidden: false,
+    unlockedFullAddress: "2418 Sunset Blvd, Apt 4B, Los Angeles, CA 90026",
+    unlockedCheckInInstructions:
+        "Use keypad code 4821 at the courtyard gate. The loft key is in the lockbox next to door 4B.",
     hostName: "Jordan Rivera",
     hostAvatarURL: nil,
     checkInLabel: "Apr 10, 2027",
@@ -574,6 +774,20 @@ private let sampleTripDetailContent = TripDetailContent(
             state: TripDetailScreenState(
                 content: sampleTripDetailContent,
                 justCreated: true
+            ),
+            onRefresh: {},
+            onRetry: {}
+        )
+    }
+    .preferredColorScheme(.light)
+}
+
+#Preview("Trip Detail Confirmed - Light") {
+    NavigationStack {
+        TripDetailScreen(
+            state: TripDetailScreenState(
+                content: sampleConfirmedTripDetailContent,
+                justCreated: false
             ),
             onRefresh: {},
             onRetry: {}

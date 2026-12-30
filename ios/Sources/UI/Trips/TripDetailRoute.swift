@@ -75,6 +75,17 @@ struct TripDetailRoute: View {
             expiresLabel = nil
         }
 
+        let confirmedAtLabel: String?
+        if let confirmedAt = booking.confirmedAt?.trimmingCharacters(in: .whitespacesAndNewlines),
+            !confirmedAt.isEmpty
+        {
+            let formattedConfirmedAt =
+                BookingDateFormatter.formatUtcTimestamp(confirmedAt) ?? confirmedAt
+            confirmedAtLabel = "Confirmed \(formattedConfirmedAt)"
+        } else {
+            confirmedAtLabel = nil
+        }
+
         let createdAtLabel =
             BookingDateFormatter.formatUtcTimestamp(booking.createdAt) ?? booking.createdAt
         let trimmedNote = booking.guestNote?.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -91,17 +102,37 @@ struct TripDetailRoute: View {
             (trimmedCancelReason?.isEmpty ?? true) ? nil : trimmedCancelReason
 
         let isAddressHidden = booking.status != .confirmed && booking.status != .completed
+        let unlockedFullAddress: String?
+        let unlockedCheckInInstructions: String?
+        if booking.hasUnlockedAddress {
+            let trimmedAddress = booking.fullAddress?.trimmingCharacters(
+                in: .whitespacesAndNewlines
+            )
+            unlockedFullAddress = (trimmedAddress?.isEmpty == false) ? trimmedAddress : nil
+
+            let trimmedInstructions = booking.checkInInstructions?.trimmingCharacters(
+                in: .whitespacesAndNewlines
+            )
+            unlockedCheckInInstructions =
+                (trimmedInstructions?.isEmpty == false) ? trimmedInstructions : nil
+        } else {
+            unlockedFullAddress = nil
+            unlockedCheckInInstructions = nil
+        }
 
         return TripDetailContent(
             id: booking.id,
             status: booking.status,
             expiresLabel: expiresLabel,
+            confirmedAtLabel: confirmedAtLabel,
             requestedAtLabel: "Requested \(createdAtLabel)",
             listingTitle: booking.listing.title,
             locationSummary: "\(booking.listing.neighborhood), \(booking.listing.city)",
             propertyTypeLabel: booking.listing.propertyType.displayLabel,
             coverPhotoURL: viewModel.resolveMediaURL(path: booking.listing.coverPhotoURL),
             isAddressHidden: isAddressHidden,
+            unlockedFullAddress: unlockedFullAddress,
+            unlockedCheckInInstructions: unlockedCheckInInstructions,
             hostName: booking.host.fullName,
             hostAvatarURL: viewModel.resolveMediaURL(path: booking.host.avatarURL),
             checkInLabel: checkInLabel,

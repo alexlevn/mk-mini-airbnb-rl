@@ -41,6 +41,54 @@ struct ListingDetailContent: Equatable {
     let houseRules: String?
     let cancellationPolicyTitle: String
     let cancellationPolicyDescription: String
+    let unlockedFullAddress: String?
+    let unlockedCheckInInstructions: String?
+
+    init(
+        id: String,
+        title: String,
+        locationSummary: String,
+        propertyTypeLabel: String,
+        nightlyRateLabel: String,
+        cleaningFeeSummary: String,
+        ratingLabel: String,
+        ratingAccessibilityLabel: String,
+        hasReviews: Bool,
+        photos: [ListingDetailPhotoItem],
+        hostName: String,
+        hostInitials: String,
+        hostAvatarURL: URL?,
+        specs: [ListingDetailSpecItem],
+        description: String,
+        amenities: [ListingDetailAmenityItem],
+        houseRules: String?,
+        cancellationPolicyTitle: String,
+        cancellationPolicyDescription: String,
+        unlockedFullAddress: String? = nil,
+        unlockedCheckInInstructions: String? = nil
+    ) {
+        self.id = id
+        self.title = title
+        self.locationSummary = locationSummary
+        self.propertyTypeLabel = propertyTypeLabel
+        self.nightlyRateLabel = nightlyRateLabel
+        self.cleaningFeeSummary = cleaningFeeSummary
+        self.ratingLabel = ratingLabel
+        self.ratingAccessibilityLabel = ratingAccessibilityLabel
+        self.hasReviews = hasReviews
+        self.photos = photos
+        self.hostName = hostName
+        self.hostInitials = hostInitials
+        self.hostAvatarURL = hostAvatarURL
+        self.specs = specs
+        self.description = description
+        self.amenities = amenities
+        self.houseRules = houseRules
+        self.cancellationPolicyTitle = cancellationPolicyTitle
+        self.cancellationPolicyDescription = cancellationPolicyDescription
+        self.unlockedFullAddress = unlockedFullAddress
+        self.unlockedCheckInInstructions = unlockedCheckInInstructions
+    }
 }
 
 struct PublicCalendarCellItem: Equatable, Identifiable {
@@ -531,22 +579,14 @@ private struct ListingHeaderCard: View {
                 }
             }
 
-            HStack(alignment: .top, spacing: 8) {
-                Image(systemName: "lock.shield")
-                    .foregroundStyle(AppTheme.Colors.accent)
-                    .accessibilityHidden(true)
-
-                Text(
-                    "Exact street address and check-in instructions are shared after a booking is confirmed."
+            if let unlockedFullAddress = content.unlockedFullAddress {
+                ListingUnlockedAddressPanel(
+                    fullAddress: unlockedFullAddress,
+                    checkInInstructions: content.unlockedCheckInInstructions
                 )
-                .font(AppTheme.Fonts.metricLabel)
-                .foregroundStyle(AppTheme.Colors.secondaryText)
-                .fixedSize(horizontal: false, vertical: true)
+            } else {
+                ListingLockedAddressNotice()
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(10)
-            .background(AppTheme.Colors.subtleSurface, in: AppTheme.Shapes.subtlePanel)
-            .accessibilityElement(children: .combine)
         }
     }
 
@@ -579,6 +619,115 @@ private struct ListingHeaderCard: View {
         .background(AppTheme.Colors.subtleSurface, in: AppTheme.Shapes.badge)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(content.ratingAccessibilityLabel)
+    }
+}
+
+private struct ListingLockedAddressNotice: View {
+    var body: some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: "lock.shield")
+                .foregroundStyle(AppTheme.Colors.accent)
+                .accessibilityHidden(true)
+
+            Text(
+                "Exact street address and check-in instructions are shared after a booking is confirmed."
+            )
+            .font(AppTheme.Fonts.metricLabel)
+            .foregroundStyle(AppTheme.Colors.secondaryText)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(10)
+        .background(AppTheme.Colors.subtleSurface, in: AppTheme.Shapes.subtlePanel)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+private struct ListingUnlockedAddressPanel: View {
+    let fullAddress: String
+    let checkInInstructions: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .center, spacing: 8) {
+                    headerLabel
+                    Spacer(minLength: 8)
+                    unlockedBadge
+                }
+
+                VStack(alignment: .leading, spacing: 6) {
+                    headerLabel
+                    unlockedBadge
+                }
+            }
+
+            VStack(alignment: .leading, spacing: 4) {
+                Label {
+                    Text("Street address")
+                        .font(AppTheme.Fonts.metricLabel)
+                        .foregroundStyle(AppTheme.Colors.secondaryText)
+                } icon: {
+                    Image(systemName: "mappin.and.ellipse")
+                        .foregroundStyle(AppTheme.Colors.successForeground)
+                        .accessibilityHidden(true)
+                }
+
+                Text(fullAddress)
+                    .font(AppTheme.Fonts.metricValue)
+                    .foregroundStyle(AppTheme.Colors.primaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+            }
+            .accessibilityElement(children: .combine)
+
+            Divider()
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Check-in instructions")
+                    .font(AppTheme.Fonts.metricLabel)
+                    .foregroundStyle(AppTheme.Colors.secondaryText)
+
+                if let checkInInstructions {
+                    Text(checkInInstructions)
+                        .font(AppTheme.Fonts.subheadline)
+                        .foregroundStyle(AppTheme.Colors.primaryText)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
+                } else {
+                    Text("No special check-in instructions provided.")
+                        .font(AppTheme.Fonts.subheadline)
+                        .foregroundStyle(AppTheme.Colors.secondaryText)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .accessibilityElement(children: .combine)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .background(AppTheme.Colors.subtleSurface, in: AppTheme.Shapes.subtlePanel)
+    }
+
+    private var headerLabel: some View {
+        Label {
+            Text("Address & check-in details")
+                .font(AppTheme.Fonts.metricValue)
+                .foregroundStyle(AppTheme.Colors.primaryText)
+        } icon: {
+            Image(systemName: "key.fill")
+                .foregroundStyle(AppTheme.Colors.successForeground)
+                .accessibilityHidden(true)
+        }
+        .accessibilityAddTraits(.isHeader)
+    }
+
+    private var unlockedBadge: some View {
+        Text("Unlocked")
+            .font(AppTheme.Fonts.badge)
+            .foregroundStyle(AppTheme.Colors.successForeground)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 4)
+            .background(AppTheme.Colors.successBackground, in: AppTheme.Shapes.badge)
     }
 }
 
@@ -1892,7 +2041,34 @@ private let previewListingContent = ListingDetailContent(
     ],
     houseRules: "Quiet hours after 10:00 PM. No smoking indoors.",
     cancellationPolicyTitle: "Moderate",
-    cancellationPolicyDescription: "Full refund up to 5 days before check-in."
+    cancellationPolicyDescription: "Full refund up to 5 days before check-in.",
+    unlockedFullAddress: nil,
+    unlockedCheckInInstructions: nil
+)
+
+private let previewUnlockedListingContent = ListingDetailContent(
+    id: "lst-preview-2",
+    title: "Sunlit Loft in Pearl District",
+    locationSummary: "Pearl District, Portland",
+    propertyTypeLabel: "Apartment",
+    nightlyRateLabel: formatNightlyRate(14_500),
+    cleaningFeeSummary: "+ \(formatUsdCents(4_000)) cleaning fee",
+    ratingLabel: "4.9 (18 reviews)",
+    ratingAccessibilityLabel: "Rated 4.9 out of 5 from 18 reviews",
+    hasReviews: true,
+    photos: previewListingContent.photos,
+    hostName: "Maya Lin",
+    hostInitials: "ML",
+    hostAvatarURL: nil,
+    specs: previewListingContent.specs,
+    description: previewListingContent.description,
+    amenities: previewListingContent.amenities,
+    houseRules: previewListingContent.houseRules,
+    cancellationPolicyTitle: previewListingContent.cancellationPolicyTitle,
+    cancellationPolicyDescription: previewListingContent.cancellationPolicyDescription,
+    unlockedFullAddress: "1120 NW Flanders St, Unit 5A, Portland, OR 97209",
+    unlockedCheckInInstructions:
+        "Ring buzzer 501 at the main lobby entrance. Keypad code 3940 unlocks Unit 5A."
 )
 
 #Preview("Listing Detail Available Quote - Light") {
@@ -1996,4 +2172,35 @@ private let previewListingContent = ListingDetailContent(
         )
     }
     .preferredColorScheme(.dark)
+}
+
+#Preview("Listing Detail Unlocked Address - Light") {
+    NavigationStack {
+        ListingDetailScreen(
+            state: ListingDetailScreenState(
+                content: previewUnlockedListingContent,
+                monthTitle: "July 2027",
+                calendarCells: makePreviewPublicCalendarCells(
+                    month: "2027-07",
+                    unavailableDates: ["2027-07-04", "2027-07-05"]
+                ),
+                checkInDisplay: formatIsoDate("2027-07-10"),
+                checkOutDisplay: formatIsoDate("2027-07-13"),
+                guestsCount: 2,
+                booking: ListingBookingRequestState(isOwnListing: true)
+            ),
+            checkInInput: .constant("2027-07-10"),
+            checkOutInput: .constant("2027-07-13"),
+            guestNoteInput: .constant(""),
+            onGuestsChange: { _ in },
+            onPreviousMonth: {},
+            onNextMonth: {},
+            onRetryDetail: {},
+            onCheckPrice: {},
+            onRetryQuote: {},
+            onRequestBooking: {},
+            onRetryBooking: {}
+        )
+    }
+    .preferredColorScheme(.light)
 }

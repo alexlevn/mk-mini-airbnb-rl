@@ -263,6 +263,24 @@ struct ListingDetailRoute: View {
         let normalizedHouseRules =
             (trimmedHouseRules?.isEmpty ?? true) ? nil : trimmedHouseRules
 
+        let unlockedFullAddress: String?
+        let unlockedCheckInInstructions: String?
+        if listing.hasUnlockedAddress {
+            let trimmedAddress = listing.fullAddress?.trimmingCharacters(
+                in: .whitespacesAndNewlines
+            )
+            unlockedFullAddress = (trimmedAddress?.isEmpty == false) ? trimmedAddress : nil
+
+            let trimmedInstructions = listing.checkInInstructions?.trimmingCharacters(
+                in: .whitespacesAndNewlines
+            )
+            unlockedCheckInInstructions =
+                (trimmedInstructions?.isEmpty == false) ? trimmedInstructions : nil
+        } else {
+            unlockedFullAddress = nil
+            unlockedCheckInInstructions = nil
+        }
+
         return ListingDetailContent(
             id: listing.id,
             title: listing.title,
@@ -282,7 +300,9 @@ struct ListingDetailRoute: View {
             amenities: listing.amenities.map(makeAmenityItem),
             houseRules: normalizedHouseRules,
             cancellationPolicyTitle: listing.cancellationPolicy.displayLabel,
-            cancellationPolicyDescription: cancellationDescription(for: listing.cancellationPolicy)
+            cancellationPolicyDescription: cancellationDescription(for: listing.cancellationPolicy),
+            unlockedFullAddress: unlockedFullAddress,
+            unlockedCheckInInstructions: unlockedCheckInInstructions
         )
     }
 
