@@ -157,11 +157,11 @@ export function HostCalendarWorkspace({
 
   const monthRequestIdRef = useRef(0);
   const monthAbortRef = useRef<AbortController | null>(null);
+  const currentMonthRef = useRef(initialMonth);
+  const calendarHeadingRef = useRef<HTMLHeadingElement | null>(null);
   const actionLockRef = useRef(false);
   const actionRequestIdRef = useRef(0);
   const actionAbortRef = useRef<AbortController | null>(null);
-
-  const todayUtcMonth = useMemo(() => getCurrentUtcMonth(), []);
 
   useEffect(() => {
     return () => {
@@ -175,7 +175,7 @@ export function HostCalendarWorkspace({
   const loadMonth = useCallback(
     async (
       targetMonth: string,
-      options?: { preserveNotice?: boolean },
+      options?: { preserveNotice?: boolean; focusHeadingOnSuccess?: boolean },
     ): Promise<boolean> => {
       monthRequestIdRef.current += 1;
       const currentRequestId = monthRequestIdRef.current;
@@ -183,6 +183,7 @@ export function HostCalendarWorkspace({
       const controller = new AbortController();
       monthAbortRef.current = controller;
 
+      currentMonthRef.current = targetMonth;
       setCurrentMonth(targetMonth);
       setIsLoadingMonth(true);
       setLoadError(null);
@@ -201,9 +202,13 @@ export function HostCalendarWorkspace({
         }
 
         if (result.ok) {
+          currentMonthRef.current = result.data.month;
           setCalendar(result.data);
           setCurrentMonth(result.data.month);
           setLoadError(null);
+          if (options?.focusHeadingOnSuccess) {
+            calendarHeadingRef.current?.focus();
+          }
           return true;
         }
 
@@ -233,10 +238,17 @@ export function HostCalendarWorkspace({
 
   const handleShiftMonth = useCallback(
     (deltaMonths: number) => {
-      const nextMonth = shiftCalendarMonth(currentMonth, deltaMonths);
-      void loadMonth(nextMonth);
+      try {
+        const nextMonth = shiftCalendarMonth(
+          currentMonthRef.current,
+          deltaMonths,
+        );
+        void loadMonth(nextMonth);
+      } catch {
+        // Ignore out-of-range year shifts at the 0100..9999 calendar boundaries.
+      }
     },
-    [currentMonth, loadMonth],
+    [loadMonth],
   );
 
   const handleJumpCurrentMonth = useCallback(() => {
@@ -334,100 +346,37 @@ export function HostCalendarWorkspace({
       actionAbortRef.current = controller;
 
       try {
-        if (params.kind === "block") {
-          const result = await blockHostListingDates(
-            listing.id,
-            {
-              start_date: params.startDate,
-              end_date: params.endDate,
-              reason: params.reason,
-            },
-            {
-              baseUrl: apiBaseUrl,
-              signal: controller.signal,
-            },
-          );
-
-          if (actionRequestIdRef.current !== currentRequestId) {
-            return;
-          }
-
-          if (result.ok) {
-            const count = result.data.blocked_dates.length;
-            const rangeSummary = formatSelectedRange(
-              params.startDate,
-              params.endDate,
-            );
-            setSelectedStart("");
-            setSelectedEnd("");
-            setSelectionStep("idle");
-            setReason("");
-            setActionNotice(
-              `Blocked ${countPlural(count, "date", "dates")} (${rangeSummary}).`,
-            );
-            await loadMonth(currentMonth, { preserveNotice: true });
-            return;
-          }
-
-          if (result.kind === "api" && result.status === 401) {
-            setActionAlert({
-              kind: "api",
-              message: result.message,
-              conflictingDates: [],
-            });
-            router.refresh();
-            return;
-          }
-
-          if (
-            result.kind === "api" &&
-            (result.status === 409 || result.code === "CALENDAR_DATE_CONFIRMED")
-          ) {
-            setActionAlert({
-              kind: "conflict",
-              message: result.message,
-              conflictingDates: extractConflictingDates(result.details),
-            });
-            return;
-          }
-
-          if (result.kind === "network") {
-            setActionAlert({
-              kind: "network",
-              message: result.message,
-              conflictingDates: [],
-              retryAction: params,
-            });
-            return;
-          }
-
-          setFieldErrors(result.fieldErrors);
-          setActionAlert({
-            kind: "api",
-            message: result.message,
-            conflictingDates: [],
-          });
-          return;
-        }
-
-        const result = await unblockHostListingDates(
-          listing.id,
-          {
-            start_date: params.startDate,
-            end_date: params.endDate,
-          },
-          {
-            baseUrl: apiBaseUrl,
-            signal: controller.signal,
-          },
-        );
+        const result =
+          params.kind === "block"
+            ? await blockHostListingDates(
+                listing.id,
+                {
+                  start_date: params.startDate,
+                  end_date: params.endDate,
+                  reason: params.reason,
+                },
+                {
+                  baseUrl: apiBaseUrl,
+                  signal: controller.signal,
+                },
+              )
+            : await unblockHostListingDates(
+                listing.id,
+                {
+                  start_date: params.startDate,
+                  end_date: params.endDate,
+                },
+                {
+                  baseUrl: apiBaseUrl,
+                  signal: controller.signal,
+                },
+              );
 
         if (actionRequestIdRef.current !== currentRequestId) {
           return;
         }
 
         if (result.ok) {
-          const count = result.data.unblocked_dates.length;
           const rangeSummary = formatSelectedRange(
             params.startDate,
             params.endDate,
@@ -436,12 +385,23 @@ export function HostCalendarWorkspace({
           setSelectedEnd("");
           setSelectionStep("idle");
           setReason("");
-          setActionNotice(
-            count > 0
-              ? `Unblocked ${countPlural(count, "date", "dates")} (${rangeSummary}).`
-              : `No manually blocked dates were found in ${rangeSummary}; those dates are already available.`,
-          );
-          await loadMonth(currentMonth, { preserveNotice: true });
+
+          if ("blocked_dates" in result.data) {
+            const count = result.data.blocked_dates.length;
+            setActionNotice(
+              `Blocked ${countPlural(count, "date", "dates")} (${rangeSummary}).`,
+            );
+          } else {
+            const count = result.data.unblocked_dates.length;
+            setActionNotice(
+              count > 0
+                ? `Unblocked ${countPlural(count, "date", "dates")} (${rangeSummary}).`
+                : `No manually blocked dates were found in ${rangeSummary}; those dates are already available.`,
+            );
+          }
+
+          // Reload whichever month is currently visible so rapid month switches are not overwritten.
+          await loadMonth(currentMonthRef.current, { preserveNotice: true });
           return;
         }
 
@@ -502,7 +462,7 @@ export function HostCalendarWorkspace({
         }
       }
     },
-    [apiBaseUrl, currentMonth, listing.id, loadMonth, router],
+    [apiBaseUrl, listing.id, loadMonth, router],
   );
 
   const handleBlockDates = useCallback(() => {
@@ -694,8 +654,10 @@ export function HostCalendarWorkspace({
                 Prev
               </button>
               <h3
+                ref={calendarHeadingRef}
+                tabIndex={-1}
                 aria-live="polite"
-                className="min-w-0 flex-1 text-center text-base font-semibold text-ink sm:min-w-40 sm:flex-none sm:text-lg"
+                className="min-w-0 flex-1 text-center text-base font-semibold text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent sm:min-w-40 sm:flex-none sm:text-lg"
               >
                 {monthHeading}
               </h3>
@@ -722,12 +684,7 @@ export function HostCalendarWorkspace({
               <button
                 type="button"
                 onClick={handleJumpCurrentMonth}
-                disabled={
-                  !isLoadingMonth &&
-                  currentMonth === todayUtcMonth &&
-                  visibleCalendar !== null &&
-                  loadError === null
-                }
+                disabled={isLoadingMonth}
                 className="inline-flex min-h-11 cursor-pointer items-center justify-center rounded-xl border border-border bg-surface px-4 py-2 text-sm font-semibold text-ink transition-colors hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50"
               >
                 Current month
@@ -775,7 +732,9 @@ export function HostCalendarWorkspace({
                   type="button"
                   disabled={isLoadingMonth}
                   onClick={() => {
-                    void loadMonth(currentMonth);
+                    void loadMonth(currentMonth, {
+                      focusHeadingOnSuccess: true,
+                    });
                   }}
                   className="inline-flex min-h-11 cursor-pointer items-center justify-center rounded-xl border border-danger-border bg-surface-elevated px-4 py-2 text-sm font-semibold text-danger transition-colors hover:bg-danger-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-60"
                 >
@@ -797,8 +756,8 @@ export function HostCalendarWorkspace({
               </div>
 
               <div
-                role="grid"
-                aria-label={`${monthHeading} availability grid`}
+                role="group"
+                aria-label={`${monthHeading} availability days`}
                 className="mt-1 grid grid-cols-7 gap-1 sm:gap-2"
               >
                 {monthGrid.map((day, index) => {
