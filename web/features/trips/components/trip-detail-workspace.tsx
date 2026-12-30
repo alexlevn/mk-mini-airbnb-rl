@@ -323,7 +323,7 @@ export function TripDetailWorkspace({
           </div>
 
           <dl className="grid gap-4 text-sm sm:grid-cols-2">
-            <div className="space-y-1">
+            <div className="min-w-0 space-y-1">
               <dt className="text-xs font-semibold uppercase tracking-wider text-ink-muted">
                 Exact street address
               </dt>
@@ -331,7 +331,7 @@ export function TripDetailWorkspace({
                 {booking.full_address}
               </dd>
             </div>
-            <div className="space-y-1">
+            <div className="min-w-0 space-y-1">
               <dt className="text-xs font-semibold uppercase tracking-wider text-ink-muted">
                 Check-in instructions
               </dt>

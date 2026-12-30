@@ -743,7 +743,7 @@ export function ListingDetailWorkspace({
                 Address &amp; check-in details
               </h2>
               <dl className="grid gap-3 text-sm sm:grid-cols-2">
-                <div className="space-y-1">
+                <div className="min-w-0 space-y-1">
                   <dt className="text-xs font-semibold uppercase tracking-wider text-ink-muted">
                     Exact street address
                   </dt>
@@ -752,7 +752,7 @@ export function ListingDetailWorkspace({
                   </dd>
                 </div>
                 {listing.check_in_instructions?.trim() ? (
-                  <div className="space-y-1">
+                  <div className="min-w-0 space-y-1">
                     <dt className="text-xs font-semibold uppercase tracking-wider text-ink-muted">
                       Check-in instructions
                     </dt>
