@@ -473,6 +473,62 @@ class HostBookingsViewModelTest {
         assertFalse(viewModel.uiState.value.canRetry)
     }
 
+    @Test
+    fun `editing decline reason clears stale decline retry and 409 unavailable dates keeps banner on reload error`() =
+        runTest {
+            val dispatcher = StandardTestDispatcher(testScheduler)
+            val pendingA = sampleHostBooking(id = bookingAId, status = BookingStatus.PENDING)
+            val repository = FakeHostBookingRepository(
+                listResponses = ArrayDeque(
+                    listOf(
+                        BookingResult.Success(listOf(pendingA)),
+                        BookingResult.NetworkError()
+                    )
+                ),
+                confirmResponses = ArrayDeque(
+                    listOf(
+                        BookingResult.Conflict(
+                            message = "Selected dates are blocked.",
+                            unavailableDates = listOf("2027-07-10", "2027-07-11"),
+                            code = HostBookingsViewModel.BOOKING_DATES_UNAVAILABLE_CODE
+                        )
+                    )
+                ),
+                declineResponses = ArrayDeque(
+                    listOf(
+                        BookingResult.NetworkError()
+                    )
+                )
+            )
+            val viewModel = HostBookingsViewModel(repository = repository, dispatcher = dispatcher)
+
+            viewModel.loadInitialIfNeeded()
+            advanceUntilIdle()
+
+            // Editing decline text after a decline network error clears stale decline retry.
+            viewModel.beginDecline(bookingAId)
+            viewModel.onDeclineReasonChanged("Initial reason")
+            viewModel.submitDecline()
+            advanceUntilIdle()
+            assertTrue(viewModel.uiState.value.canRetry)
+
+            viewModel.onDeclineReasonChanged("Updated reason")
+            assertFalse(viewModel.uiState.value.canRetry)
+            viewModel.retryLastAction()
+            advanceUntilIdle()
+            assertEquals(1, repository.declineRequests.size)
+
+            // 409 BOOKING_DATES_UNAVAILABLE preserves conflict banner even if the follow-up reload fails.
+            viewModel.confirmBooking(bookingAId)
+            advanceUntilIdle()
+            assertEquals(
+                "Selected dates are blocked. Unavailable dates: 2027-07-10, 2027-07-11.",
+                viewModel.uiState.value.bannerError
+            )
+            assertFalse(viewModel.uiState.value.canRetry)
+            assertEquals(2, repository.listCallCount)
+        }
+
     private fun sampleHostBooking(
         id: String,
         listingId: String = this.listingId,

@@ -63,7 +63,7 @@ class HostBookingsViewModel(
 
     fun loadInitialIfNeeded() {
         val current = _uiState.value
-        if (current.hasLoaded || current.isLoading || current.isRefreshing) {
+        if (current.hasLoaded || current.isLoading || current.isRefreshing || isMutationInFlight()) {
             return
         }
         fetchBookings(isRefresh = false, clearInfoMessage = true)
@@ -112,10 +112,16 @@ class HostBookingsViewModel(
         if (isMutationInFlight()) {
             return
         }
+        // Editing the decline reason invalidates any cached decline retry payload with the older text.
+        val shouldClearDeclineRetry = lastRetryAction is RetryAction.Decline
+        if (shouldClearDeclineRetry) {
+            lastRetryAction = null
+        }
         _uiState.update { state ->
             state.copy(
                 declineReasonInput = value,
-                declineValidationError = null
+                declineValidationError = null,
+                canRetry = if (shouldClearDeclineRetry) false else state.canRetry
             )
         }
     }
@@ -584,7 +590,11 @@ class HostBookingsViewModel(
     private fun applyMutationApiError(error: BookingResult.ApiError, retryAction: RetryAction) {
         val retryable = isRetryableHostBookingApiError(error.code)
         lastRetryAction = if (retryable) retryAction else null
-        val fieldReasonError = error.fieldErrors["host_decline_reason"]?.trim()?.takeIf { it.isNotEmpty() }
+        val fieldReasonError = if (retryAction is RetryAction.Decline) {
+            error.fieldErrors["host_decline_reason"]?.trim()?.takeIf { it.isNotEmpty() }
+        } else {
+            null
+        }
         val resolvedMessage = error.message
             .ifBlank { error.fieldErrors.values.firstOrNull().orEmpty() }
             .ifBlank {
