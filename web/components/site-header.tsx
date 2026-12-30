@@ -36,6 +36,7 @@ interface PrimaryNavItem {
 
 const GUEST_NAV_ITEMS: readonly PrimaryNavItem[] = [
   { href: "/", label: "Explore" },
+  { href: "/trips", label: "Trips" },
   { href: "/profile", label: "Profile" },
 ];
 
