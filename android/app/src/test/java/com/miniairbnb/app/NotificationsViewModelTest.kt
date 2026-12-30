@@ -648,6 +648,66 @@ class NotificationsViewModelTest {
         assertFalse(viewModel.uiState.value.canRetry)
     }
 
+    @Test
+    fun `refresh is ignored while markAllAsRead is in flight and markAllAsRead network error retries cleanly`() =
+        runTest {
+            val dispatcher = StandardTestDispatcher(testScheduler)
+            val repository = FakeNotificationRepository()
+            val unread = sampleNotification(id = "notif-mark-all-retry", readAt = null)
+            repository.listResponses.addLast(
+                NotificationResult.Success(NotificationsPage(notifications = listOf(unread), unreadCount = 1))
+            )
+
+            val markAllGate = CompletableDeferred<Unit>()
+            var markAllAttempts = 0
+            repository.markAllReadHandler = {
+                markAllAttempts += 1
+                if (markAllAttempts == 1) {
+                    markAllGate.await()
+                    NotificationResult.NetworkError("Temporary network drop.")
+                } else {
+                    NotificationResult.Success(
+                        MarkAllNotificationsReadResult(
+                            markedCount = 1,
+                            unreadCount = 0,
+                            readAt = "2027-06-08T16:20:00.000Z"
+                        )
+                    )
+                }
+            }
+
+            val viewModel = NotificationsViewModel(repository = repository, dispatcher = dispatcher)
+            viewModel.loadInitialIfNeeded()
+            advanceUntilIdle()
+            assertEquals(1, repository.listCalls.size)
+
+            viewModel.markAllAsRead()
+            runCurrent()
+            assertTrue(viewModel.uiState.value.isMarkingAllRead)
+
+            // Refresh requested during an active markAllAsRead must not start or leave isRefreshing stuck.
+            viewModel.refresh()
+            runCurrent()
+            assertFalse(viewModel.uiState.value.isRefreshing)
+            assertEquals(1, repository.listCalls.size)
+
+            // Release the first attempt with a network error, then retry cleanly.
+            markAllGate.complete(Unit)
+            advanceUntilIdle()
+            assertFalse(viewModel.uiState.value.isMarkingAllRead)
+            assertTrue(viewModel.uiState.value.isNetworkError)
+            assertTrue(viewModel.uiState.value.canRetry)
+            assertEquals("Temporary network drop.", viewModel.uiState.value.bannerError)
+
+            viewModel.retry()
+            advanceUntilIdle()
+            assertFalse(viewModel.uiState.value.isMarkingAllRead)
+            assertNull(viewModel.uiState.value.bannerError)
+            assertFalse(viewModel.uiState.value.canRetry)
+            assertEquals(0, viewModel.uiState.value.unreadCount)
+            assertFalse(viewModel.uiState.value.notifications.single().isUnread)
+        }
+
     private fun sampleNotification(
         id: String,
         type: NotificationType = NotificationType.BOOKING_REQUESTED,
@@ -679,6 +739,7 @@ class NotificationsViewModelTest {
 
         var listHandler: (suspend (Boolean, Int) -> NotificationResult<NotificationsPage>)? = null
         var markReadHandler: (suspend (String) -> NotificationResult<MarkNotificationReadResult>)? = null
+        var markAllReadHandler: (suspend () -> NotificationResult<MarkAllNotificationsReadResult>)? = null
 
         val listCalls = mutableListOf<Pair<Boolean, Int>>()
         var unreadCountCallCount = 0
@@ -712,6 +773,7 @@ class NotificationsViewModelTest {
 
         override suspend fun markAllNotificationsRead(): NotificationResult<MarkAllNotificationsReadResult> {
             markAllReadCallCount += 1
+            markAllReadHandler?.let { return it() }
             return markAllReadResponses.removeFirstOrNull()
                 ?: NotificationResult.NetworkError("Missing stubbed mark-all-read response.")
         }

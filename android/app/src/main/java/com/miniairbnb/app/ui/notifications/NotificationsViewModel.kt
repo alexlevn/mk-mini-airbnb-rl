@@ -54,8 +54,8 @@ class NotificationsViewModel(
     private var pollListJob: Job? = null
     private var unreadCountJob: Job? = null
     private var unreadPollJob: Job? = null
-    private var markAllJob: Job? = null
     private var latestListRequestId = 0L
+    private var latestForegroundLoadId = 0L
     private var latestCountRequestId = 0L
     private var isListPolling = false
     private var isCountPolling = false
@@ -93,14 +93,24 @@ class NotificationsViewModel(
 
     fun loadInitialIfNeeded() {
         val current = _uiState.value
-        if (current.hasLoaded || current.isLoading || current.isRefreshing) {
+        if (
+            current.hasLoaded ||
+            current.isLoading ||
+            current.isRefreshing ||
+            current.isMarkingAllRead ||
+            current.markingReadIds.isNotEmpty()
+        ) {
             return
         }
         fetchNotifications(isRefresh = false)
     }
 
     fun refresh() {
-        fetchNotifications(isRefresh = _uiState.value.hasLoaded)
+        val current = _uiState.value
+        if (current.isMarkingAllRead || current.markingReadIds.isNotEmpty()) {
+            return
+        }
+        fetchNotifications(isRefresh = current.hasLoaded)
     }
 
     fun pollListOnce() {
@@ -227,7 +237,7 @@ class NotificationsViewModel(
             )
         }
 
-        markAllJob = viewModelScope.launch(dispatcher) {
+        viewModelScope.launch(dispatcher) {
             try {
                 when (val result = repository.markAllNotificationsRead()) {
                     is NotificationResult.Success -> {
@@ -314,6 +324,7 @@ class NotificationsViewModel(
         loadJob?.cancel()
         pollListJob?.cancel()
         val requestId = ++latestListRequestId
+        val foregroundLoadId = ++latestForegroundLoadId
         lastRetryAction = null
 
         _uiState.update { state ->
@@ -338,7 +349,7 @@ class NotificationsViewModel(
                 }
                 applyListFetchResult(result = result, isBackgroundPoll = false)
             } finally {
-                if (requestId == latestListRequestId) {
+                if (foregroundLoadId == latestForegroundLoadId) {
                     _uiState.update { state ->
                         state.copy(
                             isLoading = false,
@@ -474,7 +485,8 @@ class NotificationsViewModel(
                     applyNotificationsError(
                         result = result,
                         retryAction = RetryAction.MarkRead(notificationId),
-                        isBackgroundPoll = false
+                        isBackgroundPoll = false,
+                        completedMarkReadId = notificationId
                     )
                     null
                 }
@@ -565,7 +577,8 @@ class NotificationsViewModel(
     private fun applyNotificationsError(
         result: NotificationResult<*>,
         retryAction: RetryAction,
-        isBackgroundPoll: Boolean
+        isBackgroundPoll: Boolean,
+        completedMarkReadId: String? = null
     ) {
         when (result) {
             is NotificationResult.Success -> Unit
@@ -578,6 +591,7 @@ class NotificationsViewModel(
                         isLoading = false,
                         isRefreshing = false,
                         isMarkingAllRead = false,
+                        markingReadIds = completedMarkReadId?.let { state.markingReadIds - it } ?: state.markingReadIds,
                         bannerError = UNAUTHORIZED_MESSAGE,
                         isNetworkError = false,
                         canRetry = false,
@@ -595,6 +609,9 @@ class NotificationsViewModel(
                         state.copy(
                             isLoading = false,
                             isRefreshing = false,
+                            isMarkingAllRead = if (isBackgroundPoll) state.isMarkingAllRead else false,
+                            markingReadIds = completedMarkReadId?.let { state.markingReadIds - it }
+                                ?: state.markingReadIds,
                             bannerError = result.message.ifBlank { NETWORK_ERROR_MESSAGE },
                             isNetworkError = true,
                             canRetry = true
@@ -627,6 +644,9 @@ class NotificationsViewModel(
                         state.copy(
                             isLoading = false,
                             isRefreshing = false,
+                            isMarkingAllRead = if (isBackgroundPoll) state.isMarkingAllRead else false,
+                            markingReadIds = completedMarkReadId?.let { state.markingReadIds - it }
+                                ?: state.markingReadIds,
                             bannerError = message,
                             isNetworkError = false,
                             canRetry = retryable
@@ -638,6 +658,7 @@ class NotificationsViewModel(
     }
 
     private fun cancelPendingFetches() {
+        latestForegroundLoadId += 1
         loadJob?.cancel()
         pollListJob?.cancel()
         unreadCountJob?.cancel()
