@@ -138,6 +138,7 @@ public final class NotificationsViewModel {
         // Invalidate older in-flight polls so stale unread payloads cannot overwrite this mutation.
         latestListRequestID += 1
         latestCountRequestID += 1
+        let countRequestID = latestCountRequestID
         markingReadIDs.insert(id)
         bannerError = nil
         isNetworkError = false
@@ -154,11 +155,18 @@ public final class NotificationsViewModel {
             }
 
             latestListRequestID += 1
-            latestCountRequestID += 1
             if let index = notifications.firstIndex(where: { $0.id == response.notification.id }) {
                 notifications[index] = response.notification
             }
-            unreadCount = max(0, response.unreadCount)
+            let normalizedCount = max(0, response.unreadCount)
+            if latestCountRequestID == countRequestID {
+                // Only advance the count token when no newer count/mutation superseded this call.
+                latestCountRequestID += 1
+                unreadCount = normalizedCount
+            } else {
+                // Prevent an earlier mark-read response arriving late from raising unreadCount.
+                unreadCount = min(unreadCount, normalizedCount)
+            }
             isUnauthorized = false
             bannerError = nil
             isNetworkError = false
@@ -350,7 +358,7 @@ public final class NotificationsViewModel {
             unreadCount = max(0, response.unreadCount)
             hasLoaded = true
             isUnauthorized = false
-            if !isBackgroundPoll || lastRetryAction == .loadList {
+            if !isBackgroundPoll || shouldClearErrorAfterListSync(response: response) {
                 bannerError = nil
                 isNetworkError = false
                 lastRetryAction = nil
@@ -405,9 +413,23 @@ public final class NotificationsViewModel {
             }
             if error.isUnauthorized {
                 isUnauthorized = true
+                unreadCount = 0
             }
         } catch {
             return
+        }
+    }
+
+    private func shouldClearErrorAfterListSync(response: NotificationsListResponse) -> Bool {
+        switch lastRetryAction {
+        case .loadList:
+            return true
+        case .markRead(let failedID):
+            return response.notifications.first(where: { $0.id == failedID })?.isUnread == false
+        case .markAllRead:
+            return response.unreadCount == 0
+        case nil:
+            return false
         }
     }
 
@@ -419,6 +441,7 @@ public final class NotificationsViewModel {
         switch error {
         case .unauthorized:
             isUnauthorized = true
+            unreadCount = 0
             bannerError = error.userMessage
             isNetworkError = false
             lastRetryAction = nil

@@ -172,6 +172,7 @@ private actor FakeNotificationRepository: NotificationRepository {
     var markAllReadResponses: [Result<MarkAllNotificationsReadResponse, Error>] = []
 
     var listHandler: (@Sendable (Bool, Int) async throws -> NotificationsListResponse)?
+    var markReadHandler: (@Sendable (String) async throws -> MarkNotificationReadResponse)?
 
     private(set) var listCalls: [(unreadOnly: Bool, limit: Int)] = []
     private(set) var unreadCountCallCount = 0
@@ -202,6 +203,9 @@ private actor FakeNotificationRepository: NotificationRepository {
 
     func markNotificationRead(id: String) async throws -> MarkNotificationReadResponse {
         markReadCalls.append(id)
+        if let markReadHandler {
+            return try await markReadHandler(id)
+        }
         guard !markReadResponses.isEmpty else {
             throw NotificationError.invalidResponse
         }
@@ -236,6 +240,12 @@ private actor FakeNotificationRepository: NotificationRepository {
         _ handler: (@Sendable (Bool, Int) async throws -> NotificationsListResponse)?
     ) {
         listHandler = handler
+    }
+
+    func setMarkReadHandler(
+        _ handler: (@Sendable (String) async throws -> MarkNotificationReadResponse)?
+    ) {
+        markReadHandler = handler
     }
 }
 
@@ -773,9 +783,80 @@ struct NotificationsViewModelTests {
         await authTask.value
 
         #expect(authViewModel.isUnauthorized == true)
+        #expect(authViewModel.unreadCount == 0)
         #expect(authViewModel.bannerError == NotificationError.unauthorized.userMessage)
         #expect(authViewModel.canRetry == false)
         #expect(await authRepo.listCalls.count == 1)
         #expect(await authGate.recordedIntervals.count == 1)
+    }
+
+    @Test("Out-of-order concurrent markAsRead responses never regress unreadCount upward")
+    func concurrentMarkAsReadOutOfOrderPreservesLowestUnreadCount() async {
+        let repo = FakeNotificationRepository()
+        let firstUnread = makeSampleNotification(
+            id: "notif-first",
+            readAt: nil,
+            createdAt: "2027-06-08T16:00:00.000Z"
+        )
+        let secondUnread = makeSampleNotification(
+            id: "notif-second",
+            type: .newMessage,
+            referenceType: .conversation,
+            referenceID: sampleNotifConversationID,
+            targetRole: nil,
+            readAt: nil,
+            createdAt: "2027-06-08T15:00:00.000Z"
+        )
+        let firstRead = makeSampleNotification(
+            id: "notif-first",
+            readAt: "2027-06-08T16:05:00.000Z",
+            createdAt: "2027-06-08T16:00:00.000Z"
+        )
+        let secondRead = makeSampleNotification(
+            id: "notif-second",
+            type: .newMessage,
+            referenceType: .conversation,
+            referenceID: sampleNotifConversationID,
+            targetRole: nil,
+            readAt: "2027-06-08T16:06:00.000Z",
+            createdAt: "2027-06-08T15:00:00.000Z"
+        )
+
+        await repo.enqueueList(
+            .success(
+                NotificationsListResponse(
+                    notifications: [firstUnread, secondUnread],
+                    unreadCount: 2
+                )
+            )
+        )
+
+        let firstBarrier = RequestBarrier()
+        await repo.setMarkReadHandler { id in
+            if id == "notif-first" {
+                await firstBarrier.enterAndWaitForRelease()
+                return MarkNotificationReadResponse(notification: firstRead, unreadCount: 1)
+            }
+            return MarkNotificationReadResponse(notification: secondRead, unreadCount: 0)
+        }
+
+        let viewModel = NotificationsViewModel(repository: repo)
+        await viewModel.loadInitialIfNeeded()
+
+        let firstTask = Task {
+            await viewModel.markAsRead(id: "notif-first")
+        }
+        await firstBarrier.waitUntilEntered()
+
+        let secondResult = await viewModel.markAsRead(id: "notif-second")
+        #expect(secondResult == secondRead)
+        #expect(viewModel.unreadCount == 0)
+
+        await firstBarrier.release()
+        let firstResult = await firstTask.value
+        #expect(firstResult == firstRead)
+        #expect(viewModel.unreadCount == 0)
+        #expect(viewModel.notifications.allSatisfy { !$0.isUnread })
+        #expect(viewModel.markingReadIDs.isEmpty)
     }
 }
