@@ -1965,6 +1965,146 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /api/v1/notifications:
+    get:
+      operationId: listNotifications
+      summary: List in-app notifications for the authenticated user
+      description: "Returns in-app notifications owned by the authenticated user ordered by `created_at DESC, id DESC`, together with the account-wide `unread_count`. Always responds with `Cache-Control: no-store`. Never includes private listing address, check-in instructions, email, or phone."
+      tags:
+        - Notifications
+      security:
+        - bearerAuth: []
+        - sessionCookie: []
+      parameters:
+        - name: unread_only
+          in: query
+          required: false
+          description: When `"true"`, return only unread notifications (`read_at IS NULL`). Defaults to `false`.
+          schema:
+            type: boolean
+            default: false
+        - name: limit
+          in: query
+          required: false
+          description: Maximum number of notifications to return (`1..100`, default `50`).
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+      responses:
+        "200":
+          description: Notifications list and total account-wide unread count.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotificationsListResponse"
+        "400":
+          description: Invalid `unread_only` or `limit` query parameter (`VALIDATION_ERROR`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Missing or invalid session (`UNAUTHORIZED`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /api/v1/notifications/unread-count:
+    get:
+      operationId: getUnreadNotificationCount
+      summary: Get total unread notification count for the authenticated user
+      description: "Lightweight polling endpoint returning the account-wide unread notification count. Always responds with `Cache-Control: no-store`."
+      tags:
+        - Notifications
+      security:
+        - bearerAuth: []
+        - sessionCookie: []
+      responses:
+        "200":
+          description: Current account-wide unread notification count.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnreadNotificationCountResponse"
+        "401":
+          description: Missing or invalid session (`UNAUTHORIZED`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /api/v1/notifications/read-all:
+    post:
+      operationId: markAllNotificationsRead
+      summary: Mark all unread notifications for the authenticated user as read
+      description: "Idempotently sets `read_at` on all unread notifications owned by the authenticated user and returns how many rows were marked. Always responds with `Cache-Control: no-store`."
+      tags:
+        - Notifications
+      security:
+        - bearerAuth: []
+        - sessionCookie: []
+      responses:
+        "200":
+          description: Unread notifications marked as read.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MarkAllNotificationsReadResponse"
+        "401":
+          description: Missing or invalid session (`UNAUTHORIZED`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /api/v1/notifications/{notificationId}/read:
+    post:
+      operationId: markNotificationRead
+      summary: Mark a single notification as read
+      description: "Idempotently marks a notification owned by the authenticated user as read (preserving the original `read_at` timestamp if already read) and returns the notification together with the latest account-wide `unread_count`. Always responds with `Cache-Control: no-store`."
+      tags:
+        - Notifications
+      security:
+        - bearerAuth: []
+        - sessionCookie: []
+      parameters:
+        - name: notificationId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Notification marked as read.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MarkNotificationReadResponse"
+        "400":
+          description: Invalid notification UUID (`VALIDATION_ERROR`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Missing or invalid session (`UNAUTHORIZED`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Notification belongs to another user (`FORBIDDEN`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Notification not found (`NOTIFICATION_NOT_FOUND`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /api/v1/internal/run-maintenance:
     post:
       operationId: runInternalMaintenance
@@ -4052,6 +4192,128 @@ components:
           type: string
           format: uuid
         marked_count:
+          type: integer
+          minimum: 0
+        read_at:
+          type: string
+          format: date-time
+    NotificationType:
+      type: string
+      enum:
+        - booking_requested
+        - booking_confirmed
+        - booking_declined
+        - booking_cancelled
+        - booking_expired
+        - booking_completed
+        - new_message
+        - new_review
+    NotificationReferenceType:
+      type: string
+      enum:
+        - booking
+        - conversation
+        - listing
+    NotificationTargetRole:
+      type: string
+      enum:
+        - guest
+        - host
+    NotificationItem:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - user_id
+        - type
+        - title
+        - body
+        - reference_type
+        - reference_id
+        - target_role
+        - read_at
+        - created_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        user_id:
+          type: string
+          format: uuid
+        type:
+          $ref: "#/components/schemas/NotificationType"
+        title:
+          type: string
+          minLength: 1
+          maxLength: 160
+        body:
+          type: string
+          minLength: 1
+          maxLength: 500
+        reference_type:
+          $ref: "#/components/schemas/NotificationReferenceType"
+        reference_id:
+          type: string
+          format: uuid
+        target_role:
+          oneOf:
+            - $ref: "#/components/schemas/NotificationTargetRole"
+            - type: "null"
+        read_at:
+          type:
+            - string
+            - "null"
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+    NotificationsListResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - notifications
+        - unread_count
+      properties:
+        notifications:
+          type: array
+          items:
+            $ref: "#/components/schemas/NotificationItem"
+        unread_count:
+          type: integer
+          minimum: 0
+    UnreadNotificationCountResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - unread_count
+      properties:
+        unread_count:
+          type: integer
+          minimum: 0
+    MarkNotificationReadResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - notification
+        - unread_count
+      properties:
+        notification:
+          $ref: "#/components/schemas/NotificationItem"
+        unread_count:
+          type: integer
+          minimum: 0
+    MarkAllNotificationsReadResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - marked_count
+        - unread_count
+        - read_at
+      properties:
+        marked_count:
+          type: integer
+          minimum: 0
+        unread_count:
           type: integer
           minimum: 0
         read_at:

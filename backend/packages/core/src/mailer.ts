@@ -160,6 +160,19 @@ export interface NewMessageEmailParams {
 
 export type NewMessageEmailMessage = BookingRequestEmailMessage;
 
+export interface NewReviewEmailParams {
+  readonly to: string;
+  readonly hostName: string;
+  readonly guestName: string;
+  readonly listingTitle: string;
+  readonly listingId: string;
+  readonly rating: number;
+  readonly comment: string;
+  readonly webBaseUrl: string;
+}
+
+export type NewReviewEmailMessage = BookingRequestEmailMessage;
+
 function formatUtcTimestampForEmail(value: Date | string): string {
   const date = value instanceof Date ? value : new Date(value);
   if (!Number.isFinite(date.getTime())) {
@@ -798,6 +811,74 @@ export async function sendNewMessageEmail(
   params: NewMessageEmailParams,
 ): Promise<void> {
   const message = buildNewMessageEmail(params);
+  await transport.sendMail({
+    from: message.from,
+    to: message.to,
+    subject: message.subject,
+    text: message.text,
+    html: message.html,
+  });
+}
+
+export function buildNewReviewEmail(
+  params: NewReviewEmailParams,
+): NewReviewEmailMessage {
+  if (!Number.isInteger(params.rating) || params.rating < 1 || params.rating > 5) {
+    throw new RangeError("Review rating must be an integer between 1 and 5.");
+  }
+
+  const normalizedBaseUrl = params.webBaseUrl.replace(/\/+$/, "");
+  const listingUrl = `${normalizedBaseUrl}/listings/${encodeURIComponent(params.listingId)}`;
+  const hostGreeting = params.hostName.trim() || "Host";
+  const guestDisplayName = sanitizeHeaderText(params.guestName) || "A guest";
+  const listingTitle = sanitizeHeaderText(params.listingTitle) || "your listing";
+  const ratingLabel = `${params.rating}/5 ${params.rating === 1 ? "star" : "stars"}`;
+  const trimmedComment = params.comment.trim();
+
+  const subject = `New ${params.rating}-star review: ${listingTitle}`;
+
+  const textLines = [
+    `Hi ${hostGreeting},`,
+    "",
+    `${guestDisplayName} left a ${ratingLabel} review for "${listingTitle}".`,
+    "",
+    `Rating: ${ratingLabel}`,
+  ];
+
+  if (trimmedComment.length > 0) {
+    textLines.push(`Comment: "${trimmedComment}"`);
+  }
+
+  textLines.push("", `View your listing reviews: ${listingUrl}`);
+
+  const htmlParts = [
+    `<p>Hi ${escapeHtml(hostGreeting)},</p>`,
+    `<p><strong>${escapeHtml(guestDisplayName)}</strong> left a <strong>${escapeHtml(ratingLabel)}</strong> review for <strong>${escapeHtml(listingTitle)}</strong>.</p>`,
+    `<p><strong>Rating:</strong> ${escapeHtml(ratingLabel)}</p>`,
+  ];
+
+  if (trimmedComment.length > 0) {
+    htmlParts.push(`<blockquote>${escapeHtml(trimmedComment)}</blockquote>`);
+  }
+
+  htmlParts.push(
+    `<p><a href="${escapeHtml(listingUrl)}">View your listing reviews</a></p>`,
+  );
+
+  return {
+    from: DEFAULT_FROM_EMAIL,
+    to: params.to,
+    subject,
+    text: textLines.join("\n"),
+    html: htmlParts.join(""),
+  };
+}
+
+export async function sendNewReviewEmail(
+  transport: Pick<Transporter, "sendMail">,
+  params: NewReviewEmailParams,
+): Promise<void> {
+  const message = buildNewReviewEmail(params);
   await transport.sendMail({
     from: message.from,
     to: message.to,
