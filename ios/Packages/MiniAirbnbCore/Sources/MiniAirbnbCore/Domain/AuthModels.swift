@@ -164,21 +164,25 @@ public struct AuthErrorDetails: Codable, Equatable, Sendable {
     public let issues: [ValidationIssue]?
     public let field: String?
     public let missingFields: [String]?
+    public let conflictingDates: [String]?
 
     enum CodingKeys: String, CodingKey {
         case issues
         case field
         case missingFields = "missing_fields"
+        case conflictingDates = "conflicting_dates"
     }
 
     public init(
         issues: [ValidationIssue]? = nil,
         field: String? = nil,
-        missingFields: [String]? = nil
+        missingFields: [String]? = nil,
+        conflictingDates: [String]? = nil
     ) {
         self.issues = issues
         self.field = field
         self.missingFields = missingFields
+        self.conflictingDates = conflictingDates
     }
 
     public init(from decoder: any Decoder) throws {
@@ -189,6 +193,10 @@ public struct AuthErrorDetails: Codable, Equatable, Sendable {
         self.missingFields = try? container.decodeIfPresent(
             [String].self,
             forKey: .missingFields
+        )
+        self.conflictingDates = try? container.decodeIfPresent(
+            [String].self,
+            forKey: .conflictingDates
         )
     }
 }

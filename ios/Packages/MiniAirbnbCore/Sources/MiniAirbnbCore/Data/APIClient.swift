@@ -430,6 +430,180 @@ public final class APIClient: Sendable {
         )
     }
 
+    // MARK: - Host Calendar
+
+    public func fetchHostListingCalendar(
+        listingID: String,
+        month: String? = nil,
+        bearerToken: String
+    ) async throws -> HostCalendarMonthResponse {
+        guard let safeListingID = Self.sanitizePathIdentifier(listingID) else {
+            throw CalendarError.invalidResponse
+        }
+
+        var queryItems: [URLQueryItem] = []
+        if let month {
+            let trimmedMonth = month.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmedMonth.isEmpty {
+                queryItems.append(URLQueryItem(name: "month", value: trimmedMonth))
+            }
+        }
+
+        return try await sendCalendarRequest(
+            path: "/api/v1/host/listings/\(safeListingID)/calendar",
+            queryItems: queryItems,
+            method: "GET",
+            bearerToken: bearerToken,
+            expectedStatusCodes: [200]
+        )
+    }
+
+    public func blockHostListingDates(
+        listingID: String,
+        payload: BlockDatesPayload,
+        bearerToken: String
+    ) async throws -> BlockDatesResponse {
+        guard let safeListingID = Self.sanitizePathIdentifier(listingID) else {
+            throw CalendarError.invalidResponse
+        }
+
+        return try await sendCalendarRequest(
+            path: "/api/v1/host/listings/\(safeListingID)/calendar/blocked-dates",
+            method: "POST",
+            body: payload,
+            bearerToken: bearerToken,
+            expectedStatusCodes: [200]
+        )
+    }
+
+    public func unblockHostListingDates(
+        listingID: String,
+        startDate: String,
+        endDate: String,
+        bearerToken: String
+    ) async throws -> UnblockDatesResponse {
+        guard let safeListingID = Self.sanitizePathIdentifier(listingID) else {
+            throw CalendarError.invalidResponse
+        }
+
+        let queryItems = [
+            URLQueryItem(name: "start_date", value: startDate),
+            URLQueryItem(name: "end_date", value: endDate),
+        ]
+
+        return try await sendCalendarRequest(
+            path: "/api/v1/host/listings/\(safeListingID)/calendar/blocked-dates",
+            queryItems: queryItems,
+            method: "DELETE",
+            bearerToken: bearerToken,
+            expectedStatusCodes: [200]
+        )
+    }
+
+    private func sendCalendarRequest<Body: Encodable, Response: Decodable>(
+        path: String,
+        queryItems: [URLQueryItem] = [],
+        method: String,
+        body: Body,
+        bearerToken: String,
+        expectedStatusCodes: Set<Int>
+    ) async throws -> Response {
+        let encodedBody: Data
+        do {
+            encodedBody = try JSONEncoder().encode(body)
+        } catch {
+            throw CalendarError.invalidResponse
+        }
+
+        return try await sendCalendarRequest(
+            path: path,
+            queryItems: queryItems,
+            method: method,
+            bodyData: encodedBody,
+            bearerToken: bearerToken,
+            expectedStatusCodes: expectedStatusCodes
+        )
+    }
+
+    private func sendCalendarRequest<Response: Decodable>(
+        path: String,
+        queryItems: [URLQueryItem] = [],
+        method: String,
+        bodyData: Data? = nil,
+        bearerToken: String,
+        expectedStatusCodes: Set<Int>
+    ) async throws -> Response {
+        guard let endpointURL = makeEndpointURL(path: path, queryItems: queryItems) else {
+            throw CalendarError.invalidResponse
+        }
+
+        var request = URLRequest(url: endpointURL)
+        request.httpMethod = method
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        // Native clients authenticate strictly via Bearer tokens, never URLSession cookies.
+        request.httpShouldHandleCookies = false
+
+        if let bodyData {
+            request.httpBody = bodyData
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
+
+        let trimmedToken = bearerToken.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedToken.isEmpty,
+            !trimmedToken.contains("\r"),
+            !trimmedToken.contains("\n")
+        else {
+            throw CalendarError.invalidResponse
+        }
+        request.setValue("Bearer \(trimmedToken)", forHTTPHeaderField: "Authorization")
+
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await dataLoader(request)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch let urlError as URLError where urlError.code == .cancelled {
+            throw CancellationError()
+        } catch {
+            throw CalendarError.networkUnavailable
+        }
+
+        guard let httpResponse = response as? HTTPURLResponse else {
+            throw CalendarError.invalidResponse
+        }
+
+        let decoder = JSONDecoder()
+
+        if expectedStatusCodes.contains(httpResponse.statusCode) {
+            guard let decoded = try? decoder.decode(Response.self, from: data) else {
+                throw CalendarError.invalidResponse
+            }
+            return decoded
+        }
+
+        if let envelope = try? decoder.decode(AuthErrorEnvelope.self, from: data),
+            !envelope.error.code.isEmpty,
+            !envelope.error.message.isEmpty
+        {
+            let fieldErrors = Self.extractFieldErrors(
+                details: envelope.error.details,
+                fallbackMessage: envelope.error.message
+            )
+            let conflictingDates = Self.extractConflictingDates(details: envelope.error.details)
+            throw CalendarError.serverError(
+                statusCode: httpResponse.statusCode,
+                code: envelope.error.code,
+                message: envelope.error.message,
+                fieldErrors: fieldErrors,
+                conflictingDates: conflictingDates
+            )
+        }
+
+        throw CalendarError.invalidResponse
+    }
+
     private func sendListingRequest<Body: Encodable, Response: Decodable>(
         path: String,
         method: String,
@@ -636,7 +810,10 @@ public final class APIClient: Sendable {
         throw AuthError.invalidResponse
     }
 
-    private func makeEndpointURL(path: String) -> URL? {
+    private func makeEndpointURL(
+        path: String,
+        queryItems: [URLQueryItem] = []
+    ) -> URL? {
         guard var components = URLComponents(url: baseURL, resolvingAgainstBaseURL: false),
             let scheme = components.scheme?.lowercased(),
             scheme == "http" || scheme == "https",
@@ -649,7 +826,7 @@ public final class APIClient: Sendable {
         let cleanedBasePath = Self.trimTrailingSlashes(components.path)
         let normalizedPath = path.hasPrefix("/") ? path : "/\(path)"
         components.path = "\(cleanedBasePath)\(normalizedPath)"
-        components.query = nil
+        components.queryItems = queryItems.isEmpty ? nil : queryItems
         components.fragment = nil
         return components.url
     }
@@ -699,7 +876,23 @@ public final class APIClient: Sendable {
         return result
     }
 
-    private static func validatePathIdentifier(_ rawID: String) throws -> String {
+    private static func extractConflictingDates(details: AuthErrorDetails?) -> [String] {
+        guard let rawDates = details?.conflictingDates else {
+            return []
+        }
+
+        var seen: Set<String> = []
+        var result: [String] = []
+        for date in rawDates {
+            let trimmed = date.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty, seen.insert(trimmed).inserted {
+                result.append(trimmed)
+            }
+        }
+        return result
+    }
+
+    private static func sanitizePathIdentifier(_ rawID: String) -> String? {
         let trimmed = rawID.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty,
             trimmed.unicodeScalars.allSatisfy({ scalar in
@@ -711,9 +904,16 @@ public final class APIClient: Sendable {
                 }
             })
         else {
-            throw ListingError.invalidResponse
+            return nil
         }
         return trimmed
+    }
+
+    private static func validatePathIdentifier(_ rawID: String) throws -> String {
+        guard let sanitized = sanitizePathIdentifier(rawID) else {
+            throw ListingError.invalidResponse
+        }
+        return sanitized
     }
 
     private static func trimTrailingSlashes(_ path: String) -> String {
