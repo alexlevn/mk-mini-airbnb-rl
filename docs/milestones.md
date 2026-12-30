@@ -26,7 +26,7 @@ Stages of the automated build pipeline for this project.
 | B07 | runner | Build: Booking requests & guest trips | ✅ | 12 tasks |
 | P08 | agent | Plan: Host approval, overlap prevention & auto-expiry | ✅ |  |
 | B08 | runner | Build: Host approval, overlap prevention & auto-expiry | ✅ | 12 tasks |
-| P09 | agent | Plan: Booking management, cancellation & completion | 🔲 |   |
+| P09 | agent | Plan: Booking management, cancellation & completion | ⏳ | attempt 1 |
 | B09 | runner | Build: Booking management, cancellation & completion | 🔲 |   |
 | P10 | agent | Plan: Guest-Host messaging | 🔲 |   |
 | B10 | runner | Build: Guest-Host messaging | 🔲 |   |
