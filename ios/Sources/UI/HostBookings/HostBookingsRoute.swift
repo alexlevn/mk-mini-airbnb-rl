@@ -7,15 +7,21 @@ struct HostBookingsRoute<Header: View>: View {
     @State private var pendingAction: PendingHostBookingsAction?
     @State private var nextActionID = 0
 
+    private let conversationRepository: any ConversationRepository
+    private let onOpenConversation: (ConversationSummary) -> Void
     @ViewBuilder private let header: () -> Header
 
     init(
         hostBookingRepository: any HostBookingRepository,
+        conversationRepository: any ConversationRepository,
+        onOpenConversation: @escaping (ConversationSummary) -> Void,
         @ViewBuilder header: @escaping () -> Header
     ) {
         _viewModel = State(
             initialValue: HostBookingsViewModel(repository: hostBookingRepository)
         )
+        self.conversationRepository = conversationRepository
+        self.onOpenConversation = onOpenConversation
         self.header = header
     }
 
@@ -69,7 +75,16 @@ struct HostBookingsRoute<Header: View>: View {
             onRetry: {
                 enqueue(.retry)
             },
-            header: header
+            header: header,
+            messageAction: { bookingID in
+                MessageLaunchButton(
+                    title: "Message Guest",
+                    conversationRepository: conversationRepository,
+                    listingID: nil,
+                    bookingID: bookingID,
+                    onConversationOpened: onOpenConversation
+                )
+            }
         )
         .task {
             await viewModel.loadInitialIfNeeded()

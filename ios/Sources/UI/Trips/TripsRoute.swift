@@ -18,25 +18,31 @@ struct TripsRoute<Header: View>: View {
     @Binding private var navigationPath: [TripsDestination]
 
     private let bookingRepository: any BookingRepository
+    private let conversationRepository: any ConversationRepository
     private let createdBookingEvent: GuestBookingDetail?
     private let onConsumeCreatedBooking: () -> Void
     private let onExploreStays: () -> Void
+    private let onOpenConversation: (ConversationSummary) -> Void
     @ViewBuilder private let header: () -> Header
 
     init(
         bookingRepository: any BookingRepository,
+        conversationRepository: any ConversationRepository,
         navigationPath: Binding<[TripsDestination]>,
         createdBookingEvent: GuestBookingDetail?,
         onConsumeCreatedBooking: @escaping () -> Void,
         onExploreStays: @escaping () -> Void,
+        onOpenConversation: @escaping (ConversationSummary) -> Void,
         @ViewBuilder header: @escaping () -> Header
     ) {
         _viewModel = State(initialValue: TripsViewModel(repository: bookingRepository))
         _navigationPath = navigationPath
         self.bookingRepository = bookingRepository
+        self.conversationRepository = conversationRepository
         self.createdBookingEvent = createdBookingEvent
         self.onConsumeCreatedBooking = onConsumeCreatedBooking
         self.onExploreStays = onExploreStays
+        self.onOpenConversation = onOpenConversation
         self.header = header
     }
 
@@ -91,11 +97,13 @@ struct TripsRoute<Header: View>: View {
                 TripDetailRoute(
                     bookingID: bookingID,
                     repository: bookingRepository,
+                    conversationRepository: conversationRepository,
                     initialBooking: initialBooking,
                     justCreated: justCreated,
                     onBookingUpdated: { updatedBooking in
                         viewModel.prependOrUpdate(from: updatedBooking)
-                    }
+                    },
+                    onOpenConversation: onOpenConversation
                 )
                 // Force a fresh TripDetailViewModel when tripsPath swaps to another booking ID.
                 .id(bookingID)

@@ -7,15 +7,19 @@ struct TripDetailRoute: View {
     @State private var pendingAction: PendingTripDetailAction?
     @State private var nextActionID = 0
 
+    private let conversationRepository: any ConversationRepository
     private let justCreated: Bool
     private let onBookingUpdated: (GuestBookingDetail) -> Void
+    private let onOpenConversation: (ConversationSummary) -> Void
 
     init(
         bookingID: String,
         repository: any BookingRepository,
+        conversationRepository: any ConversationRepository,
         initialBooking: GuestBookingDetail? = nil,
         justCreated: Bool = false,
-        onBookingUpdated: @escaping (GuestBookingDetail) -> Void = { _ in }
+        onBookingUpdated: @escaping (GuestBookingDetail) -> Void = { _ in },
+        onOpenConversation: @escaping (ConversationSummary) -> Void
     ) {
         _viewModel = State(
             initialValue: TripDetailViewModel(
@@ -24,8 +28,10 @@ struct TripDetailRoute: View {
                 initialBooking: initialBooking
             )
         )
+        self.conversationRepository = conversationRepository
         self.justCreated = justCreated
         self.onBookingUpdated = onBookingUpdated
+        self.onOpenConversation = onOpenConversation
     }
 
     var body: some View {
@@ -52,6 +58,17 @@ struct TripDetailRoute: View {
             },
             onRetryCancel: {
                 enqueue(.retryCancel)
+            },
+            hostAction: {
+                if let booking = viewModel.booking {
+                    MessageLaunchButton(
+                        title: "Message Host",
+                        conversationRepository: conversationRepository,
+                        listingID: nil,
+                        bookingID: booking.id,
+                        onConversationOpened: onOpenConversation
+                    )
+                }
             }
         )
         .task(id: viewModel.bookingID) {

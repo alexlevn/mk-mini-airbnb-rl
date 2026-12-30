@@ -199,7 +199,7 @@ struct TripDetailScreenState: Equatable {
     }
 }
 
-struct TripDetailScreen: View {
+struct TripDetailScreen<HostAction: View>: View {
     let state: TripDetailScreenState
     @Binding var cancelReasonInput: String
     let onRefresh: () async -> Void
@@ -208,6 +208,7 @@ struct TripDetailScreen: View {
     let onDismissCancel: () -> Void
     let onSubmitCancel: () -> Void
     let onRetryCancel: () -> Void
+    @ViewBuilder let hostAction: () -> HostAction
 
     @FocusState private var isCancelReasonFocused: Bool
 
@@ -332,7 +333,8 @@ struct TripDetailScreen: View {
 
         TripDetailHostCard(
             hostName: content.hostName,
-            hostAvatarURL: content.hostAvatarURL
+            hostAvatarURL: content.hostAvatarURL,
+            action: hostAction
         )
         TripDetailItineraryCard(
             checkInLabel: content.checkInLabel,
@@ -382,6 +384,29 @@ struct TripDetailScreen: View {
                 onBeginCancel: onBeginCancel
             )
         }
+    }
+}
+
+extension TripDetailScreen where HostAction == EmptyView {
+    init(
+        state: TripDetailScreenState,
+        cancelReasonInput: Binding<String>,
+        onRefresh: @escaping () async -> Void,
+        onRetry: @escaping () -> Void,
+        onBeginCancel: @escaping () -> Void,
+        onDismissCancel: @escaping () -> Void,
+        onSubmitCancel: @escaping () -> Void,
+        onRetryCancel: @escaping () -> Void
+    ) {
+        self.state = state
+        _cancelReasonInput = cancelReasonInput
+        self.onRefresh = onRefresh
+        self.onRetry = onRetry
+        self.onBeginCancel = onBeginCancel
+        self.onDismissCancel = onDismissCancel
+        self.onSubmitCancel = onSubmitCancel
+        self.onRetryCancel = onRetryCancel
+        self.hostAction = { EmptyView() }
     }
 }
 
@@ -711,34 +736,39 @@ private struct TripDetailUnlockedAddressCard: View {
     }
 }
 
-private struct TripDetailHostCard: View {
+private struct TripDetailHostCard<Action: View>: View {
     let hostName: String
     let hostAvatarURL: URL?
+    @ViewBuilder let action: () -> Action
 
     var body: some View {
         AuthCard {
-            HStack(alignment: .center, spacing: 12) {
-                UserAvatarView(
-                    fullName: hostName,
-                    avatarURL: hostAvatarURL,
-                    size: 48
-                )
-                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(alignment: .center, spacing: 12) {
+                    UserAvatarView(
+                        fullName: hostName,
+                        avatarURL: hostAvatarURL,
+                        size: 48
+                    )
+                    .accessibilityHidden(true)
 
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Hosted by")
-                        .font(AppTheme.Fonts.metricLabel)
-                        .foregroundStyle(AppTheme.Colors.secondaryText)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Hosted by")
+                            .font(AppTheme.Fonts.metricLabel)
+                            .foregroundStyle(AppTheme.Colors.secondaryText)
 
-                    Text(hostName)
-                        .font(AppTheme.Fonts.cardTitle)
-                        .foregroundStyle(AppTheme.Colors.primaryText)
-                        .fixedSize(horizontal: false, vertical: true)
+                        Text(hostName)
+                            .font(AppTheme.Fonts.cardTitle)
+                            .foregroundStyle(AppTheme.Colors.primaryText)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+
+                    Spacer(minLength: 0)
                 }
+                .accessibilityElement(children: .combine)
 
-                Spacer(minLength: 0)
+                action()
             }
-            .accessibilityElement(children: .combine)
         }
     }
 }

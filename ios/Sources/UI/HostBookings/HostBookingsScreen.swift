@@ -123,7 +123,7 @@ struct HostBookingsScreenState: Equatable {
     }
 }
 
-struct HostBookingsScreen<Header: View>: View {
+struct HostBookingsScreen<Header: View, MessageAction: View>: View {
     let state: HostBookingsScreenState
     @Binding var declineReasonInput: String
     @Binding var cancelReasonInput: String
@@ -138,6 +138,7 @@ struct HostBookingsScreen<Header: View>: View {
     let onRefresh: () async -> Void
     let onRetry: () -> Void
     @ViewBuilder let header: () -> Header
+    @ViewBuilder let messageAction: (String) -> MessageAction
 
     @FocusState private var isDeclineReasonFocused: Bool
     @FocusState private var isCancelReasonFocused: Bool
@@ -272,13 +273,14 @@ struct HostBookingsScreen<Header: View>: View {
                 onSubmitCancel: {
                     clearKeyboardFocus()
                     onSubmitCancel()
-                }
+                },
+                messageAction: messageAction
             )
         }
     }
 }
 
-extension HostBookingsScreen where Header == EmptyView {
+extension HostBookingsScreen where Header == EmptyView, MessageAction == EmptyView {
     init(
         state: HostBookingsScreenState,
         declineReasonInput: Binding<String>,
@@ -308,6 +310,7 @@ extension HostBookingsScreen where Header == EmptyView {
         self.onRefresh = onRefresh
         self.onRetry = onRetry
         self.header = { EmptyView() }
+        self.messageAction = { _ in EmptyView() }
     }
 }
 
@@ -506,7 +509,7 @@ private struct HostBookingsFilteredEmptyCard: View {
 
 // MARK: - Booking List & Cards
 
-private struct HostBookingsListSection: View {
+private struct HostBookingsListSection<MessageAction: View>: View {
     let items: [HostBookingCardItem]
     @Binding var declineReasonInput: String
     @Binding var cancelReasonInput: String
@@ -522,6 +525,7 @@ private struct HostBookingsListSection: View {
     let onBeginCancel: (String) -> Void
     let onCancelCancellation: () -> Void
     let onSubmitCancel: () -> Void
+    @ViewBuilder let messageAction: (String) -> MessageAction
 
     var body: some View {
         LazyVStack(alignment: .leading, spacing: 14) {
@@ -541,14 +545,15 @@ private struct HostBookingsListSection: View {
                     onSubmitDecline: onSubmitDecline,
                     onBeginCancel: { onBeginCancel(item.id) },
                     onCancelCancellation: onCancelCancellation,
-                    onSubmitCancel: onSubmitCancel
+                    onSubmitCancel: onSubmitCancel,
+                    messageAction: { messageAction(item.id) }
                 )
             }
         }
     }
 }
 
-private struct HostBookingCard: View {
+private struct HostBookingCard<MessageAction: View>: View {
     let item: HostBookingCardItem
     @Binding var declineReasonInput: String
     @Binding var cancelReasonInput: String
@@ -564,6 +569,7 @@ private struct HostBookingCard: View {
     let onBeginCancel: () -> Void
     let onCancelCancellation: () -> Void
     let onSubmitCancel: () -> Void
+    @ViewBuilder let messageAction: () -> MessageAction
 
     var body: some View {
         AuthCard {
@@ -581,7 +587,8 @@ private struct HostBookingCard: View {
 
             HostBookingGuestRow(
                 guestName: item.guestName,
-                guestAvatarURL: item.guestAvatarURL
+                guestAvatarURL: item.guestAvatarURL,
+                action: messageAction
             )
 
             HostBookingStayDetails(
@@ -725,30 +732,38 @@ private struct OverlappingDatesBadge: View {
     }
 }
 
-private struct HostBookingGuestRow: View {
+private struct HostBookingGuestRow<Action: View>: View {
     let guestName: String
     let guestAvatarURL: URL?
+    @ViewBuilder let action: () -> Action
 
     var body: some View {
-        HStack(alignment: .center, spacing: 12) {
-            UserAvatarView(
-                fullName: guestName,
-                avatarURL: guestAvatarURL,
-                size: 40
-            )
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .center, spacing: 12) {
+                UserAvatarView(
+                    fullName: guestName,
+                    avatarURL: guestAvatarURL,
+                    size: 40
+                )
+                .accessibilityHidden(true)
 
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Guest")
-                    .font(AppTheme.Fonts.metricLabel)
-                    .foregroundStyle(AppTheme.Colors.secondaryText)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Guest")
+                        .font(AppTheme.Fonts.metricLabel)
+                        .foregroundStyle(AppTheme.Colors.secondaryText)
 
-                Text(guestName)
-                    .font(AppTheme.Fonts.metricValue)
-                    .foregroundStyle(AppTheme.Colors.primaryText)
-                    .fixedSize(horizontal: false, vertical: true)
+                    Text(guestName)
+                        .font(AppTheme.Fonts.metricValue)
+                        .foregroundStyle(AppTheme.Colors.primaryText)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                Spacer(minLength: 0)
             }
+            .accessibilityElement(children: .combine)
+
+            action()
         }
-        .accessibilityElement(children: .combine)
     }
 }
 

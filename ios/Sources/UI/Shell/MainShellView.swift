@@ -186,6 +186,7 @@ struct MainShellView: View {
         NavigationStack(path: $tripsPath) {
             TripsRoute(
                 bookingRepository: bookingRepository,
+                conversationRepository: conversationRepository,
                 navigationPath: $tripsPath,
                 createdBookingEvent: latestCreatedBooking,
                 onConsumeCreatedBooking: {
@@ -194,6 +195,7 @@ struct MainShellView: View {
                 onExploreStays: {
                     selectedTab = .explore
                 },
+                onOpenConversation: openConversation,
                 header: {
                     ShellFeedbackSection(
                         bannerError: profileViewModel.bannerError,
@@ -260,6 +262,8 @@ struct MainShellView: View {
         NavigationStack {
             HostBookingsRoute(
                 hostBookingRepository: hostBookingRepository,
+                conversationRepository: conversationRepository,
+                onOpenConversation: openConversation,
                 header: {
                     ShellFeedbackSection(
                         bannerError: profileViewModel.bannerError,
