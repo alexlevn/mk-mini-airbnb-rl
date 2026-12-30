@@ -6,16 +6,19 @@ import com.miniairbnb.app.domain.BookingResult
 import com.miniairbnb.app.domain.BookingStatus
 import com.miniairbnb.app.domain.BookingStatusGroup
 import com.miniairbnb.app.domain.CancelBookingPreview
+import com.miniairbnb.app.domain.CancelPenaltyType
 import com.miniairbnb.app.domain.CancellationPolicy
 import com.miniairbnb.app.domain.CreateBookingRequest
 import com.miniairbnb.app.domain.GuestBookingDetail
 import com.miniairbnb.app.domain.GuestBookingSummary
+import com.miniairbnb.app.domain.MAX_CANCEL_REASON_LENGTH
 import com.miniairbnb.app.domain.MAX_GUEST_NOTE_LENGTH
 import com.miniairbnb.app.domain.PropertyType
 import com.miniairbnb.app.domain.PublicListingHost
 import com.miniairbnb.app.domain.resolveMediaUrl as resolveDomainMediaUrl
 import com.miniairbnb.app.ui.trips.BookingRequestViewModel
 import com.miniairbnb.app.ui.trips.TripDetailViewModel
+import com.miniairbnb.app.ui.trips.TripsFilter
 import com.miniairbnb.app.ui.trips.TripsViewModel
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -588,6 +591,406 @@ class BookingViewModelsTest {
         assertEquals("2027-06-08T16:00:00.000Z", confirmedBooking.confirmedAt)
     }
 
+    @Test
+    fun `trips computes counts and filters across all five status groups`() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val pendingTrip = sampleSummary(id = "330e8400-e29b-41d4-a716-446655440011", status = BookingStatus.PENDING)
+        val upcomingTrip = sampleSummary(id = "330e8400-e29b-41d4-a716-446655440012", status = BookingStatus.CONFIRMED)
+        val completedTrip = sampleSummary(id = "330e8400-e29b-41d4-a716-446655440013", status = BookingStatus.COMPLETED)
+        val guestCancelledTrip = sampleSummary(
+            id = "330e8400-e29b-41d4-a716-446655440014",
+            status = BookingStatus.CANCELLED_BY_GUEST
+        )
+        val hostCancelledTrip = sampleSummary(
+            id = "330e8400-e29b-41d4-a716-446655440015",
+            status = BookingStatus.CANCELLED_BY_HOST
+        )
+        val declinedTrip = sampleSummary(id = "330e8400-e29b-41d4-a716-446655440016", status = BookingStatus.DECLINED)
+        val expiredTrip = sampleSummary(id = "330e8400-e29b-41d4-a716-446655440017", status = BookingStatus.EXPIRED)
+        val allTrips = listOf(
+            pendingTrip,
+            upcomingTrip,
+            completedTrip,
+            guestCancelledTrip,
+            hostCancelledTrip,
+            declinedTrip,
+            expiredTrip
+        )
+        val repository = FakeBookingRepository(
+            tripsResponses = ArrayDeque(listOf(BookingResult.Success(allTrips)))
+        )
+        val viewModel = TripsViewModel(repository = repository, dispatcher = dispatcher)
+
+        viewModel.loadInitialIfNeeded()
+        advanceUntilIdle()
+
+        val initialState = viewModel.uiState.value
+        assertEquals(TripsFilter.ALL, initialState.selectedFilter)
+        assertEquals(7, initialState.filteredTrips.size)
+        assertEquals(1, initialState.pendingCount)
+        assertEquals(1, initialState.upcomingCount)
+        assertEquals(1, initialState.completedCount)
+        assertEquals(4, initialState.cancelledCount)
+
+        viewModel.selectFilter(TripsFilter.PENDING)
+        assertEquals(listOf(pendingTrip.id), viewModel.uiState.value.filteredTrips.map { it.id })
+
+        viewModel.selectFilter(TripsFilter.UPCOMING)
+        assertEquals(listOf(upcomingTrip.id), viewModel.uiState.value.filteredTrips.map { it.id })
+
+        viewModel.selectFilter(TripsFilter.COMPLETED)
+        assertEquals(listOf(completedTrip.id), viewModel.uiState.value.filteredTrips.map { it.id })
+
+        viewModel.selectFilter(TripsFilter.CANCELLED)
+        assertEquals(
+            listOf(guestCancelledTrip.id, hostCancelledTrip.id, declinedTrip.id, expiredTrip.id),
+            viewModel.uiState.value.filteredTrips.map { it.id }
+        )
+
+        viewModel.selectFilter(TripsFilter.ALL)
+        assertEquals(7, viewModel.uiState.value.filteredTrips.size)
+    }
+
+    @Test
+    fun `trip detail previews cancellation, validates reason, prevents duplicate submit, and cancels booking`() =
+        runTest {
+            val dispatcher = StandardTestDispatcher(testScheduler)
+            val confirmedDetail = sampleDetail(
+                id = bookingId,
+                status = BookingStatus.CONFIRMED,
+                confirmedAt = "2027-06-08T16:00:00.000Z",
+                fullAddress = "123 Marina Blvd, Apt 4B, San Francisco, CA",
+                checkInInstructions = "Smart lock code 4829#."
+            )
+            val latePreview = sampleCancelPreview(
+                status = BookingStatus.CONFIRMED,
+                policy = CancellationPolicy.MODERATE,
+                penaltyType = CancelPenaltyType.LATE_CANCEL,
+                penaltyCents = 20250L
+            )
+            val cancelledDetail = confirmedDetail.copy(
+                status = BookingStatus.CANCELLED_BY_GUEST,
+                cancelReason = "Flight rescheduled.",
+                cancelPenaltyType = CancelPenaltyType.LATE_CANCEL,
+                cancelPenaltyCents = 20250L,
+                cancelledAt = "2027-06-09T12:00:00.000Z",
+                fullAddress = null,
+                checkInInstructions = null
+            )
+            val cancelDeferred = CompletableDeferred<BookingResult<GuestBookingDetail>>()
+            val repository = FakeBookingRepository(
+                cancelPreviewResponses = ArrayDeque(listOf(BookingResult.Success(latePreview))),
+                onCancelGuestBooking = { _, _ -> cancelDeferred.await() }
+            )
+            val viewModel = TripDetailViewModel(
+                bookingId = bookingId,
+                repository = repository,
+                initialBooking = confirmedDetail,
+                dispatcher = dispatcher
+            )
+
+            assertTrue(viewModel.uiState.value.canCancelBooking)
+            // Submit before loading preview is ignored.
+            viewModel.submitCancel()
+            runCurrent()
+            assertTrue(repository.cancelRequests.isEmpty())
+
+            viewModel.beginCancel()
+            advanceUntilIdle()
+
+            val previewState = viewModel.uiState.value
+            assertTrue(previewState.isCancelSectionVisible)
+            assertFalse(previewState.isLoadingCancelPreview)
+            assertEquals(latePreview, previewState.cancelPreview)
+            assertEquals(listOf(bookingId), repository.cancelPreviewRequestedIds)
+
+            // Reason over 500 chars and NUL byte fail client validation.
+            viewModel.onCancelReasonChanged("a".repeat(MAX_CANCEL_REASON_LENGTH + 1))
+            viewModel.submitCancel()
+            assertTrue(viewModel.uiState.value.cancelValidationError?.contains("$MAX_CANCEL_REASON_LENGTH") == true)
+            assertTrue(repository.cancelRequests.isEmpty())
+
+            viewModel.onCancelReasonChanged("Bad\u0000reason")
+            assertNull(viewModel.uiState.value.cancelValidationError)
+            viewModel.submitCancel()
+            assertNotNull(viewModel.uiState.value.cancelValidationError)
+            assertTrue(repository.cancelRequests.isEmpty())
+
+            // Trimmed reason submits once; duplicate submit and refresh while submitting are ignored.
+            viewModel.onCancelReasonChanged("  Flight rescheduled.  ")
+            viewModel.submitCancel()
+            runCurrent()
+
+            assertTrue(viewModel.uiState.value.isSubmittingCancel)
+            assertEquals(listOf(bookingId to "Flight rescheduled."), repository.cancelRequests)
+
+            viewModel.submitCancel()
+            viewModel.refresh()
+            viewModel.dismissCancel()
+            runCurrent()
+            assertEquals(1, repository.cancelRequests.size)
+            assertTrue(repository.detailRequestedIds.isEmpty())
+
+            cancelDeferred.complete(BookingResult.Success(cancelledDetail))
+            advanceUntilIdle()
+
+            val finalState = viewModel.uiState.value
+            assertFalse(finalState.isSubmittingCancel)
+            assertFalse(finalState.isCancelSectionVisible)
+            assertNull(finalState.cancelPreview)
+            assertEquals("", finalState.cancelReasonInput)
+            assertFalse(finalState.canCancelBooking)
+            assertEquals(cancelledDetail, finalState.booking)
+            assertFalse(requireNotNull(finalState.booking).hasUnlockedAddress)
+            assertEquals(
+                "Booking cancelled. Late cancellation · $202.50 reference fee.",
+                finalState.infoMessage
+            )
+        }
+
+    @Test
+    fun `trip detail cancels pending booking with blank reason as null and drops stale preview on refresh`() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val pendingDetail = sampleDetail(id = bookingId, status = BookingStatus.PENDING)
+        val pendingPreview = sampleCancelPreview(
+            status = BookingStatus.PENDING,
+            policy = CancellationPolicy.STRICT,
+            penaltyType = CancelPenaltyType.FREE_CANCEL,
+            penaltyCents = 0L,
+            freeCancelDeadline = null
+        )
+        val cancelledPending = pendingDetail.copy(
+            status = BookingStatus.CANCELLED_BY_GUEST,
+            cancelReason = null,
+            cancelPenaltyType = CancelPenaltyType.FREE_CANCEL,
+            cancelPenaltyCents = 0L,
+            cancelledAt = "2027-06-08T15:00:00.000Z"
+        )
+        val repository = FakeBookingRepository(
+            detailResponses = ArrayDeque(listOf(BookingResult.Success(pendingDetail))),
+            cancelPreviewResponses = ArrayDeque(
+                listOf(
+                    BookingResult.Success(pendingPreview),
+                    BookingResult.Success(pendingPreview)
+                )
+            ),
+            cancelResponses = ArrayDeque(listOf(BookingResult.Success(cancelledPending)))
+        )
+        val viewModel = TripDetailViewModel(
+            bookingId = bookingId,
+            repository = repository,
+            initialBooking = pendingDetail,
+            dispatcher = dispatcher
+        )
+
+        // Refresh drops cached cancel preview so UTC deadlines are always re-evaluated.
+        viewModel.beginCancel()
+        advanceUntilIdle()
+        assertEquals(pendingPreview, viewModel.uiState.value.cancelPreview)
+
+        viewModel.refresh()
+        advanceUntilIdle()
+        assertFalse(viewModel.uiState.value.isCancelSectionVisible)
+        assertNull(viewModel.uiState.value.cancelPreview)
+
+        // Re-open preview and cancel with whitespace-only reason (sent as null).
+        viewModel.beginCancel()
+        advanceUntilIdle()
+        viewModel.onCancelReasonChanged("   ")
+        viewModel.submitCancel()
+        advanceUntilIdle()
+
+        assertEquals(listOf(bookingId to null), repository.cancelRequests)
+        assertEquals(BookingStatus.CANCELLED_BY_GUEST, viewModel.uiState.value.booking?.status)
+        assertEquals(
+            "Booking cancelled. Free cancellation · $0 reference fee.",
+            viewModel.uiState.value.infoMessage
+        )
+    }
+
+    @Test
+    fun `trip detail handles cancel 409 conflict with auto-refresh and preserves error banner`() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val pendingDetail = sampleDetail(id = bookingId, status = BookingStatus.PENDING)
+        val expiredDetail = pendingDetail.copy(status = BookingStatus.EXPIRED)
+        val pendingPreview = sampleCancelPreview(
+            status = BookingStatus.PENDING,
+            penaltyType = CancelPenaltyType.FREE_CANCEL,
+            penaltyCents = 0L
+        )
+        val repository = FakeBookingRepository(
+            detailResponses = ArrayDeque(
+                listOf(
+                    BookingResult.Success(expiredDetail),
+                    BookingResult.NetworkError()
+                )
+            ),
+            cancelPreviewResponses = ArrayDeque(
+                listOf(
+                    BookingResult.Conflict(
+                        message = "This booking request has expired.",
+                        code = TripDetailViewModel.BOOKING_EXPIRED_CODE
+                    ),
+                    BookingResult.Success(pendingPreview)
+                )
+            ),
+            cancelResponses = ArrayDeque(
+                listOf(
+                    BookingResult.Conflict(
+                        message = "",
+                        code = TripDetailViewModel.BOOKING_INVALID_STATE_CODE
+                    )
+                )
+            )
+        )
+        val previewConflictVm = TripDetailViewModel(
+            bookingId = bookingId,
+            repository = repository,
+            initialBooking = pendingDetail,
+            dispatcher = dispatcher
+        )
+
+        // 409 on preview closes composer, reloads detail to EXPIRED, and preserves cancelBannerError.
+        previewConflictVm.beginCancel()
+        advanceUntilIdle()
+
+        val afterPreviewConflict = previewConflictVm.uiState.value
+        assertFalse(afterPreviewConflict.isCancelSectionVisible)
+        assertNull(afterPreviewConflict.cancelPreview)
+        assertEquals(BookingStatus.EXPIRED, afterPreviewConflict.booking?.status)
+        assertFalse(afterPreviewConflict.canCancelBooking)
+        assertEquals("This booking request has expired.", afterPreviewConflict.cancelBannerError)
+        assertFalse(afterPreviewConflict.canRetryCancel)
+        assertEquals(listOf(bookingId), repository.detailRequestedIds)
+
+        // 409 on submit preserves fallback conflict banner even when follow-up reload fails.
+        val submitConflictVm = TripDetailViewModel(
+            bookingId = bookingId,
+            repository = repository,
+            initialBooking = pendingDetail,
+            dispatcher = dispatcher
+        )
+        submitConflictVm.beginCancel()
+        advanceUntilIdle()
+        submitConflictVm.submitCancel()
+        advanceUntilIdle()
+
+        val afterSubmitConflict = submitConflictVm.uiState.value
+        assertFalse(afterSubmitConflict.isCancelSectionVisible)
+        assertEquals(TripDetailViewModel.BOOKING_INVALID_STATE_MESSAGE, afterSubmitConflict.cancelBannerError)
+        assertFalse(afterSubmitConflict.canRetryCancel)
+        assertEquals(2, repository.detailRequestedIds.size)
+    }
+
+    @Test
+    fun `trip detail supports cancel preview and submit network retry, field errors, and dismiss cleanup`() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val confirmedDetail = sampleDetail(id = bookingId, status = BookingStatus.CONFIRMED)
+        val preview = sampleCancelPreview(
+            status = BookingStatus.CONFIRMED,
+            penaltyType = CancelPenaltyType.FREE_CANCEL,
+            penaltyCents = 0L
+        )
+        val cancelledDetail = confirmedDetail.copy(
+            status = BookingStatus.CANCELLED_BY_GUEST,
+            cancelReason = "Change of plans",
+            cancelPenaltyType = CancelPenaltyType.FREE_CANCEL,
+            cancelPenaltyCents = 0L,
+            cancelledAt = "2027-06-08T17:00:00.000Z"
+        )
+        val repository = FakeBookingRepository(
+            cancelPreviewResponses = ArrayDeque(
+                listOf(
+                    BookingResult.NetworkError(),
+                    BookingResult.Success(preview)
+                )
+            ),
+            cancelResponses = ArrayDeque(
+                listOf(
+                    BookingResult.ApiError(
+                        code = "VALIDATION_ERROR",
+                        message = "Invalid input.",
+                        fieldErrors = mapOf("cancel_reason" to "Reason is too long.")
+                    ),
+                    BookingResult.NetworkError(),
+                    BookingResult.NetworkError(),
+                    BookingResult.Success(cancelledDetail)
+                )
+            )
+        )
+        val viewModel = TripDetailViewModel(
+            bookingId = bookingId,
+            repository = repository,
+            initialBooking = confirmedDetail,
+            dispatcher = dispatcher
+        )
+
+        // 1. Preview network failure -> retryCancelAction() retries preview.
+        viewModel.beginCancel()
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.isCancelNetworkError)
+        assertTrue(viewModel.uiState.value.canRetryCancel)
+        assertEquals(TripDetailViewModel.NETWORK_ERROR_MESSAGE, viewModel.uiState.value.cancelBannerError)
+
+        viewModel.retryCancelAction()
+        advanceUntilIdle()
+        assertEquals(preview, viewModel.uiState.value.cancelPreview)
+        assertNull(viewModel.uiState.value.cancelBannerError)
+        assertFalse(viewModel.uiState.value.canRetryCancel)
+
+        // 2. 400 field error maps to cancelValidationError without retry.
+        viewModel.onCancelReasonChanged("Initial reason")
+        viewModel.submitCancel()
+        advanceUntilIdle()
+        assertEquals("Reason is too long.", viewModel.uiState.value.cancelValidationError)
+        assertNull(viewModel.uiState.value.cancelBannerError)
+        assertFalse(viewModel.uiState.value.canRetryCancel)
+
+        // 3. Submit network error -> editing text clears stale retry.
+        viewModel.onCancelReasonChanged("Old reason")
+        viewModel.submitCancel()
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.isCancelNetworkError)
+        assertTrue(viewModel.uiState.value.canRetryCancel)
+
+        viewModel.onCancelReasonChanged("Change of plans")
+        assertFalse(viewModel.uiState.value.canRetryCancel)
+        assertNull(viewModel.uiState.value.cancelBannerError)
+        val callsAfterEdit = repository.cancelRequests.size
+        viewModel.retryCancelAction()
+        advanceUntilIdle()
+        assertEquals(callsAfterEdit, repository.cancelRequests.size)
+
+        // 4. Submit network error -> retryCancelAction() retries with the same reason and succeeds.
+        viewModel.submitCancel()
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.canRetryCancel)
+
+        viewModel.retryCancelAction()
+        advanceUntilIdle()
+        assertEquals(BookingStatus.CANCELLED_BY_GUEST, viewModel.uiState.value.booking?.status)
+        assertEquals("Change of plans", repository.cancelRequests.last().second)
+        assertFalse(viewModel.uiState.value.canRetryCancel)
+
+        // 5. Dismissing cancel flow clears error and preview state.
+        val dismissVm = TripDetailViewModel(
+            bookingId = bookingId,
+            repository = FakeBookingRepository(
+                cancelPreviewResponses = ArrayDeque(listOf(BookingResult.NetworkError()))
+            ),
+            initialBooking = confirmedDetail,
+            dispatcher = dispatcher
+        )
+        dismissVm.beginCancel()
+        advanceUntilIdle()
+        assertTrue(dismissVm.uiState.value.canRetryCancel)
+
+        dismissVm.dismissCancel()
+        assertFalse(dismissVm.uiState.value.isCancelSectionVisible)
+        assertNull(dismissVm.uiState.value.cancelBannerError)
+        assertFalse(dismissVm.uiState.value.canRetryCancel)
+    }
+
     private fun sampleListingSummary(title: String = "Sunny Marina Loft"): BookingListingSummary =
         BookingListingSummary(
             id = listingId,
@@ -664,18 +1067,42 @@ class BookingViewModelsTest {
         checkInInstructions = checkInInstructions
     )
 
+    private fun sampleCancelPreview(
+        status: BookingStatus = BookingStatus.CONFIRMED,
+        policy: CancellationPolicy = CancellationPolicy.MODERATE,
+        penaltyType: CancelPenaltyType = CancelPenaltyType.FREE_CANCEL,
+        penaltyCents: Long = 0L,
+        freeCancelDeadline: String? = "2027-06-05T00:00:00.000Z"
+    ): CancelBookingPreview = CancelBookingPreview(
+        bookingId = bookingId,
+        status = status,
+        cancellationPolicy = policy,
+        cancelPenaltyType = penaltyType,
+        cancelPenaltyCents = penaltyCents,
+        totalPriceCents = 40500L,
+        nightlyPriceSnapshotCents = 12000L,
+        freeCancelDeadline = freeCancelDeadline,
+        evaluatedAt = "2027-06-04T12:00:00.000Z"
+    )
+
     private class FakeBookingRepository(
         private val createResponses: ArrayDeque<BookingResult<GuestBookingDetail>> = ArrayDeque(),
         private val tripsResponses: ArrayDeque<BookingResult<List<GuestBookingSummary>>> = ArrayDeque(),
         private val detailResponses: ArrayDeque<BookingResult<GuestBookingDetail>> = ArrayDeque(),
+        private val cancelPreviewResponses: ArrayDeque<BookingResult<CancelBookingPreview>> = ArrayDeque(),
+        private val cancelResponses: ArrayDeque<BookingResult<GuestBookingDetail>> = ArrayDeque(),
         private val onCreateBookingRequest: (suspend (CreateBookingRequest) -> BookingResult<GuestBookingDetail>)? =
             null,
         private val onFetchGuestTrips: (suspend () -> BookingResult<List<GuestBookingSummary>>)? = null,
         private val onFetchGuestBookingDetail: (suspend (String) -> BookingResult<GuestBookingDetail>)? = null,
+        private val onFetchCancelPreview: (suspend (String) -> BookingResult<CancelBookingPreview>)? = null,
+        private val onCancelGuestBooking: (suspend (String, String?) -> BookingResult<GuestBookingDetail>)? = null,
         private val apiBaseUrl: String = "http://10.0.2.2:23313"
     ) : BookingRepository {
         val createRequests = mutableListOf<CreateBookingRequest>()
         val detailRequestedIds = mutableListOf<String>()
+        val cancelPreviewRequestedIds = mutableListOf<String>()
+        val cancelRequests = mutableListOf<Pair<String, String?>>()
         var tripsCallCount = 0
             private set
 
@@ -700,10 +1127,16 @@ class BookingViewModelsTest {
             return detailResponses.removeFirstOrNull() ?: BookingResult.NotFound()
         }
 
-        override suspend fun fetchGuestBookingCancelPreview(bookingId: String): BookingResult<CancelBookingPreview> =
-            BookingResult.NotFound()
+        override suspend fun fetchGuestBookingCancelPreview(bookingId: String): BookingResult<CancelBookingPreview> {
+            cancelPreviewRequestedIds.add(bookingId)
+            onFetchCancelPreview?.let { return it(bookingId) }
+            return cancelPreviewResponses.removeFirstOrNull() ?: BookingResult.NotFound()
+        }
 
-        override suspend fun cancelGuestBooking(bookingId: String, reason: String?): BookingResult<GuestBookingDetail> =
-            BookingResult.NetworkError()
+        override suspend fun cancelGuestBooking(bookingId: String, reason: String?): BookingResult<GuestBookingDetail> {
+            cancelRequests.add(bookingId to reason)
+            onCancelGuestBooking?.let { return it(bookingId, reason) }
+            return cancelResponses.removeFirstOrNull() ?: BookingResult.NetworkError()
+        }
     }
 }

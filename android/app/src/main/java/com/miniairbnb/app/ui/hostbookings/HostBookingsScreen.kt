@@ -150,8 +150,9 @@ fun HostBookingsScreen(
                     HostBookingsFilterRow(
                         selectedFilter = uiState.selectedFilter,
                         pendingCount = uiState.pendingCount,
-                        confirmedCount = uiState.confirmedCount,
-                        pastCount = uiState.pastCount,
+                        upcomingCount = uiState.upcomingCount,
+                        completedCount = uiState.completedCount,
+                        cancelledCount = uiState.cancelledCount,
                         isEnabled = !isAnyMutationInFlight,
                         onSelectFilter = { filter ->
                             focusManager.clearFocus()
@@ -284,8 +285,9 @@ private fun HostBookingsHeader(isBusy: Boolean, isRefreshing: Boolean, onRefresh
 private fun HostBookingsFilterRow(
     selectedFilter: HostBookingsFilter,
     pendingCount: Int,
-    confirmedCount: Int,
-    pastCount: Int,
+    upcomingCount: Int,
+    completedCount: Int,
+    cancelledCount: Int,
     isEnabled: Boolean,
     onSelectFilter: (HostBookingsFilter) -> Unit
 ) {
@@ -299,8 +301,9 @@ private fun HostBookingsFilterRow(
             val label = when (filter) {
                 HostBookingsFilter.ALL -> stringResource(R.string.host_bookings_filter_all)
                 HostBookingsFilter.PENDING -> stringResource(R.string.host_bookings_filter_pending, pendingCount)
-                HostBookingsFilter.CONFIRMED -> stringResource(R.string.host_bookings_filter_confirmed, confirmedCount)
-                HostBookingsFilter.PAST -> stringResource(R.string.host_bookings_filter_past, pastCount)
+                HostBookingsFilter.UPCOMING -> stringResource(R.string.host_bookings_filter_upcoming, upcomingCount)
+                HostBookingsFilter.COMPLETED -> stringResource(R.string.host_bookings_filter_completed, completedCount)
+                HostBookingsFilter.CANCELLED -> stringResource(R.string.host_bookings_filter_cancelled, cancelledCount)
             }
 
             FilterChip(
@@ -1080,8 +1083,9 @@ private fun HostBookingCardContainer(modifier: Modifier = Modifier, content: @Co
 private fun filteredEmptyTitleRes(filter: HostBookingsFilter): Int = when (filter) {
     HostBookingsFilter.ALL -> R.string.host_bookings_empty_title
     HostBookingsFilter.PENDING -> R.string.host_bookings_filtered_empty_pending
-    HostBookingsFilter.CONFIRMED -> R.string.host_bookings_filtered_empty_confirmed
-    HostBookingsFilter.PAST -> R.string.host_bookings_filtered_empty_past
+    HostBookingsFilter.UPCOMING -> R.string.host_bookings_filtered_empty_upcoming
+    HostBookingsFilter.COMPLETED -> R.string.host_bookings_filtered_empty_completed
+    HostBookingsFilter.CANCELLED -> R.string.host_bookings_filtered_empty_cancelled
 }
 
 private fun guestAvatarInitials(fullName: String): String {

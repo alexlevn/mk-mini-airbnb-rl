@@ -31,6 +31,12 @@ class TripsViewModel(
 
     fun resolveMediaUrl(path: String?): String? = repository.resolveMediaUrl(path)
 
+    fun selectFilter(filter: TripsFilter) {
+        _uiState.update { state ->
+            state.copy(selectedFilter = filter)
+        }
+    }
+
     fun clearError() {
         val current = _uiState.value
         if (current.isLoading || current.isRefreshing) {

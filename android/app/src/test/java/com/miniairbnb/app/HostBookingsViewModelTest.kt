@@ -8,6 +8,7 @@ import com.miniairbnb.app.domain.BookingStatusGroup
 import com.miniairbnb.app.domain.CancellationPolicy
 import com.miniairbnb.app.domain.ConfirmHostBookingOutcome
 import com.miniairbnb.app.domain.HostBookingDetail
+import com.miniairbnb.app.domain.MAX_CANCEL_REASON_LENGTH
 import com.miniairbnb.app.domain.MAX_DECLINE_REASON_LENGTH
 import com.miniairbnb.app.domain.PropertyType
 import com.miniairbnb.app.domain.PublicListingHost
@@ -37,9 +38,11 @@ class HostBookingsViewModelTest {
     private val bookingDId = "330e8400-e29b-41d4-a716-446655440004"
     private val bookingEId = "330e8400-e29b-41d4-a716-446655440005"
     private val bookingFId = "330e8400-e29b-41d4-a716-446655440006"
+    private val bookingGId = "330e8400-e29b-41d4-a716-446655440007"
+    private val bookingHId = "330e8400-e29b-41d4-a716-446655440008"
 
     @Test
-    fun `initial load populates counts, filters ALL PENDING CONFIRMED PAST, and detects overlapping pending ids`() =
+    fun `initial load populates counts, filters across five status groups, and detects overlapping pending ids`() =
         runTest {
             val dispatcher = StandardTestDispatcher(testScheduler)
             val pendingOverlapA = sampleHostBooking(
@@ -78,12 +81,27 @@ class HostBookingsViewModelTest {
                 status = BookingStatus.CONFIRMED,
                 confirmedAt = "2027-06-09T10:00:00.000Z"
             )
-            val expiredBooking = sampleHostBooking(
+            val completedBooking = sampleHostBooking(
                 id = bookingFId,
+                listingId = listingId,
+                checkIn = "2026-05-01",
+                checkOut = "2026-05-03",
+                status = BookingStatus.COMPLETED,
+                confirmedAt = "2026-04-01T10:00:00.000Z"
+            )
+            val expiredBooking = sampleHostBooking(
+                id = bookingGId,
                 listingId = listingId,
                 checkIn = "2027-07-10",
                 checkOut = "2027-07-12",
                 status = BookingStatus.EXPIRED
+            )
+            val hostCancelledBooking = sampleHostBooking(
+                id = bookingHId,
+                listingId = listingId,
+                checkIn = "2027-09-01",
+                checkOut = "2027-09-03",
+                status = BookingStatus.CANCELLED_BY_HOST
             )
             val allBookings = listOf(
                 pendingOverlapA,
@@ -91,7 +109,9 @@ class HostBookingsViewModelTest {
                 pendingTouching,
                 pendingOtherListing,
                 confirmedBooking,
-                expiredBooking
+                completedBooking,
+                expiredBooking,
+                hostCancelledBooking
             )
             val repository = FakeHostBookingRepository(
                 listResponses = ArrayDeque(listOf(BookingResult.Success(allBookings)))
@@ -106,10 +126,11 @@ class HostBookingsViewModelTest {
             assertFalse(state.isLoading)
             assertEquals(allBookings, state.bookings)
             assertEquals(HostBookingsFilter.ALL, state.selectedFilter)
-            assertEquals(6, state.filteredBookings.size)
+            assertEquals(8, state.filteredBookings.size)
             assertEquals(4, state.pendingCount)
-            assertEquals(1, state.confirmedCount)
-            assertEquals(1, state.pastCount)
+            assertEquals(1, state.upcomingCount)
+            assertEquals(1, state.completedCount)
+            assertEquals(2, state.cancelledCount)
             assertEquals(setOf(bookingAId, bookingBId), state.overlappingPendingIds)
             assertEquals(1, repository.listCallCount)
 
@@ -124,14 +145,17 @@ class HostBookingsViewModelTest {
                 viewModel.uiState.value.filteredBookings.map { it.id }
             )
 
-            viewModel.selectFilter(HostBookingsFilter.CONFIRMED)
+            viewModel.selectFilter(HostBookingsFilter.UPCOMING)
             assertEquals(listOf(bookingEId), viewModel.uiState.value.filteredBookings.map { it.id })
 
-            viewModel.selectFilter(HostBookingsFilter.PAST)
+            viewModel.selectFilter(HostBookingsFilter.COMPLETED)
             assertEquals(listOf(bookingFId), viewModel.uiState.value.filteredBookings.map { it.id })
 
+            viewModel.selectFilter(HostBookingsFilter.CANCELLED)
+            assertEquals(listOf(bookingGId, bookingHId), viewModel.uiState.value.filteredBookings.map { it.id })
+
             viewModel.selectFilter(HostBookingsFilter.ALL)
-            assertEquals(6, viewModel.uiState.value.filteredBookings.size)
+            assertEquals(8, viewModel.uiState.value.filteredBookings.size)
             assertEquals(
                 "http://10.0.2.2:23313/uploads/listings/$listingId.jpg",
                 viewModel.resolveMediaUrl("/uploads/listings/$listingId.jpg")
@@ -530,6 +554,219 @@ class HostBookingsViewModelTest {
             assertEquals(2, repository.listCallCount)
         }
 
+    @Test
+    fun `cancel confirmed booking requires reason, closes decline composer, prevents duplicate submit, and reloads`() =
+        runTest {
+            val dispatcher = StandardTestDispatcher(testScheduler)
+            val pendingA = sampleHostBooking(id = bookingAId, status = BookingStatus.PENDING)
+            val confirmedB = sampleHostBooking(
+                id = bookingBId,
+                status = BookingStatus.CONFIRMED,
+                confirmedAt = "2027-06-10T12:00:00.000Z"
+            )
+            val cancelledB = confirmedB.copy(
+                status = BookingStatus.CANCELLED_BY_HOST,
+                cancelReason = "Emergency plumbing repair required.",
+                cancelledAt = "2027-06-11T09:00:00.000Z"
+            )
+            val cancelDeferred = CompletableDeferred<BookingResult<HostBookingDetail>>()
+            val repository = FakeHostBookingRepository(
+                listResponses = ArrayDeque(
+                    listOf(
+                        BookingResult.Success(listOf(pendingA, confirmedB)),
+                        BookingResult.Success(listOf(pendingA, cancelledB))
+                    )
+                ),
+                onCancelHostBooking = { _, _ -> cancelDeferred.await() }
+            )
+            val viewModel = HostBookingsViewModel(repository = repository, dispatcher = dispatcher)
+
+            viewModel.loadInitialIfNeeded()
+            advanceUntilIdle()
+
+            // Opening cancel composer closes an open decline composer.
+            viewModel.beginDecline(bookingAId)
+            assertEquals(bookingAId, viewModel.uiState.value.decliningBookingId)
+
+            viewModel.beginCancel(bookingBId)
+            assertNull(viewModel.uiState.value.decliningBookingId)
+            assertEquals(bookingBId, viewModel.uiState.value.cancellingBookingId)
+
+            // Empty and whitespace-only reasons are blocked client-side.
+            viewModel.submitCancel()
+            assertNotNull(viewModel.uiState.value.cancelValidationError)
+            assertTrue(repository.cancelRequests.isEmpty())
+
+            viewModel.onCancelReasonChanged("   ")
+            assertNull(viewModel.uiState.value.cancelValidationError)
+            viewModel.submitCancel()
+            assertNotNull(viewModel.uiState.value.cancelValidationError)
+            assertTrue(repository.cancelRequests.isEmpty())
+
+            // Reason over 500 trimmed characters and NUL byte are blocked client-side.
+            viewModel.onCancelReasonChanged("z".repeat(MAX_CANCEL_REASON_LENGTH + 1))
+            viewModel.submitCancel()
+            assertTrue(viewModel.uiState.value.cancelValidationError?.contains("$MAX_CANCEL_REASON_LENGTH") == true)
+            assertTrue(repository.cancelRequests.isEmpty())
+
+            viewModel.onCancelReasonChanged("Invalid\u0000text")
+            viewModel.submitCancel()
+            assertNotNull(viewModel.uiState.value.cancelValidationError)
+            assertTrue(repository.cancelRequests.isEmpty())
+
+            // Valid trimmed reason submits once and ignores duplicate submits while in flight.
+            viewModel.onCancelReasonChanged("  Emergency plumbing repair required.  ")
+            viewModel.submitCancel()
+            runCurrent()
+
+            assertEquals(bookingBId, viewModel.uiState.value.processingBookingId)
+            assertEquals(
+                listOf(bookingBId to "Emergency plumbing repair required."),
+                repository.cancelRequests
+            )
+
+            viewModel.submitCancel()
+            viewModel.cancelCancellation()
+            viewModel.beginDecline(bookingAId)
+            runCurrent()
+            assertEquals(1, repository.cancelRequests.size)
+            assertNull(viewModel.uiState.value.decliningBookingId)
+
+            cancelDeferred.complete(BookingResult.Success(cancelledB))
+            advanceUntilIdle()
+
+            val state = viewModel.uiState.value
+            assertNull(state.processingBookingId)
+            assertNull(state.cancellingBookingId)
+            assertEquals("", state.cancelReasonInput)
+            assertNull(state.cancelValidationError)
+            assertEquals(HostBookingsViewModel.CANCELLED_SUCCESS_MESSAGE, state.infoMessage)
+            assertEquals(2, repository.listCallCount)
+            assertEquals(BookingStatus.CANCELLED_BY_HOST, state.bookings.first { it.id == bookingBId }.status)
+            assertEquals(0, state.upcomingCount)
+            assertEquals(1, state.cancelledCount)
+        }
+
+    @Test
+    fun `cancel handles 400 field error, 409 conflict auto-reload, network retry, and cancelCancellation cleanup`() =
+        runTest {
+            val dispatcher = StandardTestDispatcher(testScheduler)
+            val confirmedA = sampleHostBooking(
+                id = bookingAId,
+                status = BookingStatus.CONFIRMED,
+                confirmedAt = "2027-06-10T12:00:00.000Z"
+            )
+            val confirmedB = sampleHostBooking(
+                id = bookingBId,
+                status = BookingStatus.CONFIRMED,
+                confirmedAt = "2027-06-10T12:00:00.000Z"
+            )
+            val cancelledA = confirmedA.copy(
+                status = BookingStatus.CANCELLED_BY_HOST,
+                cancelReason = "Water heater replacement",
+                cancelledAt = "2027-06-11T09:00:00.000Z"
+            )
+            val guestCancelledB = confirmedB.copy(
+                status = BookingStatus.CANCELLED_BY_GUEST,
+                cancelledAt = "2027-06-11T08:00:00.000Z"
+            )
+            val repository = FakeHostBookingRepository(
+                listResponses = ArrayDeque(
+                    listOf(
+                        BookingResult.Success(listOf(confirmedA, confirmedB)),
+                        BookingResult.Success(listOf(cancelledA, confirmedB)),
+                        BookingResult.Success(listOf(cancelledA, guestCancelledB))
+                    )
+                ),
+                cancelResponses = ArrayDeque(
+                    listOf(
+                        BookingResult.ApiError(
+                            code = "VALIDATION_ERROR",
+                            message = "Validation failed.",
+                            fieldErrors = mapOf("cancel_reason" to "Cancellation reason is required.")
+                        ),
+                        BookingResult.NetworkError(),
+                        BookingResult.NetworkError(),
+                        BookingResult.Success(cancelledA),
+                        BookingResult.NetworkError(),
+                        BookingResult.Conflict(
+                            message = "",
+                            code = HostBookingsViewModel.BOOKING_INVALID_STATE_CODE
+                        )
+                    )
+                )
+            )
+            val viewModel = HostBookingsViewModel(repository = repository, dispatcher = dispatcher)
+
+            viewModel.loadInitialIfNeeded()
+            advanceUntilIdle()
+
+            // 1. 400 cancel_reason maps directly to cancelValidationError without banner error or retry.
+            viewModel.beginCancel(bookingAId)
+            viewModel.onCancelReasonChanged("Temporary repair")
+            viewModel.submitCancel()
+            advanceUntilIdle()
+            assertEquals("Cancellation reason is required.", viewModel.uiState.value.cancelValidationError)
+            assertNull(viewModel.uiState.value.bannerError)
+            assertFalse(viewModel.uiState.value.canRetry)
+
+            // 2. Network error -> editing text clears stale cancel retry.
+            viewModel.onCancelReasonChanged("First draft")
+            viewModel.submitCancel()
+            advanceUntilIdle()
+            assertTrue(viewModel.uiState.value.isNetworkError)
+            assertTrue(viewModel.uiState.value.canRetry)
+
+            viewModel.onCancelReasonChanged("Water heater replacement")
+            assertFalse(viewModel.uiState.value.canRetry)
+            assertNull(viewModel.uiState.value.bannerError)
+            val callsAfterEdit = repository.cancelRequests.size
+            viewModel.retryLastAction()
+            advanceUntilIdle()
+            assertEquals(callsAfterEdit, repository.cancelRequests.size)
+
+            // 3. Network error -> retryLastAction() retries cancel and succeeds.
+            viewModel.submitCancel()
+            advanceUntilIdle()
+            assertTrue(viewModel.uiState.value.canRetry)
+
+            viewModel.retryLastAction()
+            advanceUntilIdle()
+            assertEquals(HostBookingsViewModel.CANCELLED_SUCCESS_MESSAGE, viewModel.uiState.value.infoMessage)
+            assertNull(viewModel.uiState.value.cancellingBookingId)
+            assertEquals("Water heater replacement", repository.cancelRequests.last().second)
+
+            // 4. cancelCancellation clears pending cancel retry state.
+            viewModel.beginCancel(bookingBId)
+            viewModel.onCancelReasonChanged("Host emergency")
+            viewModel.submitCancel()
+            advanceUntilIdle()
+            assertTrue(viewModel.uiState.value.canRetry)
+
+            viewModel.cancelCancellation()
+            assertNull(viewModel.uiState.value.cancellingBookingId)
+            assertNull(viewModel.uiState.value.bannerError)
+            assertFalse(viewModel.uiState.value.canRetry)
+            val callsAfterCancel = repository.cancelRequests.size
+            viewModel.retryLastAction()
+            advanceUntilIdle()
+            assertEquals(callsAfterCancel, repository.cancelRequests.size)
+
+            // 5. 409 BOOKING_INVALID_STATE closes composer, reloads list, and preserves banner.
+            viewModel.beginCancel(bookingBId)
+            viewModel.onCancelReasonChanged("Property issue")
+            viewModel.submitCancel()
+            advanceUntilIdle()
+            assertNull(viewModel.uiState.value.cancellingBookingId)
+            assertEquals(HostBookingsViewModel.BOOKING_INVALID_STATE_MESSAGE, viewModel.uiState.value.bannerError)
+            assertFalse(viewModel.uiState.value.canRetry)
+            assertEquals(3, repository.listCallCount)
+            assertEquals(
+                BookingStatus.CANCELLED_BY_GUEST,
+                viewModel.uiState.value.bookings.first { it.id == bookingBId }.status
+            )
+        }
+
     private fun sampleHostBooking(
         id: String,
         listingId: String = this.listingId,
@@ -580,13 +817,16 @@ class HostBookingsViewModelTest {
         private val listResponses: ArrayDeque<BookingResult<List<HostBookingDetail>>> = ArrayDeque(),
         private val confirmResponses: ArrayDeque<BookingResult<ConfirmHostBookingOutcome>> = ArrayDeque(),
         private val declineResponses: ArrayDeque<BookingResult<HostBookingDetail>> = ArrayDeque(),
+        private val cancelResponses: ArrayDeque<BookingResult<HostBookingDetail>> = ArrayDeque(),
         private val onFetchHostBookings: (suspend (BookingStatus?) -> BookingResult<List<HostBookingDetail>>)? = null,
         private val onConfirmHostBooking: (suspend (String) -> BookingResult<ConfirmHostBookingOutcome>)? = null,
         private val onDeclineHostBooking: (suspend (String, String?) -> BookingResult<HostBookingDetail>)? = null,
+        private val onCancelHostBooking: (suspend (String, String) -> BookingResult<HostBookingDetail>)? = null,
         private val apiBaseUrl: String = "http://10.0.2.2:23313"
     ) : HostBookingRepository {
         val confirmedIds = mutableListOf<String>()
         val declineRequests = mutableListOf<Pair<String, String?>>()
+        val cancelRequests = mutableListOf<Pair<String, String>>()
         var listCallCount = 0
             private set
 
@@ -617,7 +857,10 @@ class HostBookingsViewModelTest {
             return declineResponses.removeFirstOrNull() ?: BookingResult.NetworkError()
         }
 
-        override suspend fun cancelHostBooking(bookingId: String, reason: String): BookingResult<HostBookingDetail> =
-            BookingResult.NetworkError()
+        override suspend fun cancelHostBooking(bookingId: String, reason: String): BookingResult<HostBookingDetail> {
+            cancelRequests.add(bookingId to reason)
+            onCancelHostBooking?.let { return it(bookingId, reason) }
+            return cancelResponses.removeFirstOrNull() ?: BookingResult.NetworkError()
+        }
     }
 }

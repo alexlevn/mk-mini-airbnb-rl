@@ -11,6 +11,7 @@ import com.miniairbnb.app.domain.DEFAULT_BOOKING_NETWORK_ERROR_MESSAGE
 import com.miniairbnb.app.domain.HostBookingDetail
 import com.miniairbnb.app.domain.normalizeDeclineReason
 import com.miniairbnb.app.domain.validateDeclineReason
+import com.miniairbnb.app.domain.validateHostCancelReason
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -30,6 +31,8 @@ class HostBookingsViewModel(
         data class Confirm(val bookingId: String) : RetryAction
 
         data class Decline(val bookingId: String, val reason: String?) : RetryAction
+
+        data class Cancel(val bookingId: String, val reason: String) : RetryAction
     }
 
     private val _uiState = MutableStateFlow(HostBookingsUiState())
@@ -50,6 +53,7 @@ class HostBookingsViewModel(
                 infoMessage = null,
                 isNetworkError = false,
                 declineValidationError = null,
+                cancelValidationError = null,
                 canRetry = false
             )
         }
@@ -98,6 +102,9 @@ class HostBookingsViewModel(
         lastRetryAction = null
         _uiState.update { state ->
             state.copy(
+                cancellingBookingId = null,
+                cancelReasonInput = "",
+                cancelValidationError = null,
                 decliningBookingId = trimmedId,
                 declineReasonInput = "",
                 declineValidationError = null,
@@ -165,6 +172,95 @@ class HostBookingsViewModel(
         executeDecline(bookingId = bookingId, reason = normalizedReason)
     }
 
+    fun beginCancel(bookingId: String) {
+        if (isMutationInFlight()) {
+            return
+        }
+        val trimmedId = bookingId.trim()
+        if (trimmedId.isEmpty()) {
+            return
+        }
+        lastRetryAction = null
+        _uiState.update { state ->
+            state.copy(
+                decliningBookingId = null,
+                declineReasonInput = "",
+                declineValidationError = null,
+                cancellingBookingId = trimmedId,
+                cancelReasonInput = "",
+                cancelValidationError = null,
+                bannerError = null,
+                isNetworkError = false,
+                canRetry = false
+            )
+        }
+    }
+
+    fun onCancelReasonChanged(value: String) {
+        if (isMutationInFlight()) {
+            return
+        }
+        // Editing the cancel reason invalidates any cached cancel retry payload with the older text.
+        val shouldClearCancelRetry = lastRetryAction is RetryAction.Cancel
+        if (shouldClearCancelRetry) {
+            lastRetryAction = null
+        }
+        _uiState.update { state ->
+            state.copy(
+                cancelReasonInput = value,
+                cancelValidationError = null,
+                bannerError = if (shouldClearCancelRetry) null else state.bannerError,
+                isNetworkError = if (shouldClearCancelRetry) false else state.isNetworkError,
+                canRetry = if (shouldClearCancelRetry) false else state.canRetry
+            )
+        }
+    }
+
+    fun cancelCancellation() {
+        if (isMutationInFlight()) {
+            return
+        }
+        // Clear pending cancel retry so dismissing the composer cannot resubmit a cancelled action.
+        val shouldClearCancelRetry = lastRetryAction is RetryAction.Cancel
+        if (shouldClearCancelRetry) {
+            lastRetryAction = null
+        }
+        _uiState.update { state ->
+            state.copy(
+                cancellingBookingId = null,
+                cancelReasonInput = "",
+                cancelValidationError = null,
+                bannerError = if (shouldClearCancelRetry) null else state.bannerError,
+                isNetworkError = if (shouldClearCancelRetry) false else state.isNetworkError,
+                canRetry = if (shouldClearCancelRetry) false else state.canRetry
+            )
+        }
+    }
+
+    fun submitCancel() {
+        if (isMutationInFlight()) {
+            return
+        }
+        val current = _uiState.value
+        val bookingId = current.cancellingBookingId ?: return
+        val validationError = validateHostCancelReason(current.cancelReasonInput)
+        if (validationError != null) {
+            lastRetryAction = null
+            _uiState.update { state ->
+                state.copy(
+                    cancelValidationError = validationError,
+                    bannerError = null,
+                    isNetworkError = false,
+                    canRetry = false
+                )
+            }
+            return
+        }
+
+        val trimmedReason = current.cancelReasonInput.trim()
+        executeCancel(bookingId = bookingId, reason = trimmedReason)
+    }
+
     fun retryLastAction() {
         val current = _uiState.value
         if (!current.canRetry || current.isLoading || current.isRefreshing || isMutationInFlight()) {
@@ -175,6 +271,7 @@ class HostBookingsViewModel(
             RetryAction.Load -> fetchBookings(isRefresh = current.hasLoaded, clearInfoMessage = false)
             is RetryAction.Confirm -> executeConfirm(bookingId = action.bookingId)
             is RetryAction.Decline -> executeDecline(bookingId = action.bookingId, reason = action.reason)
+            is RetryAction.Cancel -> executeCancel(bookingId = action.bookingId, reason = action.reason)
         }
     }
 
@@ -232,11 +329,15 @@ class HostBookingsViewModel(
                         val message = confirmSuccessMessage(outcome.autoDeclinedCount)
                         _uiState.update { state ->
                             val clearedDecline = state.decliningBookingId == bookingId
+                            val clearedCancel = state.cancellingBookingId == bookingId
                             state.copy(
                                 bookings = replaceOrInsertBooking(state.bookings, outcome.booking),
                                 decliningBookingId = if (clearedDecline) null else state.decliningBookingId,
                                 declineReasonInput = if (clearedDecline) "" else state.declineReasonInput,
                                 declineValidationError = if (clearedDecline) null else state.declineValidationError,
+                                cancellingBookingId = if (clearedCancel) null else state.cancellingBookingId,
+                                cancelReasonInput = if (clearedCancel) "" else state.cancelReasonInput,
+                                cancelValidationError = if (clearedCancel) null else state.cancelValidationError,
                                 infoMessage = message,
                                 bannerError = null,
                                 isNetworkError = false,
@@ -418,15 +519,124 @@ class HostBookingsViewModel(
         }
     }
 
+    private fun executeCancel(bookingId: String, reason: String) {
+        // Cancel any in-flight list fetch so a stale snapshot cannot overwrite the cancelled state.
+        loadJob?.cancel()
+        latestLoadRequestId += 1
+        lastRetryAction = null
+
+        _uiState.update { state ->
+            state.copy(
+                isLoading = false,
+                isRefreshing = false,
+                processingBookingId = bookingId,
+                cancelValidationError = null,
+                bannerError = null,
+                infoMessage = null,
+                isNetworkError = false,
+                canRetry = false
+            )
+        }
+
+        mutationJob = viewModelScope.launch(dispatcher) {
+            try {
+                when (val result = repository.cancelHostBooking(bookingId = bookingId, reason = reason)) {
+                    is BookingResult.Success -> {
+                        _uiState.update { state ->
+                            state.copy(
+                                bookings = replaceOrInsertBooking(state.bookings, result.data),
+                                cancellingBookingId = null,
+                                cancelReasonInput = "",
+                                cancelValidationError = null,
+                                infoMessage = CANCELLED_SUCCESS_MESSAGE,
+                                bannerError = null,
+                                isNetworkError = false,
+                                canRetry = false
+                            )
+                        }
+                        refreshAfterMutation(preservingBannerError = null)
+                    }
+
+                    is BookingResult.Conflict -> {
+                        handleMutationConflict(bookingId = bookingId, conflict = result)
+                    }
+
+                    is BookingResult.NetworkError -> {
+                        lastRetryAction = RetryAction.Cancel(bookingId = bookingId, reason = reason)
+                        _uiState.update { state ->
+                            state.copy(
+                                bannerError = result.message.ifBlank { NETWORK_ERROR_MESSAGE },
+                                isNetworkError = true,
+                                canRetry = true
+                            )
+                        }
+                    }
+
+                    BookingResult.Unauthorized -> {
+                        lastRetryAction = null
+                        _uiState.update { state ->
+                            state.copy(
+                                bannerError = UNAUTHORIZED_MESSAGE,
+                                isNetworkError = false,
+                                canRetry = false
+                            )
+                        }
+                    }
+
+                    is BookingResult.Forbidden -> {
+                        lastRetryAction = null
+                        _uiState.update { state ->
+                            state.copy(
+                                bannerError = result.message.ifBlank { FORBIDDEN_MESSAGE },
+                                isNetworkError = false,
+                                canRetry = false
+                            )
+                        }
+                    }
+
+                    is BookingResult.NotFound -> {
+                        lastRetryAction = null
+                        _uiState.update { state ->
+                            state.copy(
+                                bannerError = result.message.ifBlank { NOT_FOUND_MESSAGE },
+                                isNetworkError = false,
+                                canRetry = false
+                            )
+                        }
+                    }
+
+                    is BookingResult.ApiError -> {
+                        applyMutationApiError(
+                            error = result,
+                            retryAction = RetryAction.Cancel(bookingId = bookingId, reason = reason)
+                        )
+                    }
+                }
+            } finally {
+                _uiState.update { state ->
+                    if (state.processingBookingId == bookingId) {
+                        state.copy(processingBookingId = null)
+                    } else {
+                        state
+                    }
+                }
+            }
+        }
+    }
+
     private suspend fun handleMutationConflict(bookingId: String, conflict: BookingResult.Conflict) {
         val message = formatConflictMessage(conflict)
         lastRetryAction = null
         _uiState.update { state ->
             val clearedDecline = state.decliningBookingId == bookingId
+            val clearedCancel = state.cancellingBookingId == bookingId
             state.copy(
                 decliningBookingId = if (clearedDecline) null else state.decliningBookingId,
                 declineReasonInput = if (clearedDecline) "" else state.declineReasonInput,
                 declineValidationError = if (clearedDecline) null else state.declineValidationError,
+                cancellingBookingId = if (clearedCancel) null else state.cancellingBookingId,
+                cancelReasonInput = if (clearedCancel) "" else state.cancelReasonInput,
+                cancelValidationError = if (clearedCancel) null else state.cancelValidationError,
                 bannerError = message,
                 infoMessage = null,
                 isNetworkError = false,
@@ -588,13 +798,31 @@ class HostBookingsViewModel(
     }
 
     private fun applyMutationApiError(error: BookingResult.ApiError, retryAction: RetryAction) {
-        val retryable = isRetryableHostBookingApiError(error.code)
-        lastRetryAction = if (retryable) retryAction else null
-        val fieldReasonError = if (retryAction is RetryAction.Decline) {
+        val fieldDeclineReasonError = if (retryAction is RetryAction.Decline) {
             error.fieldErrors["host_decline_reason"]?.trim()?.takeIf { it.isNotEmpty() }
         } else {
             null
         }
+        val fieldCancelReasonError = if (retryAction is RetryAction.Cancel) {
+            error.fieldErrors["cancel_reason"]?.trim()?.takeIf { it.isNotEmpty() }
+        } else {
+            null
+        }
+        if (fieldCancelReasonError != null) {
+            lastRetryAction = null
+            _uiState.update { state ->
+                state.copy(
+                    cancelValidationError = fieldCancelReasonError,
+                    bannerError = null,
+                    isNetworkError = false,
+                    canRetry = false
+                )
+            }
+            return
+        }
+
+        val retryable = isRetryableHostBookingApiError(error.code)
+        lastRetryAction = if (retryable) retryAction else null
         val resolvedMessage = error.message
             .ifBlank { error.fieldErrors.values.firstOrNull().orEmpty() }
             .ifBlank {
@@ -603,7 +831,7 @@ class HostBookingsViewModel(
 
         _uiState.update { state ->
             state.copy(
-                declineValidationError = fieldReasonError ?: state.declineValidationError,
+                declineValidationError = fieldDeclineReasonError ?: state.declineValidationError,
                 bannerError = resolvedMessage,
                 isNetworkError = false,
                 canRetry = retryable
@@ -668,9 +896,11 @@ class HostBookingsViewModel(
         const val BOOKING_CONFLICT_MESSAGE = "Selected dates conflict with an already confirmed booking."
         const val BOOKING_EXPIRED_MESSAGE = "This booking request has expired."
         const val BOOKING_DATES_UNAVAILABLE_MESSAGE = "Selected dates are no longer available."
-        const val BOOKING_INVALID_STATE_MESSAGE = "This booking request is no longer pending."
+        const val BOOKING_INVALID_STATE_MESSAGE = "This booking can no longer be updated."
         const val DEFAULT_CONFLICT_MESSAGE = "This booking request can no longer be updated."
         const val DECLINED_SUCCESS_MESSAGE = "Booking request declined."
+        const val CANCELLED_SUCCESS_MESSAGE =
+            "Booking cancelled. Those dates are now open on your calendar."
         const val CONFIRMED_SUCCESS_MESSAGE =
             "Booking confirmed. The guest can now view the address and check-in instructions."
         const val UNEXPECTED_RESPONSE_MESSAGE =
