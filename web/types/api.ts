@@ -220,3 +220,41 @@ export interface ListingPhotoCreatedResponse {
 export interface PublicListingsResponse {
   listings: PublicListingSummary[];
 }
+
+export type CalendarDayStatus = "available" | "blocked" | "confirmed";
+
+export interface CalendarDay {
+  date: string;
+  status: CalendarDayStatus;
+  reason: string | null;
+}
+
+export interface BlockedDateRecord {
+  id: string;
+  listing_id: string;
+  blocked_date: string;
+  reason: string | null;
+  created_at: string;
+}
+
+export interface HostCalendarMonthResponse {
+  listing_id: string;
+  month: string;
+  days: CalendarDay[];
+}
+
+export interface BlockDatesInput {
+  start_date: string;
+  end_date: string;
+  reason?: string | null;
+}
+
+export interface BlockDatesResponse {
+  listing_id: string;
+  blocked_dates: BlockedDateRecord[];
+}
+
+export interface UnblockDatesResponse {
+  listing_id: string;
+  unblocked_dates: string[];
+}
