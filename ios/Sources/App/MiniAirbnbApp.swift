@@ -14,6 +14,7 @@ struct MiniAirbnbApp: App {
                 exploreRepository: container.exploreRepository,
                 bookingRepository: container.bookingRepository,
                 hostBookingRepository: container.hostBookingRepository,
+                conversationRepository: container.conversationRepository,
                 healthRepository: container.healthRepository,
                 apiBaseURLDisplay: container.apiBaseURL.absoluteString
             )

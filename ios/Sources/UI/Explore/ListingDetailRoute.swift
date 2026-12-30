@@ -12,18 +12,22 @@ struct ListingDetailRoute: View {
     @State private var pendingBookingAction: PendingBookingAction?
     @State private var nextBookingActionID = 0
 
+    private let conversationRepository: any ConversationRepository
     private let currentUserID: String
     private let onBookingCreated: (GuestBookingDetail) -> Void
+    private let onOpenConversation: (ConversationSummary) -> Void
 
     init(
         repository: any ExploreRepository,
         bookingRepository: any BookingRepository,
+        conversationRepository: any ConversationRepository,
         listingID: String,
         currentUserID: String,
         initialCheckIn: String? = nil,
         initialCheckOut: String? = nil,
         initialGuests: Int? = nil,
-        onBookingCreated: @escaping (GuestBookingDetail) -> Void
+        onBookingCreated: @escaping (GuestBookingDetail) -> Void,
+        onOpenConversation: @escaping (ConversationSummary) -> Void
     ) {
         _viewModel = State(
             initialValue: ListingDetailViewModel(
@@ -37,8 +41,10 @@ struct ListingDetailRoute: View {
         _bookingViewModel = State(
             initialValue: BookingRequestViewModel(repository: bookingRepository)
         )
+        self.conversationRepository = conversationRepository
         self.currentUserID = currentUserID
         self.onBookingCreated = onBookingCreated
+        self.onOpenConversation = onOpenConversation
     }
 
     var body: some View {
@@ -76,6 +82,17 @@ struct ListingDetailRoute: View {
             },
             onRetryBooking: {
                 enqueueBooking(.retry)
+            },
+            hostAction: {
+                if let listing = viewModel.listing, listing.host.id != currentUserID {
+                    MessageLaunchButton(
+                        title: "Message Host",
+                        conversationRepository: conversationRepository,
+                        listingID: listing.id,
+                        bookingID: nil,
+                        onConversationOpened: onOpenConversation
+                    )
+                }
             }
         )
         .task(id: viewModel.listingID) {

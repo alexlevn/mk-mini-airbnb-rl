@@ -7,6 +7,7 @@ enum MainShellTab: Hashable {
     case trips
     case listings
     case bookings
+    case inbox
     case profile
 }
 
@@ -24,13 +25,16 @@ struct MainShellView: View {
     private let exploreRepository: any ExploreRepository
     private let bookingRepository: any BookingRepository
     private let hostBookingRepository: any HostBookingRepository
+    private let conversationRepository: any ConversationRepository
 
     @State private var profileViewModel: ProfileViewModel
     @State private var selectedTab: MainShellTab
     @State private var explorePath: [ExploreDestination] = []
     @State private var tripsPath: [TripsDestination] = []
     @State private var listingsPath: [HostListingsDestination] = []
+    @State private var inboxPath: [InboxDestination] = []
     @State private var latestCreatedBooking: GuestBookingDetail?
+    @State private var latestOpenedConversation: ConversationSummary?
     @State private var pendingAction: PendingShellAction?
     @State private var nextActionID = 0
 
@@ -42,6 +46,7 @@ struct MainShellView: View {
         exploreRepository: any ExploreRepository,
         bookingRepository: any BookingRepository,
         hostBookingRepository: any HostBookingRepository,
+        conversationRepository: any ConversationRepository,
         isSigningOut: Bool,
         authBannerError: String?,
         isAuthNetworkError: Bool,
@@ -56,6 +61,7 @@ struct MainShellView: View {
         self.exploreRepository = exploreRepository
         self.bookingRepository = bookingRepository
         self.hostBookingRepository = hostBookingRepository
+        self.conversationRepository = conversationRepository
         self.isSigningOut = isSigningOut
         self.authBannerError = authBannerError
         self.isAuthNetworkError = isAuthNetworkError
@@ -102,6 +108,10 @@ struct MainShellView: View {
                 }
             }
 
+            Tab("Inbox", systemImage: "bubble.left.and.bubble.right", value: MainShellTab.inbox) {
+                inboxTab
+            }
+
             Tab("Profile", systemImage: "person.crop.circle", value: MainShellTab.profile) {
                 profileTab
             }
@@ -129,6 +139,7 @@ struct MainShellView: View {
             ExploreRoute(
                 exploreRepository: exploreRepository,
                 bookingRepository: bookingRepository,
+                conversationRepository: conversationRepository,
                 currentUserID: activeUser.id,
                 navigationPath: $explorePath,
                 onBookingCreated: { createdBooking in
@@ -143,6 +154,7 @@ struct MainShellView: View {
                     ]
                     selectedTab = .trips
                 },
+                onOpenConversation: openConversation,
                 header: {
                     ShellFeedbackSection(
                         bannerError: profileViewModel.bannerError,
@@ -269,6 +281,37 @@ struct MainShellView: View {
         }
     }
 
+    private var inboxTab: some View {
+        NavigationStack(path: $inboxPath) {
+            InboxRoute(
+                conversationRepository: conversationRepository,
+                currentUserID: activeUser.id,
+                navigationPath: $inboxPath,
+                openedConversationEvent: latestOpenedConversation,
+                onConsumeOpenedConversation: {
+                    latestOpenedConversation = nil
+                },
+                header: {
+                    ShellFeedbackSection(
+                        bannerError: profileViewModel.bannerError,
+                        isNetworkError: profileViewModel.isNetworkError,
+                        infoMessage: profileViewModel.infoMessage,
+                        authBannerError: authBannerError,
+                        isAuthNetworkError: isAuthNetworkError,
+                        isRetrying: profileViewModel.isRefreshing
+                            || profileViewModel.isSwitchingMode,
+                        isSigningOut: isSigningOut,
+                        onRetry: { enqueue(.retryProfileAction) },
+                        onRetryAuth: onRetryAuth
+                    )
+                }
+            )
+            .toolbar {
+                modeSwitchToolbarItem
+            }
+        }
+    }
+
     private var profileTab: some View {
         NavigationStack {
             ProfileRoute(
@@ -318,6 +361,18 @@ struct MainShellView: View {
                 selectedTab = .listings
             }
         }
+        // Keep .inbox and inboxPath intact when switching between Guest and Host modes.
+    }
+
+    private func openConversation(_ conversation: ConversationSummary) {
+        latestOpenedConversation = conversation
+        inboxPath = [
+            .chat(
+                conversationID: conversation.id,
+                initialConversation: conversation
+            )
+        ]
+        selectedTab = .inbox
     }
 
     private func enqueue(_ kind: PendingShellAction.Kind) {
@@ -752,6 +807,40 @@ private final class PreviewHostBookingRepository: HostBookingRepository, Sendabl
     }
 }
 
+private final class PreviewConversationRepository: ConversationRepository, Sendable {
+    var apiBaseURL: URL { URL(filePath: "/") }
+
+    func resolveMediaURL(path: String?) -> URL? { nil }
+
+    func createOrOpenConversation(
+        listingID: String?,
+        bookingID: String?
+    ) async throws -> ConversationSummary {
+        throw ConversationError.notFound("Conversation not found.")
+    }
+
+    func fetchConversations() async throws -> [ConversationSummary] {
+        []
+    }
+
+    func fetchConversationDetail(id: String) async throws -> ConversationDetailResponse {
+        throw ConversationError.notFound("Conversation not found.")
+    }
+
+    func sendMessage(
+        conversationID: String,
+        body: String
+    ) async throws -> SendConversationMessageResponse {
+        throw ConversationError.notFound("Conversation not found.")
+    }
+
+    func markConversationRead(
+        conversationID: String
+    ) async throws -> MarkConversationReadResponse {
+        throw ConversationError.notFound("Conversation not found.")
+    }
+}
+
 #Preview("Guest Shell - Light") {
     let previewUser = AuthUser(
         id: "usr-1",
@@ -772,6 +861,7 @@ private final class PreviewHostBookingRepository: HostBookingRepository, Sendabl
         exploreRepository: PreviewExploreRepository(),
         bookingRepository: PreviewBookingRepository(),
         hostBookingRepository: PreviewHostBookingRepository(),
+        conversationRepository: PreviewConversationRepository(),
         isSigningOut: false,
         authBannerError: nil,
         isAuthNetworkError: false,
@@ -803,6 +893,7 @@ private final class PreviewHostBookingRepository: HostBookingRepository, Sendabl
         exploreRepository: PreviewExploreRepository(),
         bookingRepository: PreviewBookingRepository(),
         hostBookingRepository: PreviewHostBookingRepository(),
+        conversationRepository: PreviewConversationRepository(),
         isSigningOut: false,
         authBannerError: nil,
         isAuthNetworkError: false,

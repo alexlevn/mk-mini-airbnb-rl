@@ -248,7 +248,7 @@ struct ListingDetailScreenState: Equatable {
     }
 }
 
-struct ListingDetailScreen: View {
+struct ListingDetailScreen<HostAction: View>: View {
     let state: ListingDetailScreenState
     @Binding var checkInInput: String
     @Binding var checkOutInput: String
@@ -261,6 +261,7 @@ struct ListingDetailScreen: View {
     let onRetryQuote: () -> Void
     let onRequestBooking: () -> Void
     let onRetryBooking: () -> Void
+    @ViewBuilder let hostAction: () -> HostAction
 
     @State private var activeDatePickerField: QuoteDateField?
 
@@ -309,7 +310,12 @@ struct ListingDetailScreen: View {
             ListingHostCard(
                 hostName: content.hostName,
                 hostInitials: content.hostInitials,
-                hostAvatarURL: content.hostAvatarURL
+                hostAvatarURL: content.hostAvatarURL,
+                action: {
+                    if !state.booking.isOwnListing {
+                        hostAction()
+                    }
+                }
             )
             ListingDetailsCard(content: content)
             PublicAvailabilityCalendarCard(
@@ -362,6 +368,37 @@ struct ListingDetailScreen: View {
         } else {
             ListingDetailLoadingCard()
         }
+    }
+}
+
+extension ListingDetailScreen where HostAction == EmptyView {
+    init(
+        state: ListingDetailScreenState,
+        checkInInput: Binding<String>,
+        checkOutInput: Binding<String>,
+        guestNoteInput: Binding<String>,
+        onGuestsChange: @escaping (Int) -> Void,
+        onPreviousMonth: @escaping () -> Void,
+        onNextMonth: @escaping () -> Void,
+        onRetryDetail: @escaping () -> Void,
+        onCheckPrice: @escaping () -> Void,
+        onRetryQuote: @escaping () -> Void,
+        onRequestBooking: @escaping () -> Void,
+        onRetryBooking: @escaping () -> Void
+    ) {
+        self.state = state
+        _checkInInput = checkInInput
+        _checkOutInput = checkOutInput
+        _guestNoteInput = guestNoteInput
+        self.onGuestsChange = onGuestsChange
+        self.onPreviousMonth = onPreviousMonth
+        self.onNextMonth = onNextMonth
+        self.onRetryDetail = onRetryDetail
+        self.onCheckPrice = onCheckPrice
+        self.onRetryQuote = onRetryQuote
+        self.onRequestBooking = onRequestBooking
+        self.onRetryBooking = onRetryBooking
+        self.hostAction = { EmptyView() }
     }
 }
 
@@ -731,30 +768,35 @@ private struct ListingUnlockedAddressPanel: View {
     }
 }
 
-private struct ListingHostCard: View {
+private struct ListingHostCard<Action: View>: View {
     let hostName: String
     let hostInitials: String
     let hostAvatarURL: URL?
+    @ViewBuilder let action: () -> Action
 
     var body: some View {
         AuthCard {
-            HStack(spacing: 12) {
-                HostAvatarView(initials: hostInitials, avatarURL: hostAvatarURL)
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 12) {
+                    HostAvatarView(initials: hostInitials, avatarURL: hostAvatarURL)
 
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Hosted by")
-                        .font(AppTheme.Fonts.metricLabel)
-                        .foregroundStyle(AppTheme.Colors.secondaryText)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Hosted by")
+                            .font(AppTheme.Fonts.metricLabel)
+                            .foregroundStyle(AppTheme.Colors.secondaryText)
 
-                    Text(hostName)
-                        .font(AppTheme.Fonts.cardTitle)
-                        .foregroundStyle(AppTheme.Colors.primaryText)
-                        .fixedSize(horizontal: false, vertical: true)
+                        Text(hostName)
+                            .font(AppTheme.Fonts.cardTitle)
+                            .foregroundStyle(AppTheme.Colors.primaryText)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+
+                    Spacer(minLength: 0)
                 }
+                .accessibilityElement(children: .combine)
 
-                Spacer(minLength: 0)
+                action()
             }
-            .accessibilityElement(children: .combine)
         }
     }
 }

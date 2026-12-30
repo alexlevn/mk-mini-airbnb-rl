@@ -20,17 +20,21 @@ struct ExploreRoute<Header: View, Footer: View>: View {
 
     private let exploreRepository: any ExploreRepository
     private let bookingRepository: any BookingRepository
+    private let conversationRepository: any ConversationRepository
     private let currentUserID: String
     private let onBookingCreated: (GuestBookingDetail) -> Void
+    private let onOpenConversation: (ConversationSummary) -> Void
     @ViewBuilder private let header: () -> Header
     @ViewBuilder private let footer: () -> Footer
 
     init(
         exploreRepository: any ExploreRepository,
         bookingRepository: any BookingRepository,
+        conversationRepository: any ConversationRepository,
         currentUserID: String,
         navigationPath: Binding<[ExploreDestination]>,
         onBookingCreated: @escaping (GuestBookingDetail) -> Void,
+        onOpenConversation: @escaping (ConversationSummary) -> Void,
         @ViewBuilder header: @escaping () -> Header,
         @ViewBuilder footer: @escaping () -> Footer
     ) {
@@ -38,8 +42,10 @@ struct ExploreRoute<Header: View, Footer: View>: View {
         _navigationPath = navigationPath
         self.exploreRepository = exploreRepository
         self.bookingRepository = bookingRepository
+        self.conversationRepository = conversationRepository
         self.currentUserID = currentUserID
         self.onBookingCreated = onBookingCreated
+        self.onOpenConversation = onOpenConversation
         self.header = header
         self.footer = footer
     }
@@ -127,12 +133,14 @@ struct ExploreRoute<Header: View, Footer: View>: View {
                 ListingDetailRoute(
                     repository: exploreRepository,
                     bookingRepository: bookingRepository,
+                    conversationRepository: conversationRepository,
                     listingID: listingID,
                     currentUserID: currentUserID,
                     initialCheckIn: initialCheckIn,
                     initialCheckOut: initialCheckOut,
                     initialGuests: initialGuests,
-                    onBookingCreated: onBookingCreated
+                    onBookingCreated: onBookingCreated,
+                    onOpenConversation: onOpenConversation
                 )
             }
         }
