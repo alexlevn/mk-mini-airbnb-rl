@@ -138,6 +138,12 @@ public final class HostBookingsViewModel {
         decliningBookingID = nil
         declineReasonInput = ""
         declineValidationError = nil
+        // Clear any pending decline retry state so dismissing the composer cannot retry a cancelled decline.
+        if case .decline = lastRetryAction {
+            lastRetryAction = nil
+            bannerError = nil
+            isNetworkError = false
+        }
     }
 
     public func confirmBooking(id: String) async {
@@ -367,6 +373,13 @@ public final class HostBookingsViewModel {
     private func refreshAfterMutation(preservingBannerError preservedError: String?) async {
         latestRequestID += 1
         let requestID = latestRequestID
+
+        // Ensure any superseded in-flight loadBookings call cannot leave isLoading stuck true.
+        defer {
+            if latestRequestID == requestID {
+                isLoading = false
+            }
+        }
 
         do {
             let fetched = try await repository.fetchHostBookings(status: nil)

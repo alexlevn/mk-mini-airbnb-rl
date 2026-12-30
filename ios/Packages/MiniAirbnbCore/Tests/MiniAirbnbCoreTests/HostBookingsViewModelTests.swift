@@ -446,6 +446,23 @@ struct HostBookingNetworkingTests {
         await #expect(throws: BookingError.unauthorized) {
             _ = try await missingTokenRepo.fetchHostBookings()
         }
+
+        let noCallClient = APIClient(baseURL: baseURL) { _ in
+            Issue.record("Network should not be called for unsafe host booking ID")
+            throw URLError(.badURL)
+        }
+        await #expect(throws: BookingError.invalidResponse) {
+            _ = try await noCallClient.confirmHostBooking(
+                bearerToken: "host-token",
+                id: "../bookings"
+            )
+        }
+        await #expect(throws: BookingError.invalidResponse) {
+            _ = try await noCallClient.declineHostBooking(
+                bearerToken: "host-token",
+                id: "bad/id"
+            )
+        }
     }
 
     @Test(
@@ -779,5 +796,44 @@ struct HostBookingsViewModelTests {
 
         viewModel.clearFeedback()
         #expect(viewModel.infoMessage == nil)
+    }
+
+    @Test(
+        "Cancelling decline clears stale decline retry state and ignores duplicate in-flight confirms"
+    )
+    func cancelDeclineClearsRetryAndIgnoresDuplicateConfirm() async throws {
+        let repo = FakeHostBookingRepository(baseURL: try makeHostTestBaseURL())
+        let pending = makeHostTestBooking(id: hostTestBookingID1, status: .pending)
+        let confirmed = makeHostTestBooking(id: hostTestBookingID1, status: .confirmed)
+        await repo.enqueueList(.success([pending]))
+        await repo.enqueueDecline(.failure(BookingError.networkUnavailable))
+        await repo.enqueueList(.success([confirmed]))
+        await repo.setConfirmHandler { _ in
+            try await Task.sleep(for: .milliseconds(30))
+            return ConfirmHostBookingResponse(booking: confirmed, autoDeclinedCount: 0)
+        }
+
+        let viewModel = HostBookingsViewModel(repository: repo)
+        await viewModel.loadInitialIfNeeded()
+
+        viewModel.beginDecline(bookingID: hostTestBookingID1)
+        viewModel.declineReasonInput = "Temporarily unavailable"
+        await viewModel.submitDecline()
+        #expect(viewModel.isNetworkError == true)
+        #expect(viewModel.canRetry == true)
+
+        viewModel.cancelDecline()
+        #expect(viewModel.decliningBookingID == nil)
+        #expect(viewModel.bannerError == nil)
+        #expect(viewModel.canRetry == false)
+
+        async let firstConfirm: Void = viewModel.confirmBooking(id: hostTestBookingID1)
+        await Task.yield()
+        await viewModel.confirmBooking(id: hostTestBookingID2)
+        await firstConfirm
+
+        #expect(await repo.confirmCalls == [hostTestBookingID1])
+        #expect(viewModel.isLoading == false)
+        #expect(viewModel.processingBookingID == nil)
     }
 }

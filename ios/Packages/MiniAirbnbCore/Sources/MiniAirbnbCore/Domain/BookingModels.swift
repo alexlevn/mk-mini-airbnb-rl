@@ -682,12 +682,19 @@ public enum BookingOverlapDetector {
         for group in pendingByListing.values where group.count > 1 {
             for firstIndex in 0..<group.count {
                 let first = group[firstIndex]
-                guard first.checkIn < first.checkOut else {
+                guard CalendarMonthMath.isValidIsoDate(first.checkIn),
+                    CalendarMonthMath.isValidIsoDate(first.checkOut),
+                    first.checkIn < first.checkOut
+                else {
                     continue
                 }
                 for secondIndex in (firstIndex + 1)..<group.count {
                     let second = group[secondIndex]
-                    guard first.id != second.id, second.checkIn < second.checkOut else {
+                    guard first.id != second.id,
+                        CalendarMonthMath.isValidIsoDate(second.checkIn),
+                        CalendarMonthMath.isValidIsoDate(second.checkOut),
+                        second.checkIn < second.checkOut
+                    else {
                         continue
                     }
                     // Half-open [checkIn, checkOut) allows same-day checkout and check-in.
