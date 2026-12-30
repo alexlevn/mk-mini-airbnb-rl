@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { UserAvatar } from "@/components/user-avatar";
+import { MessageActionButton } from "@/features/inbox";
 import {
   BOOKING_STATUS_LABELS,
   CANCEL_PENALTY_TYPE_LABELS,
@@ -621,13 +622,20 @@ export function TripDetailWorkspace({
               ) : null}
             </div>
 
-            <div className="flex flex-wrap items-center gap-3 border-t border-border pt-4">
+            <div className="flex flex-wrap items-start gap-3 border-t border-border pt-4">
               <Link
                 href={`/listings/${booking.listing_id}`}
                 className="inline-flex min-h-11 items-center justify-center rounded-xl border border-border bg-surface px-4 py-2 text-sm font-semibold text-ink transition-colors hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
               >
                 View listing
               </Link>
+
+              <MessageActionButton
+                apiBaseUrl={apiBaseUrl}
+                label="Message Host"
+                input={{ booking_id: booking.id }}
+                variant="primary"
+              />
 
               {isCancellable && !showCancelPanel ? (
                 <button

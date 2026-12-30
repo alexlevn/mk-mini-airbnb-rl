@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { UserAvatar } from "@/components/user-avatar";
+import { MessageActionButton } from "@/features/inbox";
 import {
   BOOKING_STATUS_GROUPS,
   BOOKING_STATUS_GROUP_LABELS,
@@ -1096,19 +1097,28 @@ export function HostBookingsWorkspace({
                           </div>
                         </div>
 
-                        <div className="flex min-w-0 items-center gap-2.5 rounded-xl border border-border bg-surface px-3 py-2.5">
-                          <UserAvatar
-                            fullName={booking.guest.full_name}
-                            avatarUrl={booking.guest.avatar_url}
-                            apiBaseUrl={apiBaseUrl}
-                            size="sm"
-                          />
-                          <div className="min-w-0">
-                            <p className="break-words text-sm font-semibold text-ink">
-                              {booking.guest.full_name}
-                            </p>
-                            <p className="text-xs text-ink-muted">Guest</p>
+                        <div className="flex min-w-0 flex-wrap items-center justify-between gap-2.5 rounded-xl border border-border bg-surface px-3 py-2.5">
+                          <div className="flex min-w-0 items-center gap-2.5">
+                            <UserAvatar
+                              fullName={booking.guest.full_name}
+                              avatarUrl={booking.guest.avatar_url}
+                              apiBaseUrl={apiBaseUrl}
+                              size="sm"
+                            />
+                            <div className="min-w-0">
+                              <p className="break-words text-sm font-semibold text-ink">
+                                {booking.guest.full_name}
+                              </p>
+                              <p className="text-xs text-ink-muted">Guest</p>
+                            </div>
                           </div>
+
+                          <MessageActionButton
+                            apiBaseUrl={apiBaseUrl}
+                            label="Message Guest"
+                            input={{ booking_id: booking.id }}
+                            variant="secondary"
+                          />
                         </div>
 
                         <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-ink">

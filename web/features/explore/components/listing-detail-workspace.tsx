@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { UserAvatar } from "@/components/user-avatar";
+import { MessageActionButton } from "@/features/inbox";
 import { extractZodFieldErrors } from "@/lib/api/auth";
 import {
   MAX_GUEST_NOTE_LENGTH,
@@ -865,24 +866,42 @@ export function ListingDetailWorkspace({
             aria-labelledby="host-and-specs-heading"
             className="space-y-4 rounded-2xl border border-border bg-surface-elevated p-5"
           >
-            <div className="flex flex-wrap items-center gap-3.5">
-              <UserAvatar
-                fullName={listing.host.full_name}
-                avatarUrl={listing.host.avatar_url}
-                apiBaseUrl={apiBaseUrl}
-                size="md"
-              />
-              <div className="min-w-0 flex-1">
-                <p className="text-xs font-semibold uppercase tracking-wider text-accent">
-                  Host
-                </p>
-                <h2
-                  id="host-and-specs-heading"
-                  className="break-words text-base font-semibold text-ink sm:text-lg"
-                >
-                  Hosted by {listing.host.full_name}
-                </h2>
+            <div className="flex flex-wrap items-center justify-between gap-3.5">
+              <div className="flex min-w-0 flex-1 items-center gap-3.5">
+                <UserAvatar
+                  fullName={listing.host.full_name}
+                  avatarUrl={listing.host.avatar_url}
+                  apiBaseUrl={apiBaseUrl}
+                  size="md"
+                />
+                <div className="min-w-0 flex-1">
+                  <p className="text-xs font-semibold uppercase tracking-wider text-accent">
+                    Host
+                  </p>
+                  <h2
+                    id="host-and-specs-heading"
+                    className="break-words text-base font-semibold text-ink sm:text-lg"
+                  >
+                    Hosted by {listing.host.full_name}
+                  </h2>
+                </div>
               </div>
+
+              {currentUser === null ? (
+                <Link
+                  href="/auth/login"
+                  className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-xl border border-border bg-surface px-4 py-2 text-sm font-semibold text-ink transition-colors hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                >
+                  Message Host
+                </Link>
+              ) : !isCurrentUserHost ? (
+                <MessageActionButton
+                  apiBaseUrl={apiBaseUrl}
+                  label="Message Host"
+                  input={{ listing_id: listing.id }}
+                  variant="secondary"
+                />
+              ) : null}
             </div>
 
             <dl className="grid grid-cols-2 gap-3 border-t border-border pt-4 sm:grid-cols-3">
