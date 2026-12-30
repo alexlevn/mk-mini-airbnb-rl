@@ -489,6 +489,7 @@
     <string name="trips_status_content_desc">Status: %1$s</string>
     <string name="trips_detail_title">Trip details</string>
     <string name="trips_detail_action_back">Back to trips</string>
+    <string name="trips_action_message_host">Message Host</string>
     <string name="trips_detail_loading">Loading trip details…</string>
     <string name="trips_detail_created_title">Booking request sent</string>
     <string name="trips_detail_created_message">Your request is waiting for the host\'s response.</string>
@@ -611,6 +612,7 @@
     <string name="host_bookings_action_confirm_cancel">Confirm cancellation</string>
     <string name="host_bookings_action_cancelling">Cancelling…</string>
     <string name="host_bookings_action_keep_booking">Keep booking</string>
+    <string name="host_bookings_action_message_guest">Message Guest</string>
 
     <string name="inbox_heading">Inbox</string>
     <string name="inbox_subtitle">Messages with hosts and guests stay here across Guest and Host modes.</string>

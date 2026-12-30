@@ -30,6 +30,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.DateRange
+import androidx.compose.material.icons.outlined.Email
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Warning
@@ -105,10 +106,17 @@ fun HostBookingsScreen(
     onCancelReasonChange: (String) -> Unit,
     onDismissCancel: () -> Unit,
     onSubmitCancel: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    openingConversationBookingId: String? = null,
+    messageGuestErrorBookingId: String? = null,
+    messageGuestError: String? = null,
+    isMessageGuestNetworkError: Boolean = false,
+    canRetryMessageGuest: Boolean = false,
+    onMessageGuest: (String) -> Unit = {}
 ) {
     val focusManager = LocalFocusManager.current
     val isAnyMutationInFlight = uiState.processingBookingId != null
+    val isOpeningAnyConversation = openingConversationBookingId != null
     val isBusy = uiState.isLoading || uiState.isRefreshing || isAnyMutationInFlight
     val overlappingIds = remember(uiState.bookings) { uiState.overlappingPendingIds }
     val filteredBookings = remember(uiState.bookings, uiState.selectedFilter) { uiState.filteredBookings }
@@ -215,6 +223,8 @@ fun HostBookingsScreen(
                     val isCancellingThisBooking =
                         booking.status == BookingStatus.CONFIRMED && uiState.cancellingBookingId == booking.id
                     val isProcessingThisBooking = uiState.processingBookingId == booking.id
+                    val isOpeningThisConversation = openingConversationBookingId == booking.id
+                    val cardMessageError = messageGuestError.takeIf { messageGuestErrorBookingId == booking.id }
 
                     HostBookingCard(
                         booking = booking,
@@ -224,7 +234,12 @@ fun HostBookingsScreen(
                         isDecliningThisBooking = isDecliningThisBooking,
                         isCancellingThisBooking = isCancellingThisBooking,
                         isProcessingThisBooking = isProcessingThisBooking,
-                        isAnyActionDisabled = isBusy,
+                        isAnyActionDisabled = isBusy || isOpeningAnyConversation,
+                        isOpeningConversation = isOpeningThisConversation,
+                        isMessageActionDisabled = isOpeningAnyConversation || isAnyMutationInFlight,
+                        messageGuestError = cardMessageError,
+                        isMessageGuestNetworkError = isMessageGuestNetworkError && cardMessageError != null,
+                        canRetryMessageGuest = canRetryMessageGuest && cardMessageError != null,
                         declineReasonInput = if (isDecliningThisBooking) uiState.declineReasonInput else "",
                         declineValidationError = if (isDecliningThisBooking) uiState.declineValidationError else null,
                         cancelReasonInput = if (isCancellingThisBooking) uiState.cancelReasonInput else "",
@@ -258,6 +273,10 @@ fun HostBookingsScreen(
                         onSubmitCancel = {
                             focusManager.clearFocus()
                             onSubmitCancel()
+                        },
+                        onMessageGuest = {
+                            focusManager.clearFocus()
+                            onMessageGuest(booking.id)
                         }
                     )
                 }
@@ -380,6 +399,11 @@ private fun HostBookingCard(
     isCancellingThisBooking: Boolean,
     isProcessingThisBooking: Boolean,
     isAnyActionDisabled: Boolean,
+    isOpeningConversation: Boolean,
+    isMessageActionDisabled: Boolean,
+    messageGuestError: String?,
+    isMessageGuestNetworkError: Boolean,
+    canRetryMessageGuest: Boolean,
     declineReasonInput: String,
     declineValidationError: String?,
     cancelReasonInput: String,
@@ -392,7 +416,8 @@ private fun HostBookingCard(
     onBeginCancel: () -> Unit,
     onCancelReasonChange: (String) -> Unit,
     onDismissCancel: () -> Unit,
-    onSubmitCancel: () -> Unit
+    onSubmitCancel: () -> Unit,
+    onMessageGuest: () -> Unit
 ) {
     val formattedCheckIn = remember(booking.checkIn) { formatIsoDate(booking.checkIn) ?: booking.checkIn }
     val formattedCheckOut = remember(booking.checkOut) { formatIsoDate(booking.checkOut) ?: booking.checkOut }
@@ -747,6 +772,53 @@ private fun HostBookingCard(
                     )
                 }
             }
+        }
+
+        if (booking.status != BookingStatus.PENDING && booking.status != BookingStatus.CONFIRMED) {
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+        }
+
+        OutlinedButton(
+            onClick = onMessageGuest,
+            enabled = !isOpeningConversation && !isMessageActionDisabled,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+        ) {
+            if (isOpeningConversation) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(16.dp),
+                    strokeWidth = 2.dp
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Outlined.Email,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = stringResource(
+                    if (isOpeningConversation) {
+                        R.string.listing_detail_opening_conversation
+                    } else {
+                        R.string.host_bookings_action_message_guest
+                    }
+                ),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        messageGuestError?.let { error ->
+            HostBookingsErrorBanner(
+                message = error,
+                isNetworkError = isMessageGuestNetworkError,
+                showRetry = canRetryMessageGuest || isMessageGuestNetworkError,
+                isRetrying = isOpeningConversation,
+                onRetry = onMessageGuest
+            )
         }
     }
 }

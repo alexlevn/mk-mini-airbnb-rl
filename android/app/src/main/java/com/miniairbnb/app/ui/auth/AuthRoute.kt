@@ -272,8 +272,10 @@ fun AuthRoute(
                         userId = user.id,
                         viewModel = tripsViewModel,
                         bookingRepository = bookingRepository,
+                        conversationRepository = conversationRepository,
                         pendingOpenBooking = pendingOpenBooking,
                         onConsumePendingOpenBooking = { pendingOpenBooking = null },
+                        onOpenConversation = openConversation,
                         onExploreStays = {
                             if (profileUiState.user.activeMode == UserMode.GUEST) {
                                 requestedShellTab = MainShellTab.EXPLORE
@@ -295,7 +297,10 @@ fun AuthRoute(
                 },
                 hostBookingsContent = {
                     HostBookingsRoute(
-                        viewModel = hostBookingsViewModel
+                        userId = user.id,
+                        viewModel = hostBookingsViewModel,
+                        conversationRepository = conversationRepository,
+                        onOpenConversation = openConversation
                     )
                 },
                 inboxContent = {

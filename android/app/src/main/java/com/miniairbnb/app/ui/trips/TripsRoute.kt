@@ -14,6 +14,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.miniairbnb.app.data.BookingRepository
+import com.miniairbnb.app.data.ConversationRepository
+import com.miniairbnb.app.domain.ConversationSummary
 import com.miniairbnb.app.domain.GuestBookingDetail
 import java.util.UUID
 
@@ -22,8 +24,10 @@ fun TripsRoute(
     userId: String,
     viewModel: TripsViewModel,
     bookingRepository: BookingRepository,
+    conversationRepository: ConversationRepository,
     pendingOpenBooking: GuestBookingDetail?,
     onConsumePendingOpenBooking: () -> Unit,
+    onOpenConversation: (ConversationSummary) -> Unit,
     onExploreStays: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -71,7 +75,9 @@ fun TripsRoute(
             detailKey = activeDetailKey,
             bookingId = activeBookingId,
             bookingRepository = bookingRepository,
+            conversationRepository = conversationRepository,
             onNavigateBack = clearSelection,
+            onOpenConversation = onOpenConversation,
             modifier = modifier,
             initialBooking = initialDetailBooking?.takeIf { it.id == activeBookingId },
             justCreated = selectedJustCreated,

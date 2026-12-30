@@ -28,6 +28,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.outlined.Email
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.Lock
@@ -99,7 +100,12 @@ fun TripDetailScreen(
     onDismissCancel: () -> Unit,
     onSubmitCancel: () -> Unit,
     onRetryCancel: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isOpeningConversation: Boolean = false,
+    messageHostError: String? = null,
+    isMessageHostNetworkError: Boolean = false,
+    canRetryMessageHost: Boolean = false,
+    onMessageHost: () -> Unit = {}
 ) {
     val focusManager = LocalFocusManager.current
     val booking = uiState.booking
@@ -297,6 +303,15 @@ fun TripDetailScreen(
                                 host = booking.host,
                                 avatarUrl = remember(booking.host.avatarUrl, resolveMediaUrl) {
                                     resolveMediaUrl(booking.host.avatarUrl)
+                                },
+                                isOpeningConversation = isOpeningConversation,
+                                isMessageHostDisabled = uiState.isSubmittingCancel,
+                                messageHostError = messageHostError,
+                                isMessageHostNetworkError = isMessageHostNetworkError,
+                                canRetryMessageHost = canRetryMessageHost,
+                                onMessageHost = {
+                                    focusManager.clearFocus()
+                                    onMessageHost()
                                 }
                             )
                         }
@@ -336,7 +351,7 @@ fun TripDetailScreen(
                                     )
                                 } else {
                                     TripDetailCancelTriggerCard(
-                                        isEnabled = !isBusy,
+                                        isEnabled = !isBusy && !isOpeningConversation,
                                         onBeginCancel = {
                                             focusManager.clearFocus()
                                             onBeginCancel()
@@ -823,7 +838,16 @@ private fun TripDetailPrivacyCard() {
 }
 
 @Composable
-private fun TripDetailHostCard(host: PublicListingHost, avatarUrl: String?) {
+private fun TripDetailHostCard(
+    host: PublicListingHost,
+    avatarUrl: String?,
+    isOpeningConversation: Boolean,
+    isMessageHostDisabled: Boolean,
+    messageHostError: String?,
+    isMessageHostNetworkError: Boolean,
+    canRetryMessageHost: Boolean,
+    onMessageHost: () -> Unit
+) {
     TripCardContainer {
         Row(
             modifier = Modifier
@@ -853,6 +877,49 @@ private fun TripDetailHostCard(host: PublicListingHost, avatarUrl: String?) {
                     overflow = TextOverflow.Ellipsis
                 )
             }
+        }
+
+        OutlinedButton(
+            onClick = onMessageHost,
+            enabled = !isOpeningConversation && !isMessageHostDisabled,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+        ) {
+            if (isOpeningConversation) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(16.dp),
+                    strokeWidth = 2.dp
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Outlined.Email,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = stringResource(
+                    if (isOpeningConversation) {
+                        R.string.listing_detail_opening_conversation
+                    } else {
+                        R.string.trips_action_message_host
+                    }
+                ),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        messageHostError?.let { error ->
+            TripsErrorBanner(
+                message = error,
+                isNetworkError = isMessageHostNetworkError,
+                showRetry = canRetryMessageHost || isMessageHostNetworkError,
+                isRetrying = isOpeningConversation,
+                onRetry = onMessageHost
+            )
         }
     }
 }
