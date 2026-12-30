@@ -64,9 +64,11 @@ struct ListingDetailRoute: View {
                 enqueueDetail(.retryDetail)
             },
             onCheckPrice: {
+                clearBookingFeedbackIfNeeded()
                 enqueueQuote(.checkPrice)
             },
             onRetryQuote: {
+                clearBookingFeedbackIfNeeded()
                 enqueueQuote(.retryQuote)
             },
             onRequestBooking: {

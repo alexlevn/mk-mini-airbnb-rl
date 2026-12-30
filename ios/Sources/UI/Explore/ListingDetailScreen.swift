@@ -1198,10 +1198,6 @@ private struct BookingRequestSectionView: View {
     let onRequestBooking: () -> Void
     let onRetryBooking: () -> Void
 
-    private var isNoteFocused: Bool {
-        focusedField.wrappedValue == .guestNote
-    }
-
     private var helperCopy: LocalizedStringKey {
         if let quote {
             if quote.isOutOfDate {
@@ -1221,60 +1217,15 @@ private struct BookingRequestSectionView: View {
             BookingOwnListingNoticeView()
         } else {
             VStack(alignment: .leading, spacing: 12) {
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text("Message for host (optional)")
-                            .font(AppTheme.Fonts.metricLabel)
-                            .foregroundStyle(AppTheme.Colors.primaryText)
-
-                        Spacer(minLength: 8)
-
-                        Text("\(booking.noteCharacterCount) / \(booking.maxNoteLength)")
-                            .font(AppTheme.Fonts.metricLabel)
-                            .monospacedDigit()
-                            .foregroundStyle(
-                                booking.isNoteOverLimit
-                                    ? AppTheme.Colors.dangerForeground
-                                    : AppTheme.Colors.secondaryText
-                            )
-                            .accessibilityLabel(
-                                "\(booking.noteCharacterCount) of \(booking.maxNoteLength) characters"
-                            )
-                    }
-
-                    TextField(
-                        "Share your arrival window or questions for the host",
-                        text: $guestNoteInput,
-                        axis: .vertical
-                    )
-                    .font(AppTheme.Fonts.subheadline)
-                    .lineLimit(3...5)
-                    .focused(focusedField, equals: .guestNote)
-                    .disabled(booking.isSubmitting)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 10)
-                    .frame(minHeight: 44, alignment: .topLeading)
-                    .background(AppTheme.Colors.subtleSurface, in: AppTheme.Shapes.subtlePanel)
-                    .overlay(
-                        AppTheme.Shapes.subtlePanel.stroke(
-                            noteBorderColor,
-                            lineWidth: (isNoteFocused || booking.validationError != nil) ? 1 : 0.5
-                        )
-                    )
-
-                    if let validationError = booking.validationError {
-                        Label {
-                            Text(validationError)
-                                .font(AppTheme.Fonts.metricLabel)
-                                .fixedSize(horizontal: false, vertical: true)
-                        } icon: {
-                            Image(systemName: "exclamationmark.circle.fill")
-                                .accessibilityHidden(true)
-                        }
-                        .foregroundStyle(AppTheme.Colors.dangerForeground)
-                        .accessibilityElement(children: .combine)
-                    }
-                }
+                BookingGuestNoteField(
+                    guestNoteInput: $guestNoteInput,
+                    noteCharacterCount: booking.noteCharacterCount,
+                    maxNoteLength: booking.maxNoteLength,
+                    isNoteOverLimit: booking.isNoteOverLimit,
+                    validationError: booking.validationError,
+                    isDisabled: booking.isSubmitting,
+                    focusedField: focusedField
+                )
 
                 if let submitError = booking.submitError {
                     BookingSubmitErrorBox(
@@ -1302,12 +1253,82 @@ private struct BookingRequestSectionView: View {
             }
         }
     }
+}
+
+private struct BookingGuestNoteField: View {
+    @Binding var guestNoteInput: String
+    let noteCharacterCount: Int
+    let maxNoteLength: Int
+    let isNoteOverLimit: Bool
+    let validationError: String?
+    let isDisabled: Bool
+    let focusedField: FocusState<QuoteFormField?>.Binding
+
+    private var isNoteFocused: Bool {
+        focusedField.wrappedValue == .guestNote
+    }
 
     private var noteBorderColor: Color {
-        if booking.validationError != nil {
+        if validationError != nil {
             return AppTheme.Colors.dangerForeground
         }
         return isNoteFocused ? AppTheme.Colors.accent : AppTheme.Colors.border
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text("Message for host (optional)")
+                    .font(AppTheme.Fonts.metricLabel)
+                    .foregroundStyle(AppTheme.Colors.primaryText)
+
+                Spacer(minLength: 8)
+
+                Text("\(noteCharacterCount) / \(maxNoteLength)")
+                    .font(AppTheme.Fonts.metricLabel)
+                    .monospacedDigit()
+                    .foregroundStyle(
+                        isNoteOverLimit
+                            ? AppTheme.Colors.dangerForeground
+                            : AppTheme.Colors.secondaryText
+                    )
+                    .accessibilityLabel("\(noteCharacterCount) of \(maxNoteLength) characters")
+            }
+
+            TextField(
+                "Share your arrival window or questions for the host",
+                text: $guestNoteInput,
+                axis: .vertical
+            )
+            .font(AppTheme.Fonts.subheadline)
+            .lineLimit(3...5)
+            .focused(focusedField, equals: .guestNote)
+            .disabled(isDisabled)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .frame(minHeight: 44, alignment: .topLeading)
+            .background(AppTheme.Colors.subtleSurface, in: AppTheme.Shapes.subtlePanel)
+            .overlay(
+                AppTheme.Shapes.subtlePanel.stroke(
+                    noteBorderColor,
+                    lineWidth: (isNoteFocused || validationError != nil) ? 1 : 0.5
+                )
+            )
+            .accessibilityLabel("Message for host (optional)")
+
+            if let validationError {
+                Label {
+                    Text(validationError)
+                        .font(AppTheme.Fonts.metricLabel)
+                        .fixedSize(horizontal: false, vertical: true)
+                } icon: {
+                    Image(systemName: "exclamationmark.circle.fill")
+                        .accessibilityHidden(true)
+                }
+                .foregroundStyle(AppTheme.Colors.dangerForeground)
+                .accessibilityElement(children: .combine)
+            }
+        }
     }
 }
 
