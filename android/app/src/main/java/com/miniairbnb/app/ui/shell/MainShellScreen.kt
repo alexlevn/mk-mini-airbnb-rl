@@ -62,7 +62,7 @@ import com.miniairbnb.app.domain.UserRole
 import com.miniairbnb.app.ui.profile.ProfileUiState
 import com.miniairbnb.app.ui.theme.MiniAirbnbTheme
 
-private enum class MainShellTab {
+enum class MainShellTab {
     EXPLORE,
     TRIPS,
     LISTINGS,
@@ -88,8 +88,11 @@ fun MainShellScreen(
     onRetryProfile: () -> Unit,
     onRetryAuth: () -> Unit,
     exploreContent: @Composable () -> Unit,
+    tripsContent: @Composable () -> Unit,
     hostListingsContent: @Composable () -> Unit,
     modifier: Modifier = Modifier,
+    requestedTab: MainShellTab? = null,
+    onRequestedTabConsumed: () -> Unit = {},
     profileContent: @Composable () -> Unit
 ) {
     val user = profileUiState.user
@@ -102,7 +105,13 @@ fun MainShellScreen(
         selectedTab = reconcileTabForMode(selectedTab, user.activeMode)
     }
 
-    val effectiveTab = reconcileTabForMode(selectedTab, user.activeMode)
+    LaunchedEffect(requestedTab, user.activeMode) {
+        val targetTab = requestedTab ?: return@LaunchedEffect
+        selectedTab = reconcileTabForMode(targetTab, user.activeMode)
+        onRequestedTabConsumed()
+    }
+
+    val effectiveTab = reconcileTabForMode(requestedTab ?: selectedTab, user.activeMode)
     val navItems = remember(user.activeMode) { navItemsForMode(user.activeMode) }
     val targetMode = if (user.activeMode == UserMode.GUEST) UserMode.HOST else UserMode.GUEST
 
@@ -147,7 +156,12 @@ fun MainShellScreen(
                     val label = stringResource(item.labelRes)
                     NavigationBarItem(
                         selected = effectiveTab == item.tab,
-                        onClick = { selectedTab = item.tab },
+                        onClick = {
+                            selectedTab = item.tab
+                            if (requestedTab != null) {
+                                onRequestedTabConsumed()
+                            }
+                        },
                         icon = {
                             Icon(
                                 imageVector = item.icon,
@@ -188,17 +202,15 @@ fun MainShellScreen(
                 }
 
                 MainShellTab.TRIPS -> {
-                    ShellPlaceholderTabContent(
+                    ShellSlotTabContent(
                         profileUiState = profileUiState,
-                        sectionIcon = Icons.Outlined.DateRange,
-                        sectionHeading = stringResource(R.string.shell_trips_heading),
-                        sectionDescription = stringResource(R.string.shell_trips_description),
                         authBannerError = authBannerError,
                         isAuthNetworkError = isAuthNetworkError,
                         canRetryAuth = canRetryAuth,
                         isSigningOut = isSigningOut,
                         onRetryProfile = onRetryProfile,
-                        onRetryAuth = onRetryAuth
+                        onRetryAuth = onRetryAuth,
+                        content = tripsContent
                     )
                 }
 
@@ -614,6 +626,7 @@ private fun MainShellGuestPreview() {
             onRetryProfile = {},
             onRetryAuth = {},
             exploreContent = {},
+            tripsContent = {},
             hostListingsContent = {},
             profileContent = {}
         )
@@ -648,6 +661,7 @@ private fun MainShellHostDarkPreview() {
             onRetryProfile = {},
             onRetryAuth = {},
             exploreContent = {},
+            tripsContent = {},
             hostListingsContent = {},
             profileContent = {}
         )

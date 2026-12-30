@@ -97,8 +97,6 @@
     <string name="shell_content_desc_switch_to_host">Switch to Host mode</string>
     <string name="shell_content_desc_switch_to_guest">Switch to Guest mode</string>
     <string name="shell_content_desc_switching_mode">Switching mode</string>
-    <string name="shell_trips_heading">Your trips</string>
-    <string name="shell_trips_description">Confirmed stays, pending booking requests, and past trip history will appear here.</string>
     <string name="shell_listings_heading">Your listings</string>
     <string name="shell_listings_description">Create stays, upload property photos, set nightly prices, and manage calendar availability from this workspace.</string>
     <string name="shell_bookings_heading">Guest bookings</string>
@@ -451,4 +449,46 @@
         <item quantity="one">%1$d night</item>
         <item quantity="other">%1$d nights</item>
     </plurals>
+
+    <string name="trips_heading">Your trips</string>
+    <string name="trips_subtitle">Track your booking requests, confirmed stays, and past trip history.</string>
+    <string name="trips_action_refresh">Refresh</string>
+    <string name="trips_action_refreshing">Refreshing…</string>
+    <string name="trips_loading">Loading your trips…</string>
+    <string name="trips_empty_title">No trips yet</string>
+    <string name="trips_empty_description">Pending booking requests, confirmed stays, and past trips will appear here once you book a stay.</string>
+    <string name="trips_action_explore_stays">Explore stays</string>
+    <string name="trips_no_photo_placeholder">No cover photo</string>
+    <string name="trips_content_desc_cover">%1$s cover photo</string>
+    <string name="trips_property_and_location">%1$s · %2$s, %3$s</string>
+    <string name="trips_date_range">%1$s – %2$s</string>
+    <string name="trips_stay_summary">%1$s · %2$s</string>
+    <string name="trips_expires_at">Expires %1$s</string>
+    <string name="trips_cancellation_summary">%1$s cancellation</string>
+    <string name="trips_status_pending">Pending approval</string>
+    <string name="trips_status_confirmed">Confirmed</string>
+    <string name="trips_status_declined">Declined</string>
+    <string name="trips_status_cancelled">Cancelled</string>
+    <string name="trips_status_expired">Expired</string>
+    <string name="trips_status_completed">Completed</string>
+    <string name="trips_status_content_desc">Status: %1$s</string>
+    <string name="trips_detail_title">Trip details</string>
+    <string name="trips_detail_action_back">Back to trips</string>
+    <string name="trips_detail_loading">Loading trip details…</string>
+    <string name="trips_detail_created_title">Booking request sent</string>
+    <string name="trips_detail_created_message">Your request is waiting for the host\'s response.</string>
+    <string name="trips_detail_requested_at">Requested %1$s</string>
+    <string name="trips_detail_privacy_title">Address &amp; check-in privacy</string>
+    <string name="trips_detail_privacy_notice">Exact street address and check-in instructions are shared after the host confirms your booking.</string>
+    <string name="trips_detail_section_schedule">Trip schedule</string>
+    <string name="trips_detail_label_nights">Stay length</string>
+    <string name="trips_detail_label_guest_note">Message for host</string>
+    <string name="trips_detail_label_decline_reason">Host decline reason</string>
+    <string name="trips_detail_label_cancel_reason">Cancellation reason</string>
+    <string name="trips_detail_section_price">Locked-in price breakdown</string>
+    <string name="trips_detail_section_cancellation">Locked-in cancellation policy</string>
+    <string name="trips_detail_not_found_title">Booking not found</string>
+    <string name="trips_detail_not_found_fallback">This booking could not be found.</string>
+    <string name="trips_detail_forbidden_title">Access restricted</string>
+    <string name="trips_detail_forbidden_fallback">You do not have permission to view this booking.</string>
 </resources>

@@ -1,0 +1,890 @@
+package com.miniairbnb.app.ui.trips
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
+import coil3.compose.AsyncImage
+import coil3.compose.AsyncImagePainter
+import com.miniairbnb.app.R
+import com.miniairbnb.app.domain.BookingListingSummary
+import com.miniairbnb.app.domain.BookingStatus
+import com.miniairbnb.app.domain.CancellationPolicy
+import com.miniairbnb.app.domain.GuestBookingDetail
+import com.miniairbnb.app.domain.PropertyType
+import com.miniairbnb.app.domain.PublicListingHost
+import com.miniairbnb.app.domain.formatIsoDate
+import com.miniairbnb.app.domain.formatUsdCents
+import com.miniairbnb.app.domain.formatUtcTimestamp
+import com.miniairbnb.app.ui.theme.MiniAirbnbTheme
+import java.util.Locale
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun TripDetailScreen(
+    uiState: TripDetailUiState,
+    justCreated: Boolean,
+    resolveMediaUrl: (String?) -> String?,
+    onNavigateBack: () -> Unit,
+    onRefresh: () -> Unit,
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val booking = uiState.booking
+    val isBusy = uiState.isLoading || uiState.isRefreshing
+
+    Column(modifier = modifier.fillMaxSize()) {
+        // Parent shell Scaffold already consumes status bar insets; zero insets here prevents double padding.
+        TopAppBar(
+            windowInsets = WindowInsets(0, 0, 0, 0),
+            colors = TopAppBarDefaults.topAppBarColors(
+                containerColor = MaterialTheme.colorScheme.surface,
+                titleContentColor = MaterialTheme.colorScheme.onSurface
+            ),
+            navigationIcon = {
+                IconButton(onClick = onNavigateBack) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = stringResource(R.string.trips_detail_action_back)
+                    )
+                }
+            },
+            title = {
+                Text(
+                    text = stringResource(R.string.trips_detail_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            },
+            actions = {
+                TextButton(
+                    onClick = onRefresh,
+                    enabled = !isBusy,
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    if (uiState.isRefreshing) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Outlined.Refresh,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = stringResource(
+                            if (uiState.isRefreshing) {
+                                R.string.trips_action_refreshing
+                            } else {
+                                R.string.trips_action_refresh
+                            }
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        )
+        HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
+            contentAlignment = Alignment.TopCenter
+        ) {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .widthIn(max = 600.dp),
+                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                when {
+                    uiState.isNotFound -> {
+                        item(key = "not_found", contentType = "unavailable") {
+                            TripDetailUnavailableCard(
+                                title = stringResource(R.string.trips_detail_not_found_title),
+                                message = uiState.bannerError
+                                    ?: stringResource(R.string.trips_detail_not_found_fallback),
+                                onNavigateBack = onNavigateBack
+                            )
+                        }
+                    }
+
+                    uiState.isForbidden -> {
+                        item(key = "forbidden", contentType = "unavailable") {
+                            TripDetailUnavailableCard(
+                                title = stringResource(R.string.trips_detail_forbidden_title),
+                                message = uiState.bannerError
+                                    ?: stringResource(R.string.trips_detail_forbidden_fallback),
+                                onNavigateBack = onNavigateBack
+                            )
+                        }
+                    }
+
+                    booking != null -> {
+                        if (justCreated) {
+                            item(key = "created_banner", contentType = "banner") {
+                                TripDetailCreatedBanner()
+                            }
+                        }
+
+                        uiState.bannerError?.let { error ->
+                            item(key = "error_banner", contentType = "error_banner") {
+                                TripsErrorBanner(
+                                    message = error,
+                                    isNetworkError = uiState.isNetworkError,
+                                    showRetry = uiState.canRetry || uiState.isNetworkError,
+                                    isRetrying = isBusy,
+                                    onRetry = onRetry
+                                )
+                            }
+                        }
+
+                        item(key = "status", contentType = "status") {
+                            TripDetailStatusCard(booking = booking)
+                        }
+
+                        item(key = "stay", contentType = "stay") {
+                            TripDetailStayCard(
+                                booking = booking,
+                                coverUrl = remember(booking.listing.coverPhotoUrl, resolveMediaUrl) {
+                                    resolveMediaUrl(booking.listing.coverPhotoUrl)
+                                }
+                            )
+                        }
+
+                        if (booking.status != BookingStatus.CONFIRMED &&
+                            booking.status != BookingStatus.COMPLETED
+                        ) {
+                            item(key = "privacy", contentType = "privacy") {
+                                TripDetailPrivacyCard()
+                            }
+                        }
+
+                        item(key = "host", contentType = "host") {
+                            TripDetailHostCard(
+                                host = booking.host,
+                                avatarUrl = remember(booking.host.avatarUrl, resolveMediaUrl) {
+                                    resolveMediaUrl(booking.host.avatarUrl)
+                                }
+                            )
+                        }
+
+                        item(key = "schedule", contentType = "schedule") {
+                            TripDetailScheduleCard(booking = booking)
+                        }
+
+                        item(key = "price", contentType = "price") {
+                            TripDetailPriceBreakdownCard(booking = booking)
+                        }
+
+                        item(key = "policy", contentType = "policy") {
+                            TripDetailCancellationPolicyCard(
+                                policy = booking.cancellationPolicySnapshot
+                            )
+                        }
+                    }
+
+                    uiState.isLoading -> {
+                        item(key = "loading", contentType = "loading") {
+                            TripDetailLoadingCard()
+                        }
+                    }
+
+                    uiState.bannerError != null -> {
+                        item(key = "error_only", contentType = "error_banner") {
+                            TripsErrorBanner(
+                                message = uiState.bannerError,
+                                isNetworkError = uiState.isNetworkError,
+                                showRetry = uiState.canRetry || uiState.isNetworkError,
+                                isRetrying = isBusy,
+                                onRetry = onRetry
+                            )
+                        }
+                    }
+
+                    else -> {
+                        item(key = "loading_fallback", contentType = "loading") {
+                            TripDetailLoadingCard()
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TripDetailLoadingCard() {
+    TripCardContainer {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 8.dp)
+                .semantics(mergeDescendants = true) {},
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(24.dp),
+                strokeWidth = 2.5.dp,
+                color = MaterialTheme.colorScheme.primary
+            )
+            Text(
+                text = stringResource(R.string.trips_detail_loading),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun TripDetailUnavailableCard(title: String, message: String, onNavigateBack: () -> Unit) {
+    TripCardContainer {
+        Column(
+            modifier = Modifier.semantics(mergeDescendants = true) {},
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
+        OutlinedButton(
+            onClick = onNavigateBack,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+        ) {
+            Text(text = stringResource(R.string.trips_detail_action_back))
+        }
+    }
+}
+
+@Composable
+private fun TripDetailCreatedBanner() {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.small,
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp)
+                .semantics(mergeDescendants = true) {},
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(
+                text = stringResource(R.string.trips_detail_created_title),
+                style = MaterialTheme.typography.labelLarge
+            )
+            Text(
+                text = stringResource(R.string.trips_detail_created_message),
+                style = MaterialTheme.typography.bodyMedium
+            )
+        }
+    }
+}
+
+@Composable
+private fun TripDetailStatusCard(booking: GuestBookingDetail) {
+    val formattedCreatedAt = remember(booking.createdAt) {
+        formatUtcTimestamp(booking.createdAt) ?: booking.createdAt
+    }
+    val formattedExpiresAt = remember(booking.status, booking.expiresAt) {
+        if (booking.status == BookingStatus.PENDING) {
+            formatUtcTimestamp(booking.expiresAt) ?: booking.expiresAt
+        } else {
+            null
+        }
+    }
+
+    TripCardContainer {
+        BookingStatusBadge(status = booking.status)
+
+        Text(
+            text = stringResource(R.string.trips_detail_requested_at, formattedCreatedAt),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+
+        if (formattedExpiresAt != null) {
+            Row(
+                modifier = Modifier.semantics(mergeDescendants = true) {},
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Info,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(16.dp)
+                )
+                Text(
+                    text = stringResource(R.string.trips_expires_at, formattedExpiresAt),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TripDetailStayCard(booking: GuestBookingDetail, coverUrl: String?) {
+    TripCardContainer {
+        TripCoverPhoto(
+            coverUrl = coverUrl,
+            title = booking.listing.title,
+            height = 200.dp
+        )
+
+        Surface(
+            shape = MaterialTheme.shapes.small,
+            color = MaterialTheme.colorScheme.secondaryContainer,
+            contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+        ) {
+            Text(
+                text = stringResource(tripPropertyTypeLabelRes(booking.listing.propertyType)),
+                style = MaterialTheme.typography.labelMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+            )
+        }
+
+        Column(
+            modifier = Modifier.semantics(mergeDescendants = true) {},
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(
+                text = booking.listing.title,
+                style = MaterialTheme.typography.headlineMedium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = stringResource(
+                    R.string.explore_listing_location,
+                    booking.listing.neighborhood,
+                    booking.listing.city
+                ),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun TripDetailPrivacyCard() {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp)
+                .semantics(mergeDescendants = true) {},
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.Top
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.Lock,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(20.dp)
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = stringResource(R.string.trips_detail_privacy_title),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = stringResource(R.string.trips_detail_privacy_notice),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TripDetailHostCard(host: PublicListingHost, avatarUrl: String?) {
+    TripCardContainer {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .semantics(mergeDescendants = true) {},
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            TripHostAvatar(
+                fullName = host.fullName,
+                avatarUrl = avatarUrl
+            )
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.listing_detail_hosted_by),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    text = host.fullName,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TripHostAvatar(fullName: String, avatarUrl: String?) {
+    val initials = remember(fullName) { tripHostInitials(fullName) }
+    val avatarDescription = stringResource(R.string.listing_detail_host_avatar_desc, fullName)
+    var imageState by remember(avatarUrl) {
+        mutableStateOf<AsyncImagePainter.State>(AsyncImagePainter.State.Empty)
+    }
+
+    Box(
+        modifier = Modifier
+            .size(48.dp)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape)
+            .semantics { contentDescription = avatarDescription },
+        contentAlignment = Alignment.Center
+    ) {
+        if (avatarUrl == null || imageState !is AsyncImagePainter.State.Success) {
+            Text(
+                text = initials,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
+        if (avatarUrl != null) {
+            AsyncImage(
+                model = avatarUrl,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                onState = { imageState = it },
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+
+        if (avatarUrl != null && imageState is AsyncImagePainter.State.Loading) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(18.dp),
+                strokeWidth = 2.dp,
+                color = MaterialTheme.colorScheme.primary
+            )
+        }
+    }
+}
+
+@Composable
+private fun TripDetailScheduleCard(booking: GuestBookingDetail) {
+    val formattedCheckIn = remember(booking.checkIn) { formatIsoDate(booking.checkIn) ?: booking.checkIn }
+    val formattedCheckOut = remember(booking.checkOut) { formatIsoDate(booking.checkOut) ?: booking.checkOut }
+    val nightsText = pluralStringResource(
+        id = R.plurals.listing_detail_nights_count,
+        count = booking.nights,
+        booking.nights
+    )
+    val guestsText = pluralStringResource(
+        id = R.plurals.explore_guests_selected,
+        count = booking.guestsCount,
+        booking.guestsCount
+    )
+    val normalizedNote = remember(booking.guestNote) { booking.guestNote?.trim()?.takeIf { it.isNotEmpty() } }
+    val normalizedDeclineReason = remember(booking.hostDeclineReason) {
+        booking.hostDeclineReason?.trim()?.takeIf { it.isNotEmpty() }
+    }
+    val normalizedCancelReason = remember(booking.cancelReason) {
+        booking.cancelReason?.trim()?.takeIf { it.isNotEmpty() }
+    }
+
+    TripCardContainer {
+        Text(
+            text = stringResource(R.string.trips_detail_section_schedule),
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+
+        TripDetailKeyValueRow(
+            label = stringResource(R.string.explore_label_check_in),
+            value = formattedCheckIn
+        )
+        TripDetailKeyValueRow(
+            label = stringResource(R.string.explore_label_check_out),
+            value = formattedCheckOut
+        )
+        TripDetailKeyValueRow(
+            label = stringResource(R.string.trips_detail_label_nights),
+            value = nightsText
+        )
+        TripDetailKeyValueRow(
+            label = stringResource(R.string.explore_label_guests),
+            value = guestsText
+        )
+
+        if (normalizedNote != null) {
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+            TripDetailNoteBlock(
+                heading = stringResource(R.string.trips_detail_label_guest_note),
+                body = normalizedNote
+            )
+        }
+
+        if (normalizedDeclineReason != null) {
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+            TripDetailNoteBlock(
+                heading = stringResource(R.string.trips_detail_label_decline_reason),
+                body = normalizedDeclineReason
+            )
+        }
+
+        if (normalizedCancelReason != null) {
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+            TripDetailNoteBlock(
+                heading = stringResource(R.string.trips_detail_label_cancel_reason),
+                body = normalizedCancelReason
+            )
+        }
+    }
+}
+
+@Composable
+private fun TripDetailNoteBlock(heading: String, body: String) {
+    Column(
+        modifier = Modifier.semantics(mergeDescendants = true) {},
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Text(
+            text = heading,
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        Text(
+            text = body,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
+private fun TripDetailPriceBreakdownCard(booking: GuestBookingDetail) {
+    val nightsText = pluralStringResource(
+        id = R.plurals.listing_detail_nights_count,
+        count = booking.nights,
+        booking.nights
+    )
+    val nightlyFormatted = remember(booking.nightlyPriceSnapshotCents) {
+        formatUsdCents(booking.nightlyPriceSnapshotCents)
+    }
+    val subtotalFormatted = remember(booking.subtotalCents) {
+        formatUsdCents(booking.subtotalCents)
+    }
+    val cleaningFeeFormatted = remember(booking.cleaningFeeSnapshotCents) {
+        formatUsdCents(booking.cleaningFeeSnapshotCents)
+    }
+    val totalFormatted = remember(booking.totalPriceCents) {
+        formatUsdCents(booking.totalPriceCents)
+    }
+    val nightsFormulaLabel = stringResource(
+        R.string.listing_detail_quote_nights_line,
+        nightlyFormatted,
+        nightsText
+    )
+
+    TripCardContainer {
+        Text(
+            text = stringResource(R.string.trips_detail_section_price),
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+
+        TripDetailKeyValueRow(
+            label = nightsFormulaLabel,
+            value = subtotalFormatted
+        )
+        TripDetailKeyValueRow(
+            label = stringResource(R.string.listing_detail_quote_cleaning_fee),
+            value = cleaningFeeFormatted
+        )
+
+        HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .semantics(mergeDescendants = true) {},
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = stringResource(R.string.listing_detail_quote_total),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = totalFormatted,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.primary
+            )
+        }
+    }
+}
+
+@Composable
+private fun TripDetailCancellationPolicyCard(policy: CancellationPolicy) {
+    TripCardContainer {
+        Column(
+            modifier = Modifier.semantics(mergeDescendants = true) {},
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text(
+                text = stringResource(R.string.trips_detail_section_cancellation),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = stringResource(tripCancellationPolicyLabelRes(policy)),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary
+            )
+            Text(
+                text = stringResource(tripCancellationPolicyDescriptionRes(policy)),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun TripDetailKeyValueRow(label: String, value: String) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics(mergeDescendants = true) {},
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.Top
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f)
+        )
+        Spacer(modifier = Modifier.width(12.dp))
+        Text(
+            text = value,
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+    }
+}
+
+private fun tripHostInitials(fullName: String): String {
+    val parts = fullName.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+    if (parts.isEmpty()) {
+        return "?"
+    }
+    return parts.take(2)
+        .map { part -> part.first().uppercaseChar() }
+        .joinToString(separator = "")
+        .uppercase(Locale.US)
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun TripDetailScreenLightPreview() {
+    val sampleBooking = GuestBookingDetail(
+        id = "bkg-1",
+        listingId = "lst-1",
+        guestId = "usr-1",
+        checkIn = "2027-04-10",
+        checkOut = "2027-04-13",
+        nights = 3,
+        guestsCount = 2,
+        nightlyPriceSnapshotCents = 14_500L,
+        cleaningFeeSnapshotCents = 3_500L,
+        totalPriceCents = 47_000L,
+        cancellationPolicySnapshot = CancellationPolicy.MODERATE,
+        status = BookingStatus.PENDING,
+        expiresAt = "2027-04-08T15:30:00.000Z",
+        createdAt = "2027-04-07T15:30:00.000Z",
+        listing = BookingListingSummary(
+            id = "lst-1",
+            title = "Sunlit Loft near South Congress",
+            propertyType = PropertyType.APARTMENT,
+            city = "Austin",
+            neighborhood = "South Congress",
+            coverPhotoUrl = null
+        ),
+        host = PublicListingHost(
+            id = "usr-host-1",
+            fullName = "Jordan Lee",
+            avatarUrl = null
+        ),
+        guestNote = "Arriving around 4 PM by train. Looking forward to staying!",
+        hostDeclineReason = null,
+        cancelReason = null,
+        cancelPenaltyType = null,
+        cancelPenaltyCents = null,
+        confirmedAt = null,
+        cancelledAt = null,
+        updatedAt = "2027-04-07T15:30:00.000Z"
+    )
+
+    MiniAirbnbTheme {
+        TripDetailScreen(
+            uiState = TripDetailUiState(
+                bookingId = sampleBooking.id,
+                booking = sampleBooking,
+                hasLoaded = true
+            ),
+            justCreated = true,
+            resolveMediaUrl = { null },
+            onNavigateBack = {},
+            onRefresh = {},
+            onRetry = {}
+        )
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun TripDetailScreenDarkPreview() {
+    val sampleBooking = GuestBookingDetail(
+        id = "bkg-2",
+        listingId = "lst-2",
+        guestId = "usr-1",
+        checkIn = "2027-05-01",
+        checkOut = "2027-05-05",
+        nights = 4,
+        guestsCount = 3,
+        nightlyPriceSnapshotCents = 18_000L,
+        cleaningFeeSnapshotCents = 4_000L,
+        totalPriceCents = 76_000L,
+        cancellationPolicySnapshot = CancellationPolicy.FLEXIBLE,
+        status = BookingStatus.PENDING,
+        expiresAt = "2027-04-29T18:00:00.000Z",
+        createdAt = "2027-04-28T18:00:00.000Z",
+        listing = BookingListingSummary(
+            id = "lst-2",
+            title = "Cedar Ridge Cabin",
+            propertyType = PropertyType.HOUSE,
+            city = "Asheville",
+            neighborhood = "West Asheville",
+            coverPhotoUrl = null
+        ),
+        host = PublicListingHost(
+            id = "usr-host-2",
+            fullName = "Taylor Reed",
+            avatarUrl = null
+        ),
+        guestNote = null,
+        hostDeclineReason = null,
+        cancelReason = null,
+        cancelPenaltyType = null,
+        cancelPenaltyCents = null,
+        confirmedAt = null,
+        cancelledAt = null,
+        updatedAt = "2027-04-28T18:00:00.000Z"
+    )
+
+    MiniAirbnbTheme(darkTheme = true) {
+        TripDetailScreen(
+            uiState = TripDetailUiState(
+                bookingId = sampleBooking.id,
+                booking = sampleBooking,
+                hasLoaded = true
+            ),
+            justCreated = false,
+            resolveMediaUrl = { null },
+            onNavigateBack = {},
+            onRefresh = {},
+            onRetry = {}
+        )
+    }
+}

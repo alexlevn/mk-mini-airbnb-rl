@@ -68,6 +68,8 @@ import com.miniairbnb.app.data.ExploreRepository
 import com.miniairbnb.app.data.HealthRepository
 import com.miniairbnb.app.data.ListingRepository
 import com.miniairbnb.app.data.ProfileRepository
+import com.miniairbnb.app.domain.GuestBookingDetail
+import com.miniairbnb.app.domain.UserMode
 import com.miniairbnb.app.ui.explore.ExploreRoute
 import com.miniairbnb.app.ui.explore.SearchViewModel
 import com.miniairbnb.app.ui.health.HealthRoute
@@ -76,7 +78,10 @@ import com.miniairbnb.app.ui.hostlistings.HostListingsViewModel
 import com.miniairbnb.app.ui.profile.ProfileRoute
 import com.miniairbnb.app.ui.profile.ProfileViewModel
 import com.miniairbnb.app.ui.shell.MainShellScreen
+import com.miniairbnb.app.ui.shell.MainShellTab
 import com.miniairbnb.app.ui.theme.MiniAirbnbTheme
+import com.miniairbnb.app.ui.trips.TripsRoute
+import com.miniairbnb.app.ui.trips.TripsViewModel
 
 @Composable
 fun AuthRoute(
@@ -159,13 +164,32 @@ fun AuthRoute(
                     repository = exploreRepository
                 )
             )
+            val tripsViewModel: TripsViewModel = viewModel(
+                key = user.id,
+                factory = TripsViewModel.factory(
+                    repository = bookingRepository
+                )
+            )
             val profileUiState by profileViewModel.uiState.collectAsStateWithLifecycle()
             var hasRequestedInitialProfileRefresh by rememberSaveable(user.id) {
                 mutableStateOf(false)
             }
+            var requestedShellTab by rememberSaveable(user.id) {
+                mutableStateOf<MainShellTab?>(null)
+            }
+            var pendingOpenBooking by remember(user.id) {
+                mutableStateOf<GuestBookingDetail?>(null)
+            }
 
             LaunchedEffect(user) {
                 profileViewModel.syncUser(user)
+            }
+
+            // Clear unconsumed guest booking navigation when switching to Host mode.
+            LaunchedEffect(profileUiState.user.activeMode) {
+                if (profileUiState.user.activeMode == UserMode.HOST) {
+                    pendingOpenBooking = null
+                }
             }
 
             // Fetch once per signed-in user so configuration changes keep active errors and retry state intact.
@@ -191,10 +215,22 @@ fun AuthRoute(
                         viewModel = searchViewModel,
                         exploreRepository = exploreRepository,
                         bookingRepository = bookingRepository,
-                        onBookingCreated = {
-                            // Trips tab navigation and detail handoff are wired later.
+                        onBookingCreated = { createdBooking ->
+                            tripsViewModel.prependOrUpdate(createdBooking)
+                            pendingOpenBooking = createdBooking
+                            requestedShellTab = MainShellTab.TRIPS
                         },
                         onOpenHealthStatus = { isHealthStatusVisible = true }
+                    )
+                },
+                tripsContent = {
+                    TripsRoute(
+                        userId = user.id,
+                        viewModel = tripsViewModel,
+                        bookingRepository = bookingRepository,
+                        pendingOpenBooking = pendingOpenBooking,
+                        onConsumePendingOpenBooking = { pendingOpenBooking = null },
+                        onExploreStays = { requestedShellTab = MainShellTab.EXPLORE }
                     )
                 },
                 hostListingsContent = {
@@ -206,7 +242,9 @@ fun AuthRoute(
                         onOpenHealthStatus = { isHealthStatusVisible = true }
                     )
                 },
-                modifier = modifier
+                modifier = modifier,
+                requestedTab = requestedShellTab,
+                onRequestedTabConsumed = { requestedShellTab = null }
             ) {
                 ProfileRoute(
                     viewModel = profileViewModel,
