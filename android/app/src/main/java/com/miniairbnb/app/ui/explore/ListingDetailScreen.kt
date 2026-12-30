@@ -1572,13 +1572,14 @@ private fun BookingRequestSection(
         )
 
         bookingUiState.submitError?.let { submitError ->
-            BookingRequestErrorBanner(
+            ListingDetailErrorBanner(
                 message = submitError,
                 isNetworkError = bookingUiState.isNetworkError,
-                unavailableDates = bookingUiState.unavailableDates,
                 showRetry = bookingUiState.canRetry,
                 isRetrying = bookingUiState.isSubmitting,
-                onRetry = onRetryBooking
+                onRetry = onRetryBooking,
+                nonNetworkTitleRes = R.string.booking_request_error_title,
+                unavailableDates = bookingUiState.unavailableDates
             )
         }
 
@@ -1614,87 +1615,6 @@ private fun BookingRequestSection(
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-    }
-}
-
-@Composable
-private fun BookingRequestErrorBanner(
-    message: String,
-    isNetworkError: Boolean,
-    unavailableDates: List<String>,
-    showRetry: Boolean,
-    isRetrying: Boolean,
-    onRetry: () -> Unit
-) {
-    val titleRes = if (isNetworkError) {
-        R.string.auth_banner_network_title
-    } else {
-        R.string.booking_request_error_title
-    }
-    val formattedUnavailableDates = remember(unavailableDates) {
-        unavailableDates
-            .map { iso -> formatIsoDate(iso) ?: iso }
-            .joinToString(separator = ", ")
-    }
-
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.small,
-        color = MaterialTheme.colorScheme.errorContainer,
-        contentColor = MaterialTheme.colorScheme.onErrorContainer
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Column(
-                modifier = Modifier.semantics(mergeDescendants = true) {},
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Text(
-                    text = stringResource(titleRes),
-                    style = MaterialTheme.typography.labelLarge
-                )
-                Text(
-                    text = message,
-                    style = MaterialTheme.typography.bodyMedium
-                )
-                if (formattedUnavailableDates.isNotEmpty()) {
-                    Text(
-                        text = stringResource(
-                            R.string.booking_request_unavailable_dates,
-                            formattedUnavailableDates
-                        ),
-                        style = MaterialTheme.typography.labelMedium
-                    )
-                }
-            }
-
-            if (showRetry) {
-                val borderColor = if (isRetrying) {
-                    MaterialTheme.colorScheme.outline
-                } else {
-                    MaterialTheme.colorScheme.onErrorContainer
-                }
-                OutlinedButton(
-                    onClick = onRetry,
-                    enabled = !isRetrying,
-                    border = BorderStroke(1.dp, borderColor),
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        contentColor = MaterialTheme.colorScheme.onErrorContainer
-                    ),
-                    modifier = Modifier.heightIn(min = 48.dp)
-                ) {
-                    Text(
-                        text = stringResource(
-                            if (isRetrying) R.string.auth_action_retrying else R.string.auth_action_retry
-                        )
-                    )
-                }
-            }
-        }
     }
 }
 
@@ -1994,12 +1914,19 @@ private fun ListingDetailErrorBanner(
     isNetworkError: Boolean,
     showRetry: Boolean,
     isRetrying: Boolean,
-    onRetry: () -> Unit
+    onRetry: () -> Unit,
+    @StringRes nonNetworkTitleRes: Int = R.string.auth_banner_error_title,
+    unavailableDates: List<String> = emptyList()
 ) {
     val titleRes = if (isNetworkError) {
         R.string.auth_banner_network_title
     } else {
-        R.string.auth_banner_error_title
+        nonNetworkTitleRes
+    }
+    val formattedUnavailableDates = remember(unavailableDates) {
+        unavailableDates
+            .map { iso -> formatIsoDate(iso) ?: iso }
+            .joinToString(separator = ", ")
     }
 
     Surface(
@@ -2026,6 +1953,15 @@ private fun ListingDetailErrorBanner(
                     text = message,
                     style = MaterialTheme.typography.bodyMedium
                 )
+                if (formattedUnavailableDates.isNotEmpty()) {
+                    Text(
+                        text = stringResource(
+                            R.string.booking_request_unavailable_dates,
+                            formattedUnavailableDates
+                        ),
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                }
             }
 
             if (showRetry) {
