@@ -13,17 +13,23 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.DateRange
 import androidx.compose.material.icons.outlined.Email
 import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -46,6 +52,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -55,6 +62,7 @@ import com.miniairbnb.app.R
 import com.miniairbnb.app.domain.AuthUser
 import com.miniairbnb.app.domain.UserMode
 import com.miniairbnb.app.domain.UserRole
+import com.miniairbnb.app.domain.formatNotificationBadgeCount
 import com.miniairbnb.app.ui.profile.ProfileUiState
 import com.miniairbnb.app.ui.theme.MiniAirbnbTheme
 
@@ -92,6 +100,8 @@ fun MainShellScreen(
     modifier: Modifier = Modifier,
     requestedTab: MainShellTab? = null,
     onRequestedTabConsumed: () -> Unit = {},
+    unreadNotificationsCount: Int = 0,
+    onOpenNotifications: () -> Unit = {},
     profileContent: @Composable () -> Unit
 ) {
     val user = profileUiState.user
@@ -142,6 +152,11 @@ fun MainShellScreen(
                     }
                 },
                 actions = {
+                    NotificationsBellActionButton(
+                        unreadCount = unreadNotificationsCount,
+                        isDisabled = isSigningOut,
+                        onClick = onOpenNotifications
+                    )
                     ModeSwitchActionButton(
                         targetMode = targetMode,
                         isSwitching = profileUiState.isSwitchingMode,
@@ -258,6 +273,54 @@ fun MainShellScreen(
                     profileContent()
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun NotificationsBellActionButton(unreadCount: Int, isDisabled: Boolean, onClick: () -> Unit) {
+    val badgeText = formatNotificationBadgeCount(unreadCount)
+    val descriptionText = if (badgeText != null) {
+        stringResource(R.string.shell_content_desc_notifications_unread, badgeText)
+    } else {
+        stringResource(R.string.shell_content_desc_notifications)
+    }
+    val iconTint = if (!isDisabled && badgeText != null) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        LocalContentColor.current
+    }
+
+    IconButton(
+        onClick = onClick,
+        enabled = !isDisabled,
+        modifier = Modifier
+            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+            .semantics { contentDescription = descriptionText }
+    ) {
+        BadgedBox(
+            badge = {
+                if (badgeText != null) {
+                    Badge(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary
+                    ) {
+                        Text(
+                            text = badgeText,
+                            style = MaterialTheme.typography.labelSmall,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.clearAndSetSemantics {}
+                        )
+                    }
+                }
+            }
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.Notifications,
+                contentDescription = null,
+                tint = iconTint
+            )
         }
     }
 }
@@ -550,6 +613,7 @@ private fun MainShellGuestPreview() {
             hostListingsContent = {},
             hostBookingsContent = {},
             inboxContent = {},
+            unreadNotificationsCount = 3,
             profileContent = {}
         )
     }
@@ -587,6 +651,7 @@ private fun MainShellHostDarkPreview() {
             hostListingsContent = {},
             hostBookingsContent = {},
             inboxContent = {},
+            unreadNotificationsCount = 120,
             profileContent = {}
         )
     }

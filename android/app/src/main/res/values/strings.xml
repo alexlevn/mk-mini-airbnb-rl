@@ -98,6 +98,8 @@
     <string name="shell_content_desc_switch_to_host">Switch to Host mode</string>
     <string name="shell_content_desc_switch_to_guest">Switch to Guest mode</string>
     <string name="shell_content_desc_switching_mode">Switching mode</string>
+    <string name="shell_content_desc_notifications">Notifications</string>
+    <string name="shell_content_desc_notifications_unread">Notifications, %1$s unread</string>
     <string name="shell_listings_heading">Your listings</string>
     <string name="shell_listings_description">Create stays, upload property photos, set nightly prices, and manage calendar availability from this workspace.</string>
     <string name="shell_content_desc_avatar">%1$s profile photo</string>

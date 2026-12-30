@@ -42,6 +42,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -69,6 +70,7 @@ import com.miniairbnb.app.data.ExploreRepository
 import com.miniairbnb.app.data.HealthRepository
 import com.miniairbnb.app.data.HostBookingRepository
 import com.miniairbnb.app.data.ListingRepository
+import com.miniairbnb.app.data.NotificationRepository
 import com.miniairbnb.app.data.ProfileRepository
 import com.miniairbnb.app.domain.ConversationSummary
 import com.miniairbnb.app.domain.GuestBookingDetail
@@ -82,6 +84,8 @@ import com.miniairbnb.app.ui.hostlistings.HostListingsRoute
 import com.miniairbnb.app.ui.hostlistings.HostListingsViewModel
 import com.miniairbnb.app.ui.inbox.InboxRoute
 import com.miniairbnb.app.ui.inbox.InboxViewModel
+import com.miniairbnb.app.ui.notifications.NotificationsRoute
+import com.miniairbnb.app.ui.notifications.NotificationsViewModel
 import com.miniairbnb.app.ui.profile.ProfileRoute
 import com.miniairbnb.app.ui.profile.ProfileViewModel
 import com.miniairbnb.app.ui.shell.MainShellScreen
@@ -100,6 +104,7 @@ fun AuthRoute(
     bookingRepository: BookingRepository,
     hostBookingRepository: HostBookingRepository,
     conversationRepository: ConversationRepository,
+    notificationRepository: NotificationRepository,
     healthRepository: HealthRepository,
     apiBaseUrl: String,
     modifier: Modifier = Modifier
@@ -192,7 +197,19 @@ fun AuthRoute(
                     repository = conversationRepository
                 )
             )
+            // Key NotificationsViewModel only by user.id so switching Guest <-> Host preserves badge and list state.
+            val notificationsViewModel: NotificationsViewModel = viewModel(
+                key = user.id,
+                factory = NotificationsViewModel.factory(
+                    repository = notificationRepository
+                )
+            )
             val profileUiState by profileViewModel.uiState.collectAsStateWithLifecycle()
+            val notificationsUiState by notificationsViewModel.uiState.collectAsStateWithLifecycle()
+            var isNotificationsVisible by rememberSaveable(user.id) {
+                mutableStateOf(false)
+            }
+            val shellSaveableStateHolder = rememberSaveableStateHolder()
             var hasRequestedInitialProfileRefresh by rememberSaveable(user.id) {
                 mutableStateOf(false)
             }
@@ -242,98 +259,124 @@ fun AuthRoute(
                 }
             }
 
-            MainShellScreen(
-                profileUiState = profileUiState,
-                isSigningOut = uiState.isSubmitting,
-                authBannerError = uiState.bannerError,
-                isAuthNetworkError = uiState.isNetworkError,
-                canRetryAuth = uiState.canRetry,
-                onSwitchMode = profileViewModel::switchMode,
-                onRetryProfile = profileViewModel::retryLastAction,
-                onRetryAuth = viewModel::retryLastAction,
-                exploreContent = {
-                    ExploreRoute(
-                        userId = user.id,
-                        viewModel = searchViewModel,
-                        exploreRepository = exploreRepository,
-                        bookingRepository = bookingRepository,
-                        conversationRepository = conversationRepository,
-                        onBookingCreated = { createdBooking ->
-                            tripsViewModel.prependOrUpdate(createdBooking)
-                            pendingOpenBooking = createdBooking
-                            requestedShellTab = MainShellTab.TRIPS
-                        },
-                        onOpenConversation = openConversation,
-                        onOpenHealthStatus = { isHealthStatusVisible = true }
-                    )
-                },
-                tripsContent = {
-                    TripsRoute(
-                        userId = user.id,
-                        viewModel = tripsViewModel,
-                        bookingRepository = bookingRepository,
-                        conversationRepository = conversationRepository,
-                        pendingOpenBooking = pendingOpenBooking,
-                        onConsumePendingOpenBooking = { pendingOpenBooking = null },
-                        onOpenConversation = openConversation,
-                        onExploreStays = {
-                            if (profileUiState.user.activeMode == UserMode.GUEST) {
-                                requestedShellTab = MainShellTab.EXPLORE
-                            } else if (!profileUiState.isMutating && !uiState.isSubmitting) {
-                                pendingExploreAfterGuestSwitch = true
-                                profileViewModel.switchMode(UserMode.GUEST)
-                            }
-                        }
-                    )
-                },
-                hostListingsContent = {
-                    HostListingsRoute(
-                        userId = user.id,
-                        viewModel = hostListingsViewModel,
-                        listingRepository = listingRepository,
-                        calendarRepository = calendarRepository,
-                        onOpenHealthStatus = { isHealthStatusVisible = true }
-                    )
-                },
-                hostBookingsContent = {
-                    HostBookingsRoute(
-                        userId = user.id,
-                        viewModel = hostBookingsViewModel,
-                        conversationRepository = conversationRepository,
-                        onOpenConversation = openConversation
-                    )
-                },
-                inboxContent = {
-                    InboxRoute(
-                        userId = user.id,
-                        viewModel = inboxViewModel,
-                        conversationRepository = conversationRepository,
-                        pendingOpenConversation = pendingOpenConversation,
-                        onConsumePendingOpenConversation = { pendingOpenConversation = null },
-                        onExploreStays = {
-                            if (profileUiState.user.activeMode == UserMode.GUEST) {
-                                requestedShellTab = MainShellTab.EXPLORE
-                            } else if (!profileUiState.isMutating && !uiState.isSubmitting) {
-                                pendingExploreAfterGuestSwitch = true
-                                profileViewModel.switchMode(UserMode.GUEST)
-                            }
-                        }
-                    )
-                },
-                modifier = modifier,
-                requestedTab = requestedShellTab,
-                onRequestedTabConsumed = { requestedShellTab = null }
-            ) {
-                ProfileRoute(
-                    viewModel = profileViewModel,
-                    isSigningOut = uiState.isSubmitting,
-                    authBannerError = uiState.bannerError,
-                    isAuthNetworkError = uiState.isNetworkError,
-                    canRetryAuth = uiState.canRetry,
-                    onSignOut = viewModel::submitLogout,
-                    onRetryAuth = viewModel::retryLastAction,
-                    onOpenHealthStatus = { isHealthStatusVisible = true }
+            // Poll lightweight unread count while the shell is active; cancel cleanly on Notifications or sign-out.
+            LaunchedEffect(user.id, isNotificationsVisible) {
+                if (!isNotificationsVisible) {
+                    notificationsViewModel.refreshUnreadCount()
+                    notificationsViewModel.runUnreadPollingLoop()
+                }
+            }
+
+            if (isNotificationsVisible) {
+                NotificationsRoute(
+                    userId = user.id,
+                    viewModel = notificationsViewModel,
+                    onNavigateBack = { isNotificationsVisible = false },
+                    onNavigateToTarget = { _ ->
+                        // Close the center for now; cross-mode deep-linking to the target comes later.
+                        isNotificationsVisible = false
+                    },
+                    modifier = modifier
                 )
+            } else {
+                // Keep selected tab and tab saveable state intact when returning from Notifications.
+                shellSaveableStateHolder.SaveableStateProvider(key = "shell:${user.id}") {
+                    MainShellScreen(
+                        profileUiState = profileUiState,
+                        isSigningOut = uiState.isSubmitting,
+                        authBannerError = uiState.bannerError,
+                        isAuthNetworkError = uiState.isNetworkError,
+                        canRetryAuth = uiState.canRetry,
+                        onSwitchMode = profileViewModel::switchMode,
+                        onRetryProfile = profileViewModel::retryLastAction,
+                        onRetryAuth = viewModel::retryLastAction,
+                        exploreContent = {
+                            ExploreRoute(
+                                userId = user.id,
+                                viewModel = searchViewModel,
+                                exploreRepository = exploreRepository,
+                                bookingRepository = bookingRepository,
+                                conversationRepository = conversationRepository,
+                                onBookingCreated = { createdBooking ->
+                                    tripsViewModel.prependOrUpdate(createdBooking)
+                                    pendingOpenBooking = createdBooking
+                                    requestedShellTab = MainShellTab.TRIPS
+                                },
+                                onOpenConversation = openConversation,
+                                onOpenHealthStatus = { isHealthStatusVisible = true }
+                            )
+                        },
+                        tripsContent = {
+                            TripsRoute(
+                                userId = user.id,
+                                viewModel = tripsViewModel,
+                                bookingRepository = bookingRepository,
+                                conversationRepository = conversationRepository,
+                                pendingOpenBooking = pendingOpenBooking,
+                                onConsumePendingOpenBooking = { pendingOpenBooking = null },
+                                onOpenConversation = openConversation,
+                                onExploreStays = {
+                                    if (profileUiState.user.activeMode == UserMode.GUEST) {
+                                        requestedShellTab = MainShellTab.EXPLORE
+                                    } else if (!profileUiState.isMutating && !uiState.isSubmitting) {
+                                        pendingExploreAfterGuestSwitch = true
+                                        profileViewModel.switchMode(UserMode.GUEST)
+                                    }
+                                }
+                            )
+                        },
+                        hostListingsContent = {
+                            HostListingsRoute(
+                                userId = user.id,
+                                viewModel = hostListingsViewModel,
+                                listingRepository = listingRepository,
+                                calendarRepository = calendarRepository,
+                                onOpenHealthStatus = { isHealthStatusVisible = true }
+                            )
+                        },
+                        hostBookingsContent = {
+                            HostBookingsRoute(
+                                userId = user.id,
+                                viewModel = hostBookingsViewModel,
+                                conversationRepository = conversationRepository,
+                                onOpenConversation = openConversation
+                            )
+                        },
+                        inboxContent = {
+                            InboxRoute(
+                                userId = user.id,
+                                viewModel = inboxViewModel,
+                                conversationRepository = conversationRepository,
+                                pendingOpenConversation = pendingOpenConversation,
+                                onConsumePendingOpenConversation = { pendingOpenConversation = null },
+                                onExploreStays = {
+                                    if (profileUiState.user.activeMode == UserMode.GUEST) {
+                                        requestedShellTab = MainShellTab.EXPLORE
+                                    } else if (!profileUiState.isMutating && !uiState.isSubmitting) {
+                                        pendingExploreAfterGuestSwitch = true
+                                        profileViewModel.switchMode(UserMode.GUEST)
+                                    }
+                                }
+                            )
+                        },
+                        modifier = modifier,
+                        requestedTab = requestedShellTab,
+                        onRequestedTabConsumed = { requestedShellTab = null },
+                        unreadNotificationsCount = notificationsUiState.unreadCount,
+                        onOpenNotifications = { isNotificationsVisible = true }
+                    ) {
+                        ProfileRoute(
+                            viewModel = profileViewModel,
+                            isSigningOut = uiState.isSubmitting,
+                            authBannerError = uiState.bannerError,
+                            isAuthNetworkError = uiState.isNetworkError,
+                            canRetryAuth = uiState.canRetry,
+                            onSignOut = viewModel::submitLogout,
+                            onRetryAuth = viewModel::retryLastAction,
+                            onOpenHealthStatus = { isHealthStatusVisible = true }
+                        )
+                    }
+                }
             }
         }
     }
