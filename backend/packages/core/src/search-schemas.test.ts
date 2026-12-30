@@ -619,12 +619,18 @@ describe("OpenAPI public listing search, detail, and quote contract", () => {
       expect(spec.components.schemas[schemaName]?.additionalProperties).toBe(false);
     }
 
+    const detailRequired = spec.components.schemas.PublicListingDetail?.required ?? [];
+    expect(detailRequired).toHaveLength(24);
+    expect(detailRequired).not.toContain("full_address");
+    expect(detailRequired).not.toContain("check_in_instructions");
+
     const detailProperties = Object.keys(
       spec.components.schemas.PublicListingDetail?.properties ?? {},
     );
-    expect(detailProperties).toHaveLength(24);
-    expect(detailProperties).not.toContain("full_address");
-    expect(detailProperties).not.toContain("check_in_instructions");
+    // full_address and check_in_instructions are optional properties unlocked only for host or confirmed/completed guest.
+    expect(detailProperties).toHaveLength(26);
+    expect(detailProperties).toContain("full_address");
+    expect(detailProperties).toContain("check_in_instructions");
 
     const hostProperties = Object.keys(
       spec.components.schemas.PublicListingHost?.properties ?? {},

@@ -19,6 +19,7 @@ export const DEFAULT_CONFIG = {
   mailpitApiUrl: "http://127.0.0.1:18414",
   webBaseUrl: "http://localhost:3514",
   uploadsDir: resolveDefaultUploadsDir(),
+  maintenanceIntervalMs: 60_000,
   corsOrigins: [
     "http://localhost:3514",
     "http://127.0.0.1:3514",
@@ -37,6 +38,7 @@ export interface AppConfig {
   readonly mailpitApiUrl: string;
   readonly webBaseUrl: string;
   readonly uploadsDir: string;
+  readonly maintenanceIntervalMs: number;
   readonly corsOrigins: readonly string[];
 }
 
@@ -58,6 +60,17 @@ function normalizeBaseUrl(raw: string | undefined, fallback: string): string {
 }
 
 function parsePortValue(raw: string | undefined, fallback: number): number | undefined {
+  const normalized = normalizeEnvString(raw);
+  if (normalized === undefined) {
+    return fallback;
+  }
+  if (!/^\d+$/.test(normalized)) {
+    return Number.NaN;
+  }
+  return Number.parseInt(normalized, 10);
+}
+
+function parseNonNegativeIntValue(raw: string | undefined, fallback: number): number {
   const normalized = normalizeEnvString(raw);
   if (normalized === undefined) {
     return fallback;
@@ -97,6 +110,8 @@ const envSchema = z.object({
   MAILPIT_API_URL: urlSchema,
   WEB_BASE_URL: httpUrlSchema,
   UPLOADS_DIR: z.string().min(1),
+  // Bound to 32-bit signed int max so setInterval never overflows to 1ms.
+  MAINTENANCE_INTERVAL_MS: z.number().int().min(0).max(2_147_483_647),
   CORS_ORIGINS: z.array(urlSchema).min(1),
 });
 
@@ -112,6 +127,10 @@ export function parseConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     MAILPIT_API_URL: normalizeEnvString(env.MAILPIT_API_URL) ?? DEFAULT_CONFIG.mailpitApiUrl,
     WEB_BASE_URL: normalizeBaseUrl(env.WEB_BASE_URL, DEFAULT_CONFIG.webBaseUrl),
     UPLOADS_DIR: rawUploadsDir !== undefined ? path.resolve(rawUploadsDir) : DEFAULT_CONFIG.uploadsDir,
+    MAINTENANCE_INTERVAL_MS: parseNonNegativeIntValue(
+      env.MAINTENANCE_INTERVAL_MS,
+      DEFAULT_CONFIG.maintenanceIntervalMs,
+    ),
     CORS_ORIGINS: parseOriginList(env.CORS_ORIGINS),
   };
 
@@ -138,6 +157,7 @@ export function parseConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     mailpitApiUrl: parsed.data.MAILPIT_API_URL,
     webBaseUrl: parsed.data.WEB_BASE_URL,
     uploadsDir: parsed.data.UPLOADS_DIR,
+    maintenanceIntervalMs: parsed.data.MAINTENANCE_INTERVAL_MS,
     corsOrigins: parsed.data.CORS_ORIGINS,
   };
 }

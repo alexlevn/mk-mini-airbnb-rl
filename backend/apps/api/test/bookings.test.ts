@@ -1073,9 +1073,10 @@ describe("OpenAPI parity for bookings endpoints", () => {
     expect(detailRes.status).toBe(200);
     const detailBody = (await detailRes.json()) as BookingRequestResponseDto;
 
-    const expectedDetailKeys = Object.keys(
-      doc.components.schemas.GuestBookingDetail.properties ?? {},
-    ).sort();
+    // Pending booking detail omits optional unlocked fields (full_address, check_in_instructions).
+    const expectedDetailKeys = [...(doc.components.schemas.GuestBookingDetail.required ?? [])].sort();
+    expect(expectedDetailKeys).not.toContain("full_address");
+    expect(expectedDetailKeys).not.toContain("check_in_instructions");
     const expectedSummaryKeys = Object.keys(
       doc.components.schemas.GuestBookingSummary.properties ?? {},
     ).sort();

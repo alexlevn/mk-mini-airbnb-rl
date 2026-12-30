@@ -65,6 +65,52 @@ export interface BookingRequestEmailMessage {
   readonly html: string;
 }
 
+export interface BookingConfirmedEmailParams {
+  readonly to: string;
+  readonly guestName: string;
+  readonly hostName: string;
+  readonly listingTitle: string;
+  readonly bookingId: string;
+  readonly checkIn: string;
+  readonly checkOut: string;
+  readonly nights: number;
+  readonly guestsCount: number;
+  readonly totalPriceCents: number;
+  readonly fullAddress: string;
+  readonly checkInInstructions: string | null;
+  readonly webBaseUrl: string;
+}
+
+export type BookingConfirmedEmailMessage = BookingRequestEmailMessage;
+
+export interface BookingDeclinedEmailParams {
+  readonly to: string;
+  readonly guestName: string;
+  readonly listingTitle: string;
+  readonly bookingId: string;
+  readonly checkIn: string;
+  readonly checkOut: string;
+  readonly nights: number;
+  readonly declineReason: string | null;
+  readonly webBaseUrl: string;
+}
+
+export type BookingDeclinedEmailMessage = BookingRequestEmailMessage;
+
+export interface BookingExpiredEmailParams {
+  readonly to: string;
+  readonly guestName: string;
+  readonly listingTitle: string;
+  readonly bookingId: string;
+  readonly checkIn: string;
+  readonly checkOut: string;
+  readonly nights: number;
+  readonly expiresAt: Date | string;
+  readonly webBaseUrl: string;
+}
+
+export type BookingExpiredEmailMessage = BookingRequestEmailMessage;
+
 function formatUtcTimestampForEmail(value: Date | string): string {
   const date = value instanceof Date ? value : new Date(value);
   if (!Number.isFinite(date.getTime())) {
@@ -253,6 +299,217 @@ export async function sendBookingRequestEmail(
   params: BookingRequestEmailParams,
 ): Promise<void> {
   const message = buildBookingRequestEmail(params);
+  await transport.sendMail({
+    from: message.from,
+    to: message.to,
+    subject: message.subject,
+    text: message.text,
+    html: message.html,
+  });
+}
+
+export function buildBookingConfirmedEmail(
+  params: BookingConfirmedEmailParams,
+): BookingConfirmedEmailMessage {
+  const normalizedBaseUrl = params.webBaseUrl.replace(/\/+$/, "");
+  const tripUrl = `${normalizedBaseUrl}/trips/${encodeURIComponent(params.bookingId)}`;
+  const guestGreeting = params.guestName.trim() || "Guest";
+  const hostDisplayName = params.hostName.trim() || "Your host";
+  const listingTitle = sanitizeHeaderText(params.listingTitle) || "your stay";
+  const checkInDisplay = formatDisplayDateUtc(params.checkIn);
+  const checkOutDisplay = formatDisplayDateUtc(params.checkOut);
+  const totalPriceFormatted = formatUsdCents(params.totalPriceCents);
+  const nightsLabel = `${params.nights} ${params.nights === 1 ? "night" : "nights"}`;
+  const guestsLabel = `${params.guestsCount} ${params.guestsCount === 1 ? "guest" : "guests"}`;
+  const trimmedAddress = params.fullAddress.trim();
+  const trimmedInstructions = params.checkInInstructions?.trim() ?? "";
+
+  const subject = `Booking confirmed: ${listingTitle}`;
+
+  const textLines = [
+    `Hi ${guestGreeting},`,
+    "",
+    `${hostDisplayName} confirmed your booking for "${listingTitle}".`,
+    "",
+    `Dates: ${checkInDisplay} - ${checkOutDisplay} (${nightsLabel})`,
+    `Guests: ${guestsLabel}`,
+    `Total price: ${totalPriceFormatted}`,
+    `Full address: ${trimmedAddress}`,
+  ];
+
+  if (trimmedInstructions.length > 0) {
+    textLines.push(`Check-in instructions: ${trimmedInstructions}`);
+  }
+
+  textLines.push(
+    `Booking reference: ${params.bookingId}`,
+    "",
+    `View your trip details: ${tripUrl}`,
+  );
+
+  const htmlParts = [
+    `<p>Hi ${escapeHtml(guestGreeting)},</p>`,
+    `<p><strong>${escapeHtml(hostDisplayName)}</strong> confirmed your booking for <strong>${escapeHtml(listingTitle)}</strong>.</p>`,
+    "<ul>",
+    `<li><strong>Dates:</strong> ${escapeHtml(`${checkInDisplay} - ${checkOutDisplay} (${nightsLabel})`)}</li>`,
+    `<li><strong>Guests:</strong> ${escapeHtml(guestsLabel)}</li>`,
+    `<li><strong>Total price:</strong> ${escapeHtml(totalPriceFormatted)}</li>`,
+    `<li><strong>Full address:</strong> ${escapeHtml(trimmedAddress)}</li>`,
+  ];
+
+  if (trimmedInstructions.length > 0) {
+    htmlParts.push(
+      `<li><strong>Check-in instructions:</strong> ${escapeHtml(trimmedInstructions)}</li>`,
+    );
+  }
+
+  htmlParts.push(
+    `<li><strong>Booking reference:</strong> <code>${escapeHtml(params.bookingId)}</code></li>`,
+    "</ul>",
+    `<p><a href="${escapeHtml(tripUrl)}">View your trip details</a></p>`,
+  );
+
+  return {
+    from: DEFAULT_FROM_EMAIL,
+    to: params.to,
+    subject,
+    text: textLines.join("\n"),
+    html: htmlParts.join(""),
+  };
+}
+
+export async function sendBookingConfirmedEmail(
+  transport: Pick<Transporter, "sendMail">,
+  params: BookingConfirmedEmailParams,
+): Promise<void> {
+  const message = buildBookingConfirmedEmail(params);
+  await transport.sendMail({
+    from: message.from,
+    to: message.to,
+    subject: message.subject,
+    text: message.text,
+    html: message.html,
+  });
+}
+
+export function buildBookingDeclinedEmail(
+  params: BookingDeclinedEmailParams,
+): BookingDeclinedEmailMessage {
+  const normalizedBaseUrl = params.webBaseUrl.replace(/\/+$/, "");
+  const tripUrl = `${normalizedBaseUrl}/trips/${encodeURIComponent(params.bookingId)}`;
+  const guestGreeting = params.guestName.trim() || "Guest";
+  const listingTitle = sanitizeHeaderText(params.listingTitle) || "your stay";
+  const checkInDisplay = formatDisplayDateUtc(params.checkIn);
+  const checkOutDisplay = formatDisplayDateUtc(params.checkOut);
+  const nightsLabel = `${params.nights} ${params.nights === 1 ? "night" : "nights"}`;
+  const trimmedReason = params.declineReason?.trim() ?? "";
+
+  const subject = `Booking request declined: ${listingTitle}`;
+
+  const textLines = [
+    `Hi ${guestGreeting},`,
+    "",
+    `Your booking request for "${listingTitle}" was declined.`,
+    "",
+    `Dates: ${checkInDisplay} - ${checkOutDisplay} (${nightsLabel})`,
+    `Booking reference: ${params.bookingId}`,
+  ];
+
+  if (trimmedReason.length > 0) {
+    textLines.push("", `Reason: ${trimmedReason}`);
+  }
+
+  textLines.push("", `View your trip details: ${tripUrl}`);
+
+  const htmlParts = [
+    `<p>Hi ${escapeHtml(guestGreeting)},</p>`,
+    `<p>Your booking request for <strong>${escapeHtml(listingTitle)}</strong> was declined.</p>`,
+    "<ul>",
+    `<li><strong>Dates:</strong> ${escapeHtml(`${checkInDisplay} - ${checkOutDisplay} (${nightsLabel})`)}</li>`,
+    `<li><strong>Booking reference:</strong> <code>${escapeHtml(params.bookingId)}</code></li>`,
+    "</ul>",
+  ];
+
+  if (trimmedReason.length > 0) {
+    htmlParts.push(`<p><strong>Reason:</strong> ${escapeHtml(trimmedReason)}</p>`);
+  }
+
+  htmlParts.push(`<p><a href="${escapeHtml(tripUrl)}">View your trip details</a></p>`);
+
+  return {
+    from: DEFAULT_FROM_EMAIL,
+    to: params.to,
+    subject,
+    text: textLines.join("\n"),
+    html: htmlParts.join(""),
+  };
+}
+
+export async function sendBookingDeclinedEmail(
+  transport: Pick<Transporter, "sendMail">,
+  params: BookingDeclinedEmailParams,
+): Promise<void> {
+  const message = buildBookingDeclinedEmail(params);
+  await transport.sendMail({
+    from: message.from,
+    to: message.to,
+    subject: message.subject,
+    text: message.text,
+    html: message.html,
+  });
+}
+
+export function buildBookingExpiredEmail(
+  params: BookingExpiredEmailParams,
+): BookingExpiredEmailMessage {
+  const normalizedBaseUrl = params.webBaseUrl.replace(/\/+$/, "");
+  const tripUrl = `${normalizedBaseUrl}/trips/${encodeURIComponent(params.bookingId)}`;
+  const guestGreeting = params.guestName.trim() || "Guest";
+  const listingTitle = sanitizeHeaderText(params.listingTitle) || "your stay";
+  const checkInDisplay = formatDisplayDateUtc(params.checkIn);
+  const checkOutDisplay = formatDisplayDateUtc(params.checkOut);
+  const nightsLabel = `${params.nights} ${params.nights === 1 ? "night" : "nights"}`;
+  const expiresAtFormatted = formatUtcTimestampForEmail(params.expiresAt);
+
+  const subject = `Booking request expired: ${listingTitle}`;
+
+  const textLines = [
+    `Hi ${guestGreeting},`,
+    "",
+    `Your pending booking request for "${listingTitle}" expired because the host did not respond in time.`,
+    "",
+    `Dates: ${checkInDisplay} - ${checkOutDisplay} (${nightsLabel})`,
+    `Expired at: ${expiresAtFormatted}`,
+    `Booking reference: ${params.bookingId}`,
+    "",
+    `View your trip details: ${tripUrl}`,
+  ];
+
+  const htmlParts = [
+    `<p>Hi ${escapeHtml(guestGreeting)},</p>`,
+    `<p>Your pending booking request for <strong>${escapeHtml(listingTitle)}</strong> expired because the host did not respond in time.</p>`,
+    "<ul>",
+    `<li><strong>Dates:</strong> ${escapeHtml(`${checkInDisplay} - ${checkOutDisplay} (${nightsLabel})`)}</li>`,
+    `<li><strong>Expired at:</strong> ${escapeHtml(expiresAtFormatted)}</li>`,
+    `<li><strong>Booking reference:</strong> <code>${escapeHtml(params.bookingId)}</code></li>`,
+    "</ul>",
+    `<p><a href="${escapeHtml(tripUrl)}">View your trip details</a></p>`,
+  ];
+
+  return {
+    from: DEFAULT_FROM_EMAIL,
+    to: params.to,
+    subject,
+    text: textLines.join("\n"),
+    html: htmlParts.join(""),
+  };
+}
+
+export async function sendBookingExpiredEmail(
+  transport: Pick<Transporter, "sendMail">,
+  params: BookingExpiredEmailParams,
+): Promise<void> {
+  const message = buildBookingExpiredEmail(params);
   await transport.sendMail({
     from: message.from,
     to: message.to,

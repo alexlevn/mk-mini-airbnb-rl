@@ -20,11 +20,22 @@ export const CANCEL_PENALTY_TYPES = ["free_cancel", "late_cancel"] as const;
 export type CancelPenaltyType = (typeof CANCEL_PENALTY_TYPES)[number];
 
 export const MAX_GUEST_NOTE_LENGTH = 500;
+export const MAX_HOST_DECLINE_REASON_LENGTH = 500;
+export const AUTO_DECLINE_OVERLAP_REASON =
+  "Dates are no longer available because another booking was confirmed.";
+export const PG_EXCLUSION_VIOLATION_CODE = "23P01";
 export const BOOKING_EXPIRY_HOURS = 24;
 export const BOOKING_EXPIRY_MS = BOOKING_EXPIRY_HOURS * 60 * 60 * 1_000;
 
 // Reject NUL bytes early so PostgreSQL text columns never throw a 500 on malformed input.
 const noNullByte = (value: string): boolean => !value.includes("\0");
+
+function emptyStringToUndefined(value: unknown): unknown {
+  if (typeof value === "string" && value.trim().length === 0) {
+    return undefined;
+  }
+  return value;
+}
 
 export const bookingIdParamSchema = z.string().uuid("Invalid booking identifier.");
 
@@ -61,6 +72,34 @@ export function calculateBookingExpiresAt(createdAt: Date, checkIn: string): Dat
   const checkInMidnightMs = parseIsoDate(checkIn).getTime();
   const expiryMs = Math.min(createdMs + BOOKING_EXPIRY_MS, checkInMidnightMs);
   return new Date(expiryMs);
+}
+
+// Half-open [startA, endA) and [startB, endB) overlap iff startA < endB AND startB < endA.
+// Adjacent stays such as [10, 12) and [12, 14) do not overlap.
+export function rangesOverlapHalfOpen(
+  startA: string,
+  endA: string,
+  startB: string,
+  endB: string,
+): boolean {
+  const aStart = parseIsoDate(startA).getTime();
+  const aEnd = parseIsoDate(endA).getTime();
+  const bStart = parseIsoDate(startB).getTime();
+  const bEnd = parseIsoDate(endB).getTime();
+  if (aStart >= aEnd || bStart >= bEnd) {
+    return false;
+  }
+  return aStart < bEnd && bStart < aEnd;
+}
+
+// A pending booking expires once UTC `now` reaches or passes `expiresAt`.
+export function isBookingExpiredAt(expiresAt: Date, now: Date): boolean {
+  const expiresMs = expiresAt.getTime();
+  const nowMs = now.getTime();
+  if (!Number.isFinite(expiresMs) || !Number.isFinite(nowMs)) {
+    throw new RangeError("Expiration and current timestamps must be valid Dates.");
+  }
+  return nowMs >= expiresMs;
 }
 
 const guestNoteSchema = z
@@ -123,3 +162,46 @@ export const createBookingRequestSchema = z
   });
 
 export type CreateBookingRequestInput = z.infer<typeof createBookingRequestSchema>;
+
+export const hostBookingsQuerySchema = z.object({
+  status: z.preprocess(emptyStringToUndefined, bookingStatusSchema.optional()),
+});
+
+export type HostBookingsQueryInput = z.infer<typeof hostBookingsQuerySchema>;
+
+const hostDeclineReasonSchema = z
+  .string({ invalid_type_error: "Decline reason must be a string." })
+  .trim()
+  .max(
+    MAX_HOST_DECLINE_REASON_LENGTH,
+    `Decline reason must be at most ${MAX_HOST_DECLINE_REASON_LENGTH} characters.`,
+  )
+  .refine(noNullByte, "Decline reason contains invalid characters.")
+  .transform((value) => (value.length === 0 ? null : value))
+  .nullable()
+  .optional()
+  .transform((value) => value ?? null);
+
+export const declineHostBookingSchema = z.object({
+  host_decline_reason: hostDeclineReasonSchema,
+});
+
+export type DeclineHostBookingInput = z.infer<typeof declineHostBookingSchema>;
+
+export const runMaintenanceBodySchema = z.object({
+  now: z
+    .string({
+      invalid_type_error: "Maintenance timestamp must be an ISO 8601 UTC datetime string.",
+    })
+    .datetime({
+      offset: true,
+      message: "Maintenance timestamp must be a valid ISO 8601 datetime with timezone offset or Z.",
+    })
+    .refine(
+      (value) => isValidIsoDate(value.slice(0, 10)) && Number.isFinite(Date.parse(value)),
+      "Maintenance timestamp must be a valid calendar date and time.",
+    )
+    .optional(),
+});
+
+export type RunMaintenanceBodyInput = z.infer<typeof runMaintenanceBodySchema>;

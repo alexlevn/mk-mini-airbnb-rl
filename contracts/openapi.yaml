@@ -1125,6 +1125,10 @@ paths:
       summary: Get public details and monthly unavailability calendar for a published stay
       tags:
         - Listings
+      security:
+        - {}
+        - bearerAuth: []
+        - cookieAuth: []
       parameters:
         - name: listingId
           in: path
@@ -1143,7 +1147,7 @@ paths:
             example: "2027-06"
       responses:
         "200":
-          description: Public listing detail with host summary and sorted unavailable dates for the requested month.
+          description: Public listing detail with host summary and sorted unavailable dates; includes unlocked full_address and check_in_instructions only for the listing host or a guest with a confirmed/completed booking.
           content:
             application/json:
               schema:
@@ -1311,7 +1315,7 @@ paths:
             format: uuid
       responses:
         "200":
-          description: Guest booking detail; omits private street address and check-in instructions while pending.
+          description: Guest booking detail; includes full_address and check_in_instructions only when confirmed or completed, and omits them otherwise.
           content:
             application/json:
               schema:
@@ -1336,6 +1340,234 @@ paths:
                 $ref: "#/components/schemas/ErrorResponse"
         "404":
           description: Booking was not found (`NOT_FOUND`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /api/v1/host/bookings:
+    get:
+      operationId: listHostBookings
+      summary: List booking requests across listings owned by the authenticated host ordered newest first
+      tags:
+        - Host Bookings
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      parameters:
+        - name: status
+          in: query
+          required: false
+          description: Optional booking status filter.
+          schema:
+            $ref: "#/components/schemas/BookingStatus"
+      responses:
+        "200":
+          description: Host bookings matching the optional status filter.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HostBookingsResponse"
+        "400":
+          description: Invalid status query parameter (`VALIDATION_ERROR`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Missing, invalid, or revoked session (`UNAUTHORIZED`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /api/v1/host/bookings/{bookingId}:
+    get:
+      operationId: getHostBookingDetail
+      summary: Fetch detail for a booking on a listing owned by the authenticated host
+      tags:
+        - Host Bookings
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      parameters:
+        - name: bookingId
+          in: path
+          required: true
+          description: Booking UUID.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Host booking detail with public guest summary and listing summary.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HostBookingResponse"
+        "400":
+          description: Invalid booking UUID (`VALIDATION_ERROR`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Missing, invalid, or revoked session (`UNAUTHORIZED`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Authenticated user does not own the booking's listing (`FORBIDDEN`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Booking was not found (`NOT_FOUND`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /api/v1/host/bookings/{bookingId}/confirm:
+    post:
+      operationId: confirmHostBooking
+      summary: Atomically confirm a pending booking request and auto-decline overlapping pending requests
+      tags:
+        - Host Bookings
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      parameters:
+        - name: bookingId
+          in: path
+          required: true
+          description: Booking UUID.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Booking confirmed and any overlapping pending bookings auto-declined.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConfirmHostBookingResponse"
+        "400":
+          description: Invalid booking UUID (`VALIDATION_ERROR`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Missing, invalid, or revoked session (`UNAUTHORIZED`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Authenticated user does not own the booking's listing (`FORBIDDEN`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Booking was not found (`NOT_FOUND`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Booking cannot be confirmed due to overlap (`BOOKING_CONFLICT`), expiration (`BOOKING_EXPIRED`), blocked dates (`BOOKING_DATES_UNAVAILABLE`), or invalid state (`BOOKING_INVALID_STATE`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /api/v1/host/bookings/{bookingId}/decline:
+    post:
+      operationId: declineHostBooking
+      summary: Decline a pending booking request with an optional reason
+      tags:
+        - Host Bookings
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      parameters:
+        - name: bookingId
+          in: path
+          required: true
+          description: Booking UUID.
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DeclineHostBookingRequest"
+      responses:
+        "200":
+          description: Booking declined and guest notified by email.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HostBookingResponse"
+        "400":
+          description: Invalid booking UUID or decline reason payload (`VALIDATION_ERROR`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Missing, invalid, or revoked session (`UNAUTHORIZED`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Authenticated user does not own the booking's listing (`FORBIDDEN`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Booking was not found (`NOT_FOUND`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Booking already expired (`BOOKING_EXPIRED`) or is no longer pending (`BOOKING_INVALID_STATE`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /api/v1/internal/run-maintenance:
+    post:
+      operationId: runInternalMaintenance
+      summary: Run idempotent local/test booking maintenance jobs (24h pending expiration)
+      tags:
+        - Internal
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RunMaintenanceRequest"
+      responses:
+        "200":
+          description: Maintenance sweep completed idempotently.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RunMaintenanceResponse"
+        "400":
+          description: Invalid timestamp payload or `now` override supplied outside test mode (`VALIDATION_ERROR`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Endpoint disabled in production (`NOT_FOUND`).
           content:
             application/json:
               schema:
@@ -2316,7 +2548,7 @@ components:
     PublicListingDetail:
       type: object
       additionalProperties: false
-      description: Public detail view of a published listing with host summary; omits private full_address and check_in_instructions.
+      description: Public detail view of a published listing with host summary; includes full_address and check_in_instructions only when the caller is the listing host or a guest with a confirmed/completed booking, and omits them otherwise.
       required:
         - id
         - host_id
@@ -2432,6 +2664,17 @@ components:
           format: date-time
         host:
           $ref: "#/components/schemas/PublicListingHost"
+        full_address:
+          type: string
+          minLength: 1
+          maxLength: 300
+          description: Unlocked full street address; returned ONLY when the caller is the listing host or a guest with a confirmed/completed booking for this listing, and omitted otherwise.
+        check_in_instructions:
+          type:
+            - string
+            - "null"
+          maxLength: 1000
+          description: Unlocked check-in instructions; returned ONLY when the caller is the listing host or a guest with a confirmed/completed booking for this listing, and omitted otherwise.
     PublicListingCalendarMonth:
       type: object
       additionalProperties: false
@@ -2705,7 +2948,7 @@ components:
     GuestBookingDetail:
       type: object
       additionalProperties: false
-      description: Full guest booking detail with immutable pricing/policy snapshots; omits full_address and check_in_instructions while pending.
+      description: Full guest booking detail with immutable pricing/policy snapshots; includes full_address and check_in_instructions only when confirmed or completed, and omits them otherwise.
       required:
         - id
         - listing_id
@@ -2819,6 +3062,17 @@ components:
         updated_at:
           type: string
           format: date-time
+        full_address:
+          type: string
+          minLength: 1
+          maxLength: 300
+          description: Unlocked full street address; returned ONLY when booking status is confirmed or completed, and omitted otherwise.
+        check_in_instructions:
+          type:
+            - string
+            - "null"
+          maxLength: 1000
+          description: Unlocked check-in instructions; returned ONLY when booking status is confirmed or completed, and omitted otherwise.
     BookingRequestResponse:
       type: object
       additionalProperties: false
@@ -2837,3 +3091,207 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/GuestBookingSummary"
+    BookingGuestSummary:
+      type: object
+      additionalProperties: false
+      description: Public guest profile summary embedded in host bookings; omits email and phone.
+      required:
+        - id
+        - full_name
+        - avatar_url
+      properties:
+        id:
+          type: string
+          format: uuid
+        full_name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        avatar_url:
+          type:
+            - string
+            - "null"
+          description: Relative local upload path (/uploads/avatars/...) or null.
+    HostBookingDetail:
+      type: object
+      additionalProperties: false
+      description: Full host-side booking detail with immutable pricing/policy snapshots, listing summary, and public guest summary.
+      required:
+        - id
+        - listing_id
+        - guest_id
+        - check_in
+        - check_out
+        - nights
+        - guests_count
+        - nightly_price_snapshot_cents
+        - cleaning_fee_snapshot_cents
+        - total_price_cents
+        - cancellation_policy_snapshot
+        - status
+        - guest_note
+        - host_decline_reason
+        - cancel_reason
+        - cancel_penalty_type
+        - cancel_penalty_cents
+        - expires_at
+        - confirmed_at
+        - cancelled_at
+        - created_at
+        - updated_at
+        - listing
+        - guest
+      properties:
+        id:
+          type: string
+          format: uuid
+        listing_id:
+          type: string
+          format: uuid
+        guest_id:
+          type: string
+          format: uuid
+        check_in:
+          type: string
+          format: date
+        check_out:
+          type: string
+          format: date
+        nights:
+          type: integer
+          minimum: 1
+          maximum: 365
+        guests_count:
+          type: integer
+          minimum: 1
+          maximum: 50
+        nightly_price_snapshot_cents:
+          type: integer
+          minimum: 1
+          maximum: 100000000
+        cleaning_fee_snapshot_cents:
+          type: integer
+          minimum: 0
+          maximum: 100000000
+        total_price_cents:
+          type: integer
+          format: int64
+          minimum: 1
+        cancellation_policy_snapshot:
+          $ref: "#/components/schemas/CancellationPolicy"
+        status:
+          $ref: "#/components/schemas/BookingStatus"
+        guest_note:
+          type:
+            - string
+            - "null"
+          maxLength: 500
+        host_decline_reason:
+          type:
+            - string
+            - "null"
+          maxLength: 500
+        cancel_reason:
+          type:
+            - string
+            - "null"
+          maxLength: 500
+        cancel_penalty_type:
+          oneOf:
+            - $ref: "#/components/schemas/CancelPenaltyType"
+            - type: "null"
+        cancel_penalty_cents:
+          type:
+            - integer
+            - "null"
+          format: int64
+          minimum: 0
+        expires_at:
+          type: string
+          format: date-time
+        confirmed_at:
+          type:
+            - string
+            - "null"
+          format: date-time
+        cancelled_at:
+          type:
+            - string
+            - "null"
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        listing:
+          $ref: "#/components/schemas/BookingListingSummary"
+        guest:
+          $ref: "#/components/schemas/BookingGuestSummary"
+    HostBookingsResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - bookings
+      properties:
+        bookings:
+          type: array
+          items:
+            $ref: "#/components/schemas/HostBookingDetail"
+    HostBookingResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - booking
+      properties:
+        booking:
+          $ref: "#/components/schemas/HostBookingDetail"
+    ConfirmHostBookingResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - booking
+        - auto_declined_count
+      properties:
+        booking:
+          $ref: "#/components/schemas/HostBookingDetail"
+        auto_declined_count:
+          type: integer
+          minimum: 0
+          description: Number of overlapping pending booking requests automatically declined.
+    DeclineHostBookingRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        host_decline_reason:
+          type:
+            - string
+            - "null"
+          maxLength: 500
+          description: Optional reason communicated to the guest.
+    RunMaintenanceRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        now:
+          type: string
+          format: date-time
+          description: Optional ISO 8601 UTC timestamp override; accepted only when NODE_ENV=test.
+    RunMaintenanceResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - expired_count
+        - completed_count
+        - ran_at
+      properties:
+        expired_count:
+          type: integer
+          minimum: 0
+        completed_count:
+          type: integer
+          minimum: 0
+        ran_at:
+          type: string
+          format: date-time
