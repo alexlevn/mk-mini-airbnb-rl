@@ -731,12 +731,12 @@ test.describe("Host booking approvals, overlap auto-decline, address unlock, and
     await expect(mainAlert).toContainText("Booking conflict");
     await expect(cardF2.getByText("Declined", { exact: true })).toBeVisible();
 
-    // Trigger maintenance expiry +25 hours while Elena Guest is still shown as pending on screen (AC-P0-5.6).
+    // Trigger maintenance expiry +25 hours scoped to this listing so sibling parallel specs are unaffected (AC-P0-5.6).
     const futureNow = new Date(Date.now() + 25 * 60 * 60 * 1000).toISOString();
     const maintRes = await request.post(
       `${E2E_API_BASE_URL}/api/v1/internal/run-maintenance`,
       {
-        data: { now: futureNow },
+        data: { now: futureNow, listing_id: listingId },
       },
     );
     expect(maintRes.status()).toBe(200);
