@@ -33,6 +33,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.Email
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.LocationOn
@@ -117,7 +118,12 @@ fun ListingDetailScreen(
     onGuestNoteChange: (String) -> Unit,
     onRequestBooking: () -> Unit,
     onRetryBooking: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isOpeningConversation: Boolean = false,
+    messageHostError: String? = null,
+    isMessageHostNetworkError: Boolean = false,
+    canRetryMessageHost: Boolean = false,
+    onMessageHost: () -> Unit = {}
 ) {
     val focusManager = LocalFocusManager.current
     val listing = uiState.listing
@@ -173,7 +179,16 @@ fun ListingDetailScreen(
                 item(key = "host", contentType = "host") {
                     ListingHostCard(
                         host = listing.host,
-                        avatarUrl = resolveHostAvatarUrl()
+                        avatarUrl = resolveHostAvatarUrl(),
+                        showMessageHost = currentUserId != listing.host.id,
+                        isOpeningConversation = isOpeningConversation,
+                        messageHostError = messageHostError,
+                        isMessageHostNetworkError = isMessageHostNetworkError,
+                        canRetryMessageHost = canRetryMessageHost,
+                        onMessageHost = {
+                            focusManager.clearFocus()
+                            onMessageHost()
+                        }
                     )
                 }
 
@@ -755,7 +770,16 @@ private fun ListingUnlockedAddressCard(fullAddress: String, checkInInstructions:
 }
 
 @Composable
-private fun ListingHostCard(host: PublicListingHost, avatarUrl: String?) {
+private fun ListingHostCard(
+    host: PublicListingHost,
+    avatarUrl: String?,
+    showMessageHost: Boolean,
+    isOpeningConversation: Boolean,
+    messageHostError: String?,
+    isMessageHostNetworkError: Boolean,
+    canRetryMessageHost: Boolean,
+    onMessageHost: () -> Unit
+) {
     DetailCard {
         Row(
             modifier = Modifier
@@ -783,6 +807,51 @@ private fun ListingHostCard(host: PublicListingHost, avatarUrl: String?) {
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+
+        if (showMessageHost) {
+            OutlinedButton(
+                onClick = onMessageHost,
+                enabled = !isOpeningConversation,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+            ) {
+                if (isOpeningConversation) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Outlined.Email,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = stringResource(
+                        if (isOpeningConversation) {
+                            R.string.listing_detail_opening_conversation
+                        } else {
+                            R.string.listing_detail_action_message_host
+                        }
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            messageHostError?.let { error ->
+                ListingDetailErrorBanner(
+                    message = error,
+                    isNetworkError = isMessageHostNetworkError,
+                    showRetry = canRetryMessageHost || isMessageHostNetworkError,
+                    isRetrying = isOpeningConversation,
+                    onRetry = onMessageHost
                 )
             }
         }

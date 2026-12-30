@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.DateRange
+import androidx.compose.material.icons.outlined.Email
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Search
@@ -62,6 +63,7 @@ enum class MainShellTab {
     TRIPS,
     LISTINGS,
     BOOKINGS,
+    INBOX,
     PROFILE
 }
 
@@ -86,6 +88,7 @@ fun MainShellScreen(
     tripsContent: @Composable () -> Unit,
     hostListingsContent: @Composable () -> Unit,
     hostBookingsContent: @Composable () -> Unit,
+    inboxContent: @Composable () -> Unit,
     modifier: Modifier = Modifier,
     requestedTab: MainShellTab? = null,
     onRequestedTabConsumed: () -> Unit = {},
@@ -235,6 +238,19 @@ fun MainShellScreen(
                         onRetryProfile = onRetryProfile,
                         onRetryAuth = onRetryAuth,
                         content = hostBookingsContent
+                    )
+                }
+
+                MainShellTab.INBOX -> {
+                    ShellSlotTabContent(
+                        profileUiState = profileUiState,
+                        authBannerError = authBannerError,
+                        isAuthNetworkError = isAuthNetworkError,
+                        canRetryAuth = canRetryAuth,
+                        isSigningOut = isSigningOut,
+                        onRetryProfile = onRetryProfile,
+                        onRetryAuth = onRetryAuth,
+                        content = inboxContent
                     )
                 }
 
@@ -480,12 +496,12 @@ private fun defaultTabForMode(mode: UserMode): MainShellTab = when (mode) {
 private fun reconcileTabForMode(current: MainShellTab, mode: UserMode): MainShellTab = when (mode) {
     UserMode.GUEST -> when (current) {
         MainShellTab.LISTINGS, MainShellTab.BOOKINGS -> MainShellTab.EXPLORE
-        MainShellTab.EXPLORE, MainShellTab.TRIPS, MainShellTab.PROFILE -> current
+        MainShellTab.EXPLORE, MainShellTab.TRIPS, MainShellTab.INBOX, MainShellTab.PROFILE -> current
     }
 
     UserMode.HOST -> when (current) {
         MainShellTab.EXPLORE, MainShellTab.TRIPS -> MainShellTab.LISTINGS
-        MainShellTab.LISTINGS, MainShellTab.BOOKINGS, MainShellTab.PROFILE -> current
+        MainShellTab.LISTINGS, MainShellTab.BOOKINGS, MainShellTab.INBOX, MainShellTab.PROFILE -> current
     }
 }
 
@@ -493,12 +509,14 @@ private fun navItemsForMode(mode: UserMode): List<ShellNavItem> = when (mode) {
     UserMode.GUEST -> listOf(
         ShellNavItem(MainShellTab.EXPLORE, R.string.shell_tab_explore, Icons.Outlined.Search),
         ShellNavItem(MainShellTab.TRIPS, R.string.shell_tab_trips, Icons.Outlined.DateRange),
+        ShellNavItem(MainShellTab.INBOX, R.string.shell_tab_inbox, Icons.Outlined.Email),
         ShellNavItem(MainShellTab.PROFILE, R.string.shell_tab_profile, Icons.Outlined.Person)
     )
 
     UserMode.HOST -> listOf(
         ShellNavItem(MainShellTab.LISTINGS, R.string.shell_tab_listings, Icons.Outlined.Home),
         ShellNavItem(MainShellTab.BOOKINGS, R.string.shell_tab_bookings, Icons.Outlined.DateRange),
+        ShellNavItem(MainShellTab.INBOX, R.string.shell_tab_inbox, Icons.Outlined.Email),
         ShellNavItem(MainShellTab.PROFILE, R.string.shell_tab_profile, Icons.Outlined.Person)
     )
 }
@@ -531,6 +549,7 @@ private fun MainShellGuestPreview() {
             tripsContent = {},
             hostListingsContent = {},
             hostBookingsContent = {},
+            inboxContent = {},
             profileContent = {}
         )
     }
@@ -567,6 +586,7 @@ private fun MainShellHostDarkPreview() {
             tripsContent = {},
             hostListingsContent = {},
             hostBookingsContent = {},
+            inboxContent = {},
             profileContent = {}
         )
     }

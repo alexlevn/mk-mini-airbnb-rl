@@ -64,11 +64,13 @@ import com.miniairbnb.app.R
 import com.miniairbnb.app.data.AuthRepository
 import com.miniairbnb.app.data.BookingRepository
 import com.miniairbnb.app.data.CalendarRepository
+import com.miniairbnb.app.data.ConversationRepository
 import com.miniairbnb.app.data.ExploreRepository
 import com.miniairbnb.app.data.HealthRepository
 import com.miniairbnb.app.data.HostBookingRepository
 import com.miniairbnb.app.data.ListingRepository
 import com.miniairbnb.app.data.ProfileRepository
+import com.miniairbnb.app.domain.ConversationSummary
 import com.miniairbnb.app.domain.GuestBookingDetail
 import com.miniairbnb.app.domain.UserMode
 import com.miniairbnb.app.ui.explore.ExploreRoute
@@ -78,6 +80,8 @@ import com.miniairbnb.app.ui.hostbookings.HostBookingsRoute
 import com.miniairbnb.app.ui.hostbookings.HostBookingsViewModel
 import com.miniairbnb.app.ui.hostlistings.HostListingsRoute
 import com.miniairbnb.app.ui.hostlistings.HostListingsViewModel
+import com.miniairbnb.app.ui.inbox.InboxRoute
+import com.miniairbnb.app.ui.inbox.InboxViewModel
 import com.miniairbnb.app.ui.profile.ProfileRoute
 import com.miniairbnb.app.ui.profile.ProfileViewModel
 import com.miniairbnb.app.ui.shell.MainShellScreen
@@ -95,6 +99,7 @@ fun AuthRoute(
     exploreRepository: ExploreRepository,
     bookingRepository: BookingRepository,
     hostBookingRepository: HostBookingRepository,
+    conversationRepository: ConversationRepository,
     healthRepository: HealthRepository,
     apiBaseUrl: String,
     modifier: Modifier = Modifier
@@ -180,6 +185,13 @@ fun AuthRoute(
                     repository = hostBookingRepository
                 )
             )
+            // Key InboxViewModel only by user.id so switching Guest <-> Host keeps threads and chat state intact.
+            val inboxViewModel: InboxViewModel = viewModel(
+                key = user.id,
+                factory = InboxViewModel.factory(
+                    repository = conversationRepository
+                )
+            )
             val profileUiState by profileViewModel.uiState.collectAsStateWithLifecycle()
             var hasRequestedInitialProfileRefresh by rememberSaveable(user.id) {
                 mutableStateOf(false)
@@ -189,6 +201,14 @@ fun AuthRoute(
             }
             var pendingOpenBooking by remember(user.id) {
                 mutableStateOf<GuestBookingDetail?>(null)
+            }
+            var pendingOpenConversation by remember(user.id) {
+                mutableStateOf<ConversationSummary?>(null)
+            }
+            val openConversation: (ConversationSummary) -> Unit = { conversation ->
+                inboxViewModel.upsertConversation(conversation)
+                pendingOpenConversation = conversation
+                requestedShellTab = MainShellTab.INBOX
             }
 
             LaunchedEffect(user) {
@@ -225,11 +245,13 @@ fun AuthRoute(
                         viewModel = searchViewModel,
                         exploreRepository = exploreRepository,
                         bookingRepository = bookingRepository,
+                        conversationRepository = conversationRepository,
                         onBookingCreated = { createdBooking ->
                             tripsViewModel.prependOrUpdate(createdBooking)
                             pendingOpenBooking = createdBooking
                             requestedShellTab = MainShellTab.TRIPS
                         },
+                        onOpenConversation = openConversation,
                         onOpenHealthStatus = { isHealthStatusVisible = true }
                     )
                 },
@@ -255,6 +277,16 @@ fun AuthRoute(
                 hostBookingsContent = {
                     HostBookingsRoute(
                         viewModel = hostBookingsViewModel
+                    )
+                },
+                inboxContent = {
+                    InboxRoute(
+                        userId = user.id,
+                        viewModel = inboxViewModel,
+                        conversationRepository = conversationRepository,
+                        pendingOpenConversation = pendingOpenConversation,
+                        onConsumePendingOpenConversation = { pendingOpenConversation = null },
+                        onExploreStays = { requestedShellTab = MainShellTab.EXPLORE }
                     )
                 },
                 modifier = modifier,

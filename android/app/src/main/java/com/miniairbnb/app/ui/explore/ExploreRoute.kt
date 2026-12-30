@@ -10,7 +10,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.miniairbnb.app.data.BookingRepository
+import com.miniairbnb.app.data.ConversationRepository
 import com.miniairbnb.app.data.ExploreRepository
+import com.miniairbnb.app.domain.ConversationSummary
 import com.miniairbnb.app.domain.GuestBookingDetail
 import java.util.UUID
 
@@ -20,7 +22,9 @@ fun ExploreRoute(
     viewModel: SearchViewModel,
     exploreRepository: ExploreRepository,
     bookingRepository: BookingRepository,
+    conversationRepository: ConversationRepository,
     onBookingCreated: (GuestBookingDetail) -> Unit,
+    onOpenConversation: (ConversationSummary) -> Unit,
     onOpenHealthStatus: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -53,6 +57,11 @@ fun ExploreRoute(
         onBookingCreated(createdBooking)
     }
 
+    val handleOpenConversation: (ConversationSummary) -> Unit = { conversation ->
+        clearSelection()
+        onOpenConversation(conversation)
+    }
+
     val activeDetailKey = detailSessionKey
     val activeListingId = selectedListingId
     BackHandler(enabled = activeDetailKey != null && activeListingId != null) {
@@ -65,12 +74,14 @@ fun ExploreRoute(
             listingId = activeListingId,
             exploreRepository = exploreRepository,
             bookingRepository = bookingRepository,
+            conversationRepository = conversationRepository,
             currentUserId = userId,
             initialCheckIn = selectedCheckIn,
             initialCheckOut = selectedCheckOut,
             initialGuests = selectedGuests,
             onNavigateBack = clearSelection,
             onBookingCreated = handleBookingCreated,
+            onOpenConversation = handleOpenConversation,
             modifier = modifier
         )
     } else {

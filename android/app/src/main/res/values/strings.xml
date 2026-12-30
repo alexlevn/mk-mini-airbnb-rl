@@ -90,6 +90,7 @@
     <string name="shell_tab_trips">Trips</string>
     <string name="shell_tab_listings">Listings</string>
     <string name="shell_tab_bookings">Bookings</string>
+    <string name="shell_tab_inbox">Inbox</string>
     <string name="shell_tab_profile">Profile</string>
     <string name="shell_action_switch_to_host">Switch to Host</string>
     <string name="shell_action_switch_to_guest">Switch to Guest</string>
@@ -381,6 +382,10 @@
     <string name="listing_detail_privacy_notice">Exact street address and check-in instructions are shared after a booking is confirmed.</string>
     <string name="listing_detail_hosted_by">Hosted by</string>
     <string name="listing_detail_host_avatar_desc">%1$s host photo</string>
+    <string name="listing_detail_action_message_host">Message Host</string>
+    <string name="listing_detail_opening_conversation">Opening conversation…</string>
+    <string name="messaging_open_error_network">Unable to connect. Check your connection and try again.</string>
+    <string name="messaging_open_error_unauthorized">Your session has expired. Please sign in again.</string>
     <string name="listing_detail_section_about">About this space</string>
     <string name="listing_detail_section_amenities">Amenities</string>
     <string name="listing_detail_amenities_empty">No listed amenities.</string>
