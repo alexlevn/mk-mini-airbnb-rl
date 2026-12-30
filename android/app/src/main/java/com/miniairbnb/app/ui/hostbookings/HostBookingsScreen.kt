@@ -136,7 +136,7 @@ fun HostBookingsScreen(
         ) {
             item(key = "header", contentType = "header") {
                 HostBookingsHeader(
-                    isBusy = isBusy,
+                    isBusy = isBusy || isOpeningAnyConversation,
                     isRefreshing = uiState.isRefreshing,
                     onRefresh = {
                         focusManager.clearFocus()
@@ -817,6 +817,7 @@ private fun HostBookingCard(
                 isNetworkError = isMessageGuestNetworkError,
                 showRetry = canRetryMessageGuest || isMessageGuestNetworkError,
                 isRetrying = isOpeningConversation,
+                isRetryEnabled = !isOpeningConversation && !isMessageActionDisabled,
                 onRetry = onMessageGuest
             )
         }
@@ -1294,7 +1295,8 @@ private fun HostBookingsErrorBanner(
     isNetworkError: Boolean,
     showRetry: Boolean,
     isRetrying: Boolean,
-    onRetry: () -> Unit
+    onRetry: () -> Unit,
+    isRetryEnabled: Boolean = !isRetrying
 ) {
     val titleRes = if (isNetworkError) {
         R.string.auth_banner_network_title
@@ -1329,14 +1331,14 @@ private fun HostBookingsErrorBanner(
             }
 
             if (showRetry) {
-                val borderColor = if (isRetrying) {
+                val borderColor = if (!isRetryEnabled) {
                     MaterialTheme.colorScheme.outline
                 } else {
                     MaterialTheme.colorScheme.onErrorContainer
                 }
                 OutlinedButton(
                     onClick = onRetry,
-                    enabled = !isRetrying,
+                    enabled = isRetryEnabled,
                     border = BorderStroke(1.dp, borderColor),
                     colors = ButtonDefaults.outlinedButtonColors(
                         contentColor = MaterialTheme.colorScheme.onErrorContainer

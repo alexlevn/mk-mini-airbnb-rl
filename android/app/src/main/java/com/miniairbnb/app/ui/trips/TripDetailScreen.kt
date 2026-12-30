@@ -335,6 +335,7 @@ fun TripDetailScreen(
                                 if (uiState.isCancelSectionVisible) {
                                     TripDetailCancelFlowCard(
                                         uiState = uiState,
+                                        isInteractionLocked = isOpeningConversation,
                                         onCancelReasonChange = onCancelReasonChange,
                                         onDismissCancel = {
                                             focusManager.clearFocus()
@@ -1200,6 +1201,7 @@ private fun TripDetailCancelTriggerCard(isEnabled: Boolean, onBeginCancel: () ->
 @Composable
 private fun TripDetailCancelFlowCard(
     uiState: TripDetailUiState,
+    isInteractionLocked: Boolean,
     onCancelReasonChange: (String) -> Unit,
     onDismissCancel: () -> Unit,
     onSubmitCancel: () -> Unit,
@@ -1274,7 +1276,7 @@ private fun TripDetailCancelFlowCard(
             OutlinedTextField(
                 value = uiState.cancelReasonInput,
                 onValueChange = onCancelReasonChange,
-                enabled = !isSubmitting,
+                enabled = !isSubmitting && !isInteractionLocked,
                 modifier = Modifier.fillMaxWidth(),
                 label = {
                     Text(text = stringResource(R.string.trips_detail_cancel_reason_label))
@@ -1320,7 +1322,8 @@ private fun TripDetailCancelFlowCard(
             ) {
                 Button(
                     onClick = onSubmitCancel,
-                    enabled = !isSubmitting && !isLoadingPreview && !isOverLimit && !hasInvalidChars,
+                    enabled = !isSubmitting && !isLoadingPreview && !isInteractionLocked && !isOverLimit &&
+                        !hasInvalidChars,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.error,
                         contentColor = MaterialTheme.colorScheme.onError

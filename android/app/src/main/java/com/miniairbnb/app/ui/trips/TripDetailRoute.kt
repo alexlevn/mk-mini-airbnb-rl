@@ -144,11 +144,23 @@ fun TripDetailRoute(
         onNavigateBack = onNavigateBack,
         onRefresh = viewModel::refresh,
         onRetry = viewModel::retry,
-        onBeginCancel = viewModel::beginCancel,
+        onBeginCancel = {
+            if (!isOpeningConversation) {
+                viewModel.beginCancel()
+            }
+        },
         onCancelReasonChange = viewModel::onCancelReasonChanged,
         onDismissCancel = viewModel::dismissCancel,
-        onSubmitCancel = viewModel::submitCancel,
-        onRetryCancel = viewModel::retryCancelAction,
+        onSubmitCancel = {
+            if (!isOpeningConversation) {
+                viewModel.submitCancel()
+            }
+        },
+        onRetryCancel = {
+            if (!isOpeningConversation) {
+                viewModel.retryCancelAction()
+            }
+        },
         modifier = modifier,
         isOpeningConversation = isOpeningConversation,
         messageHostError = messageHostError,
