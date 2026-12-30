@@ -119,6 +119,7 @@ const { pool, db } = createDbPool(config.testDatabaseUrl, { max: 8 });
 const tempUploadsDir = fs.mkdtempSync(path.join(os.tmpdir(), "mini-airbnb-notifications-test-"));
 const createdEmails: string[] = [];
 const createdMailpitIds = new Set<string>();
+let phoneCounter = 0;
 
 const runTag = `ntf${randomUUID().slice(0, 8)}`;
 const SECRET_ADDRESS = `742 Evergreen Terrace ${runTag}, Unit 12B`;
@@ -178,7 +179,7 @@ async function registerAccount(
   app: ReturnType<typeof createApp>,
   prefix: string,
   fullName: string,
-  phone = `+1-555-${Math.floor(1000000 + Math.random() * 8999999)}`,
+  phone = `+1-555-${String(1_000_000 + ++phoneCounter)}`,
 ): Promise<RegisteredAccount> {
   const email = uniqueEmail(prefix);
   const res = await sendJson(app, "POST", "/api/v1/auth/register", {
@@ -313,7 +314,7 @@ function assertPrivacySafePayload(payload: unknown, secretValues: readonly strin
 
 async function listMailpitMessagesFor(recipientEmail: string): Promise<MailpitMessageSummary[]> {
   const target = recipientEmail.toLowerCase();
-  const listRes = await fetch(`${config.mailpitApiUrl}/api/v1/messages?limit=200`);
+  const listRes = await fetch(`${config.mailpitApiUrl}/api/v1/messages?limit=500`);
   expect(listRes.ok).toBe(true);
   const listBody = (await listRes.json()) as MailpitMessagesResponse;
   return listBody.messages.filter((msg) =>
@@ -352,7 +353,7 @@ afterAll(async () => {
   }
   try {
     const emailSet = new Set(createdEmails);
-    const listRes = await fetch(`${config.mailpitApiUrl}/api/v1/messages?limit=200`);
+    const listRes = await fetch(`${config.mailpitApiUrl}/api/v1/messages?limit=500`);
     if (listRes.ok) {
       const listBody = (await listRes.json()) as MailpitMessagesResponse;
       for (const msg of listBody.messages) {
@@ -957,6 +958,14 @@ describe("Notification Center & Local Email Sync (/api/v1/notifications*)", () =
       booking1.id,
     ]);
 
+    const unreadOnlyLimitedList = (await (
+      await app.request("/api/v1/notifications?unread_only=true&limit=1", {
+        headers: { Authorization: `Bearer ${host.token}` },
+      })
+    ).json()) as NotificationsListResponseDto;
+    expect(unreadOnlyLimitedList.unread_count).toBe(2);
+    expect(unreadOnlyLimitedList.notifications.map((n) => n.reference_id)).toEqual([booking3.id]);
+
     const allExplicitList = (await (
       await app.request("/api/v1/notifications?unread_only=false", {
         headers: { Authorization: `Bearer ${host.token}` },
@@ -1071,8 +1080,12 @@ describe("Notification Center & Local Email Sync (/api/v1/notifications*)", () =
     ).json()) as NotificationsListResponseDto;
     expect(guestListBefore.unread_count).toBe(1);
     const guestConfirmedNotif = guestListBefore.notifications[0];
-    expect(guestConfirmedNotif?.type).toBe("booking_confirmed");
-    expect(guestConfirmedNotif?.read_at).toBeNull();
+    expect(guestConfirmedNotif).toBeDefined();
+    if (!guestConfirmedNotif) {
+      throw new Error("Expected booking_confirmed notification for guest");
+    }
+    expect(guestConfirmedNotif.type).toBe("booking_confirmed");
+    expect(guestConfirmedNotif.read_at).toBeNull();
 
     // 1. Intruder never sees Guest's or Host's notifications.
     const intruderList = (await (
@@ -1092,7 +1105,7 @@ describe("Notification Center & Local Email Sync (/api/v1/notifications*)", () =
     // 2. Both intruder and host are blocked with 403 FORBIDDEN when marking Guest's notification read.
     for (const nonOwnerToken of [intruder.token, host.token]) {
       const forbiddenRes = await app.request(
-        `/api/v1/notifications/${guestConfirmedNotif?.id ?? ""}/read`,
+        `/api/v1/notifications/${guestConfirmedNotif.id}/read`,
         {
           method: "POST",
           headers: { Authorization: `Bearer ${nonOwnerToken}` },
@@ -1112,14 +1125,36 @@ describe("Notification Center & Local Email Sync (/api/v1/notifications*)", () =
     expect(guestListAfterForbidden.unread_count).toBe(1);
     expect(guestListAfterForbidden.notifications[0]?.read_at).toBeNull();
 
+    // Trigger booking_cancelled as well so privacy checks cover booking_requested, booking_confirmed, new_message, and booking_cancelled.
+    expect(
+      (
+        await sendJson(
+          app,
+          "POST",
+          `/api/v1/host/bookings/${booking.id}/cancel`,
+          { cancel_reason: "Emergency maintenance" },
+          { Authorization: `Bearer ${host.token}` },
+        )
+      ).status,
+    ).toBe(200);
+
     // 3. Privacy: verify neither title/body nor any response field leaks address, check-in, email, or phone.
+    const guestListAfterCancel = (await (
+      await app.request("/api/v1/notifications", {
+        headers: { Authorization: `Bearer ${guest.token}` },
+      })
+    ).json()) as NotificationsListResponseDto;
+    expect(guestListAfterCancel.notifications.map((n) => n.type).sort()).toEqual([
+      "booking_cancelled",
+      "booking_confirmed",
+    ]);
     const hostList = (await (
       await app.request("/api/v1/notifications", {
         headers: { Authorization: `Bearer ${host.token}` },
       })
     ).json()) as NotificationsListResponseDto;
     const guestMarkRead = (await (
-      await app.request(`/api/v1/notifications/${guestConfirmedNotif?.id ?? ""}/read`, {
+      await app.request(`/api/v1/notifications/${guestConfirmedNotif.id}/read`, {
         method: "POST",
         headers: { Authorization: `Bearer ${guest.token}` },
       })
@@ -1141,7 +1176,7 @@ describe("Notification Center & Local Email Sync (/api/v1/notifications*)", () =
       guest.phone,
       intruder.phone,
     ];
-    for (const payload of [guestListAfterForbidden, hostList, guestMarkRead, hostReadAll]) {
+    for (const payload of [guestListAfterCancel, hostList, guestMarkRead, hostReadAll]) {
       assertPrivacySafePayload(payload, secrets);
     }
   });
@@ -1165,8 +1200,12 @@ describe("Notification Center & Local Email Sync (/api/v1/notifications*)", () =
       expect(op?.tags).toEqual(["Notifications"]);
     }
 
-    expect((listOp?.parameters ?? []).map((p) => p.name).sort()).toEqual(["limit", "unread_only"]);
-    expect((markReadOp?.parameters ?? []).map((p) => p.name)).toEqual(["notificationId"]);
+    expect(
+      (listOp?.parameters ?? []).map((p) => `${p.in}:${p.name}`).sort(),
+    ).toEqual(["query:limit", "query:unread_only"]);
+    expect(
+      (markReadOp?.parameters ?? []).map((p) => `${p.in}:${p.name}`),
+    ).toEqual(["path:notificationId"]);
 
     // 2. Verify all 8 schemas, enums, and additionalProperties: false.
     const schemas = contract.components.schemas;
@@ -1202,10 +1241,14 @@ describe("Notification Center & Local Email Sync (/api/v1/notifications*)", () =
     ).json()) as UnreadNotificationCountResponseDto;
 
     expect(listBody.notifications).toHaveLength(1);
-    const notifId = listBody.notifications[0]?.id ?? "";
+    const firstNotif = listBody.notifications[0];
+    expect(firstNotif).toBeDefined();
+    if (!firstNotif) {
+      throw new Error("Expected at least one notification in contract test");
+    }
 
     const markReadBody = (await (
-      await app.request(`/api/v1/notifications/${notifId}/read`, {
+      await app.request(`/api/v1/notifications/${firstNotif.id}/read`, {
         method: "POST",
         headers: { Authorization: `Bearer ${host.token}` },
       })
@@ -1223,23 +1266,32 @@ describe("Notification Center & Local Email Sync (/api/v1/notifications*)", () =
     expect(Object.keys(listBody).sort()).toEqual(
       Object.keys(schemas.NotificationsListResponse.properties ?? {}).sort(),
     );
-    expect(Object.keys(listBody.notifications[0] ?? {}).sort()).toEqual(
+    expect(Object.keys(firstNotif).sort()).toEqual(
       [...(schemas.NotificationItem.required ?? [])].sort(),
     );
-    expect(Object.keys(listBody.notifications[0] ?? {}).sort()).toEqual(
+    expect(Object.keys(firstNotif).sort()).toEqual(
       Object.keys(schemas.NotificationItem.properties ?? {}).sort(),
     );
     expect(Object.keys(countBody).sort()).toEqual(
       [...(schemas.UnreadNotificationCountResponse.required ?? [])].sort(),
     );
+    expect(Object.keys(countBody).sort()).toEqual(
+      Object.keys(schemas.UnreadNotificationCountResponse.properties ?? {}).sort(),
+    );
     expect(Object.keys(markReadBody).sort()).toEqual(
       [...(schemas.MarkNotificationReadResponse.required ?? [])].sort(),
+    );
+    expect(Object.keys(markReadBody).sort()).toEqual(
+      Object.keys(schemas.MarkNotificationReadResponse.properties ?? {}).sort(),
     );
     expect(Object.keys(markReadBody.notification).sort()).toEqual(
       [...(schemas.NotificationItem.required ?? [])].sort(),
     );
     expect(Object.keys(readAllBody).sort()).toEqual(
       [...(schemas.MarkAllNotificationsReadResponse.required ?? [])].sort(),
+    );
+    expect(Object.keys(readAllBody).sort()).toEqual(
+      Object.keys(schemas.MarkAllNotificationsReadResponse.properties ?? {}).sort(),
     );
   });
 });
