@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
@@ -291,30 +292,33 @@ private fun NotificationsBellActionButton(unreadCount: Int, isDisabled: Boolean,
         LocalContentColor.current
     }
 
-    IconButton(
-        onClick = onClick,
-        enabled = !isDisabled,
-        modifier = Modifier
-            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-            .semantics { contentDescription = descriptionText }
-    ) {
-        BadgedBox(
-            badge = {
-                if (badgeText != null) {
-                    Badge(
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary
-                    ) {
-                        Text(
-                            text = badgeText,
-                            style = MaterialTheme.typography.labelSmall,
-                            maxLines = 1,
-                            softWrap = false,
-                            modifier = Modifier.clearAndSetSemantics {}
-                        )
-                    }
+    // Wrap IconButton with BadgedBox so wide badges like "99+" are not clipped by IconButton's circular bounds.
+    BadgedBox(
+        modifier = Modifier.padding(end = if (badgeText != null) 4.dp else 0.dp),
+        badge = {
+            if (badgeText != null) {
+                Badge(
+                    modifier = Modifier.offset(x = (-8).dp, y = 8.dp),
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary
+                ) {
+                    Text(
+                        text = badgeText,
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.clearAndSetSemantics {}
+                    )
                 }
             }
+        }
+    ) {
+        IconButton(
+            onClick = onClick,
+            enabled = !isDisabled,
+            modifier = Modifier
+                .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                .semantics { contentDescription = descriptionText }
         ) {
             Icon(
                 imageVector = Icons.Outlined.Notifications,
