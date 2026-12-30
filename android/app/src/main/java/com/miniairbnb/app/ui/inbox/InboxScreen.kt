@@ -307,7 +307,7 @@ private fun InboxConversationCard(
     }
     val lastMessage = conversation.lastMessage
     val normalizedPreviewBody = remember(lastMessage?.body) {
-        lastMessage?.body?.trim()?.replace(Regex("\\s+"), " ")
+        lastMessage?.body?.trim()?.replace(WHITESPACE_REGEX, " ")
     }
     val previewText = when {
         lastMessage == null || normalizedPreviewBody.isNullOrEmpty() ->
@@ -785,8 +785,10 @@ internal fun conversationPropertyTypeLabelRes(propertyType: PropertyType): Int =
     PropertyType.PRIVATE_ROOM -> R.string.listing_property_type_private_room
 }
 
+private val WHITESPACE_REGEX = Regex("\\s+")
+
 private fun avatarInitials(fullName: String): String {
-    val parts = fullName.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+    val parts = fullName.trim().split(WHITESPACE_REGEX).filter { it.isNotEmpty() }
     return when {
         parts.isEmpty() -> "?"
         parts.size == 1 -> parts.first().take(2).uppercase(Locale.US)

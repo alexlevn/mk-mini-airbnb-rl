@@ -48,6 +48,7 @@ fun InboxRoute(
 
     LaunchedEffect(pendingOpenConversation) {
         val opened = pendingOpenConversation ?: return@LaunchedEffect
+        viewModel.upsertConversation(opened)
         selectedConversationId = opened.id
         initialDetailConversation = opened
         // Use a fresh UUID so reopening a conversation never collides with a prior ChatViewModel instance.
