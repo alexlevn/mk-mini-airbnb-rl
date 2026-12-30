@@ -88,10 +88,11 @@ struct HostListingsRoute<Header: View, Footer: View>: View {
                     }
                 )
             case .calendar(let listingID, let listingTitle):
+                let trimmedTitle = listingTitle.trimmingCharacters(in: .whitespacesAndNewlines)
                 HostCalendarRoute(
                     repository: calendarRepository,
                     listingID: listingID,
-                    listingTitle: listingTitle.isEmpty ? "Listing calendar" : listingTitle
+                    listingTitle: trimmedTitle.isEmpty ? "Listing calendar" : trimmedTitle
                 )
             }
         }

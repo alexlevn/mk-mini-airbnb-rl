@@ -24,17 +24,12 @@ struct HostCalendarRoute: View {
     var body: some View {
         HostCalendarScreen(
             state: screenState,
-            reasonInput: $viewModel.reasonInput,
+            reasonInput: reasonBinding,
             onPreviousMonth: { enqueue(.previousMonth) },
             onNextMonth: { enqueue(.nextMonth) },
             onRefresh: { enqueue(.refresh) },
             onSelectDate: { isoDate in
                 viewModel.selectDate(isoDate)
-            },
-            onReasonEdited: {
-                if viewModel.bannerError != nil {
-                    viewModel.clearBannerError()
-                }
             },
             onBlockDates: { enqueue(.blockDates) },
             onUnblockDates: { enqueue(.unblockDates) },
@@ -43,7 +38,7 @@ struct HostCalendarRoute: View {
             },
             onRetry: { enqueue(.retryLastAction) }
         )
-        .task {
+        .task(id: viewModel.listingID) {
             if !viewModel.hasLoaded {
                 await viewModel.loadMonth()
             }
@@ -56,25 +51,25 @@ struct HostCalendarRoute: View {
         }
     }
 
+    private var reasonBinding: Binding<String> {
+        Binding(
+            get: { viewModel.reasonInput },
+            set: { newValue in
+                viewModel.reasonInput = newValue
+                // Clear banner errors only on user edits so refresh errors survive resets.
+                if viewModel.bannerError != nil {
+                    viewModel.clearBannerError()
+                }
+            }
+        )
+    }
+
     private var screenState: HostCalendarScreenState {
         let cells = viewModel.gridCells.map { gridCell in
             makeCellItem(from: gridCell)
         }
 
-        let selectedBlockedReasons: [SelectedBlockedReasonItem] = viewModel.days.compactMap { day in
-            guard viewModel.isDateSelected(day.date),
-                day.status == .blocked,
-                let reason = day.reason,
-                !reason.isEmpty
-            else {
-                return nil
-            }
-            return SelectedBlockedReasonItem(
-                id: day.date,
-                formattedDate: formatIsoDate(day.date) ?? day.date,
-                reason: reason
-            )
-        }
+        let selectedBlockedReasons = makeSelectedBlockedReasons()
 
         let selectedHasConfirmedDay = viewModel.days.contains { day in
             viewModel.isDateSelected(day.date) && day.status == .confirmed
@@ -123,6 +118,46 @@ struct HostCalendarRoute: View {
 
         let formattedEnd = formatIsoDate(end) ?? end
         return "\(formattedStart) – \(formattedEnd)"
+    }
+
+    private func makeSelectedBlockedReasons() -> [SelectedBlockedReasonItem] {
+        var matchingDays: [(date: String, reason: String)] = []
+        for day in viewModel.days {
+            guard viewModel.isDateSelected(day.date),
+                day.status == .blocked,
+                let reason = day.reason,
+                !reason.isEmpty
+            else {
+                continue
+            }
+            matchingDays.append((date: day.date, reason: reason))
+        }
+
+        guard !matchingDays.isEmpty else {
+            return []
+        }
+
+        let uniqueReasons = Set(matchingDays.map(\.reason))
+        if uniqueReasons.count == 1, let sharedReason = matchingDays.first?.reason {
+            let label =
+                matchingDays.count == 1
+                ? sharedReason
+                : "\(sharedReason) (\(matchingDays.count) days)"
+            return [
+                SelectedBlockedReasonItem(
+                    id: matchingDays[0].date,
+                    displayText: label
+                )
+            ]
+        }
+
+        return matchingDays.map { entry in
+            let formattedDate = formatIsoDate(entry.date) ?? entry.date
+            return SelectedBlockedReasonItem(
+                id: entry.date,
+                displayText: "\(formattedDate): \(entry.reason)"
+            )
+        }
     }
 
     private func makeCellItem(from gridCell: CalendarGridCell) -> HostCalendarCellItem {

@@ -14,8 +14,7 @@ struct HostCalendarCellItem: Equatable, Identifiable {
 
 struct SelectedBlockedReasonItem: Equatable, Identifiable {
     let id: String
-    let formattedDate: String
-    let reason: String
+    let displayText: String
 }
 
 struct CalendarConflictDateItem: Equatable, Identifiable {
@@ -94,7 +93,6 @@ struct HostCalendarScreen: View {
     let onNextMonth: () -> Void
     let onRefresh: () -> Void
     let onSelectDate: (String) -> Void
-    let onReasonEdited: () -> Void
     let onBlockDates: () -> Void
     let onUnblockDates: () -> Void
     let onClearSelection: () -> Void
@@ -134,7 +132,6 @@ struct HostCalendarScreen: View {
                     reasonInput: $reasonInput,
                     isMutating: state.isMutating,
                     canMutateSelection: state.canMutateSelection,
-                    onReasonEdited: onReasonEdited,
                     onBlockDates: onBlockDates,
                     onUnblockDates: onUnblockDates,
                     onClearSelection: onClearSelection
@@ -447,7 +444,6 @@ private struct HostCalendarActionsCard: View {
     @Binding var reasonInput: String
     let isMutating: Bool
     let canMutateSelection: Bool
-    let onReasonEdited: () -> Void
     let onBlockDates: () -> Void
     let onUnblockDates: () -> Void
     let onClearSelection: () -> Void
@@ -493,9 +489,6 @@ private struct HostCalendarActionsCard: View {
                 TextField("Maintenance, personal stay, deep cleaning...", text: $reasonInput)
                     .submitLabel(.done)
                     .disabled(isMutating)
-                    .onChange(of: reasonInput) { _, _ in
-                        onReasonEdited()
-                    }
             }
 
             actionButtons
@@ -601,14 +594,10 @@ private struct SelectedBlockedReasonsBox: View {
             .foregroundStyle(AppTheme.Colors.warningForeground)
 
             ForEach(items) { item in
-                Text(
-                    items.count == 1
-                        ? item.reason
-                        : "\(item.formattedDate): \(item.reason)"
-                )
-                .font(AppTheme.Fonts.subheadline)
-                .foregroundStyle(AppTheme.Colors.primaryText)
-                .fixedSize(horizontal: false, vertical: true)
+                Text(item.displayText)
+                    .font(AppTheme.Fonts.subheadline)
+                    .foregroundStyle(AppTheme.Colors.primaryText)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -750,14 +739,8 @@ private func makePreviewMay2027Cells(
                 selectedBlockedReasons: [
                     SelectedBlockedReasonItem(
                         id: "2027-05-10",
-                        formattedDate: "May 10, 2027",
-                        reason: "Owner maintenance"
-                    ),
-                    SelectedBlockedReasonItem(
-                        id: "2027-05-11",
-                        formattedDate: "May 11, 2027",
-                        reason: "Owner maintenance"
-                    ),
+                        displayText: "Owner maintenance (2 days)"
+                    )
                 ],
                 canMutateSelection: true,
                 infoMessage: "Blocked 2 dates."
@@ -767,7 +750,6 @@ private func makePreviewMay2027Cells(
             onNextMonth: {},
             onRefresh: {},
             onSelectDate: { _ in },
-            onReasonEdited: {},
             onBlockDates: {},
             onUnblockDates: {},
             onClearSelection: {},
@@ -802,7 +784,6 @@ private func makePreviewMay2027Cells(
             onNextMonth: {},
             onRefresh: {},
             onSelectDate: { _ in },
-            onReasonEdited: {},
             onBlockDates: {},
             onUnblockDates: {},
             onClearSelection: {},
