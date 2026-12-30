@@ -8,12 +8,16 @@ struct HostBookingsRoute<Header: View>: View {
     @State private var nextActionID = 0
 
     private let conversationRepository: any ConversationRepository
+    private let focusBookingID: String?
+    private let onConsumeFocusBooking: () -> Void
     private let onOpenConversation: (ConversationSummary) -> Void
     @ViewBuilder private let header: () -> Header
 
     init(
         hostBookingRepository: any HostBookingRepository,
         conversationRepository: any ConversationRepository,
+        focusBookingID: String? = nil,
+        onConsumeFocusBooking: @escaping () -> Void = {},
         onOpenConversation: @escaping (ConversationSummary) -> Void,
         @ViewBuilder header: @escaping () -> Header
     ) {
@@ -21,6 +25,8 @@ struct HostBookingsRoute<Header: View>: View {
             initialValue: HostBookingsViewModel(repository: hostBookingRepository)
         )
         self.conversationRepository = conversationRepository
+        self.focusBookingID = focusBookingID
+        self.onConsumeFocusBooking = onConsumeFocusBooking
         self.onOpenConversation = onOpenConversation
         self.header = header
     }
@@ -87,7 +93,23 @@ struct HostBookingsRoute<Header: View>: View {
             }
         )
         .task {
-            await viewModel.loadInitialIfNeeded()
+            // Skip duplicate initial fetch when a focused booking navigation triggers refresh.
+            if focusBookingID == nil {
+                await viewModel.loadInitialIfNeeded()
+            }
+        }
+        .task(id: focusBookingID) {
+            guard focusBookingID != nil else {
+                return
+            }
+            viewModel.selectedFilter = .all
+            if pendingAction == nil, viewModel.processingBookingID == nil {
+                await viewModel.refresh()
+            }
+            guard !Task.isCancelled else {
+                return
+            }
+            onConsumeFocusBooking()
         }
         .task(id: pendingAction) {
             guard let action = pendingAction else {

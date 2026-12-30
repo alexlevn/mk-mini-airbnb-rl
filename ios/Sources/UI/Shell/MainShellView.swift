@@ -28,7 +28,11 @@ struct MainShellView: View {
     private let conversationRepository: any ConversationRepository
 
     @State private var profileViewModel: ProfileViewModel
+    @State private var notificationsViewModel: NotificationsViewModel
     @State private var selectedTab: MainShellTab
+    @State private var isNotificationsPresented = false
+    @State private var pendingNotificationTarget: NotificationNavigationTarget?
+    @State private var pendingFocusHostBookingID: String?
     @State private var explorePath: [ExploreDestination] = []
     @State private var tripsPath: [TripsDestination] = []
     @State private var listingsPath: [HostListingsDestination] = []
@@ -47,6 +51,7 @@ struct MainShellView: View {
         bookingRepository: any BookingRepository,
         hostBookingRepository: any HostBookingRepository,
         conversationRepository: any ConversationRepository,
+        notificationRepository: any NotificationRepository,
         isSigningOut: Bool,
         authBannerError: String?,
         isAuthNetworkError: Bool,
@@ -74,6 +79,9 @@ struct MainShellView: View {
                 repository: profileRepository,
                 onUserUpdated: onUserUpdated
             )
+        )
+        _notificationsViewModel = State(
+            initialValue: NotificationsViewModel(repository: notificationRepository)
         )
         _selectedTab = State(initialValue: user.activeMode == .host ? .listings : .explore)
     }
@@ -120,6 +128,13 @@ struct MainShellView: View {
         .task {
             await profileViewModel.refreshProfile()
         }
+        .task(id: isNotificationsPresented) {
+            guard !isNotificationsPresented else {
+                return
+            }
+            await notificationsViewModel.refreshUnreadCount()
+            await notificationsViewModel.runUnreadPollingLoop()
+        }
         .task(id: pendingAction) {
             guard let action = pendingAction else {
                 return
@@ -131,6 +146,21 @@ struct MainShellView: View {
         }
         .onChange(of: activeUser.activeMode) { _, newMode in
             reconcileSelectedTab(for: newMode)
+        }
+        .onChange(of: profileViewModel.isSwitchingMode) { wasSwitching, isSwitching in
+            guard wasSwitching, !isSwitching, let pending = pendingNotificationTarget else {
+                return
+            }
+            if !matchesMode(pending, mode: activeUser.activeMode) {
+                pendingNotificationTarget = nil
+            }
+        }
+        .sheet(isPresented: $isNotificationsPresented) {
+            NotificationsRoute(
+                viewModel: notificationsViewModel,
+                onNavigateToTarget: handleNotificationTarget,
+                onClose: { isNotificationsPresented = false }
+            )
         }
     }
 
@@ -177,6 +207,7 @@ struct MainShellView: View {
                 }
             )
             .toolbar {
+                notificationsToolbarItem
                 modeSwitchToolbarItem
             }
         }
@@ -212,6 +243,7 @@ struct MainShellView: View {
                 }
             )
             .toolbar {
+                notificationsToolbarItem
                 modeSwitchToolbarItem
             }
         }
@@ -253,6 +285,7 @@ struct MainShellView: View {
                 }
             )
             .toolbar {
+                notificationsToolbarItem
                 modeSwitchToolbarItem
             }
         }
@@ -263,6 +296,10 @@ struct MainShellView: View {
             HostBookingsRoute(
                 hostBookingRepository: hostBookingRepository,
                 conversationRepository: conversationRepository,
+                focusBookingID: pendingFocusHostBookingID,
+                onConsumeFocusBooking: {
+                    pendingFocusHostBookingID = nil
+                },
                 onOpenConversation: openConversation,
                 header: {
                     ShellFeedbackSection(
@@ -280,6 +317,7 @@ struct MainShellView: View {
                 }
             )
             .toolbar {
+                notificationsToolbarItem
                 modeSwitchToolbarItem
             }
         }
@@ -311,6 +349,7 @@ struct MainShellView: View {
                 }
             )
             .toolbar {
+                notificationsToolbarItem
                 modeSwitchToolbarItem
             }
         }
@@ -331,7 +370,20 @@ struct MainShellView: View {
                 onOpenHealthStatus: onOpenHealthStatus
             )
             .toolbar {
+                notificationsToolbarItem
                 modeSwitchToolbarItem
+            }
+        }
+    }
+
+    @ToolbarContentBuilder
+    private var notificationsToolbarItem: some ToolbarContent {
+        ToolbarItem(placement: .topBarLeading) {
+            NotificationsBellButton(
+                unreadCount: notificationsViewModel.unreadCount,
+                isDisabled: isSigningOut
+            ) {
+                isNotificationsPresented = true
             }
         }
     }
@@ -354,18 +406,105 @@ struct MainShellView: View {
         switch mode {
         case .guest:
             listingsPath = []
-            if selectedTab == .listings || selectedTab == .bookings {
-                selectedTab = .explore
-            }
+            pendingFocusHostBookingID = nil
         case .host:
             explorePath = []
             tripsPath = []
             latestCreatedBooking = nil
+        }
+
+        // Consume a pending cross-mode notification target before falling back to the default tab.
+        if let target = pendingNotificationTarget, matchesMode(target, mode: mode) {
+            pendingNotificationTarget = nil
+            applyNotificationTargetInCurrentMode(target)
+            return
+        }
+
+        pendingNotificationTarget = nil
+
+        switch mode {
+        case .guest:
+            if selectedTab == .listings || selectedTab == .bookings {
+                selectedTab = .explore
+            }
+        case .host:
             if selectedTab == .explore || selectedTab == .trips {
                 selectedTab = .listings
             }
         }
         // Keep .inbox and inboxPath intact when switching between Guest and Host modes.
+    }
+
+    private func handleNotificationTarget(_ target: NotificationNavigationTarget) {
+        isNotificationsPresented = false
+
+        switch target {
+        case .conversation:
+            pendingNotificationTarget = nil
+            applyNotificationTargetInCurrentMode(target)
+        case .guestTrip, .listing:
+            if activeUser.activeMode == .guest {
+                pendingNotificationTarget = nil
+                applyNotificationTargetInCurrentMode(target)
+            } else if !isBusy {
+                pendingNotificationTarget = target
+                enqueue(.switchMode(.guest))
+            }
+        case .hostBooking:
+            if activeUser.activeMode == .host {
+                pendingNotificationTarget = nil
+                applyNotificationTargetInCurrentMode(target)
+            } else if !isBusy {
+                pendingNotificationTarget = target
+                enqueue(.switchMode(.host))
+            }
+        }
+    }
+
+    private func matchesMode(_ target: NotificationNavigationTarget, mode: UserMode) -> Bool {
+        switch target {
+        case .conversation:
+            return true
+        case .guestTrip, .listing:
+            return mode == .guest
+        case .hostBooking:
+            return mode == .host
+        }
+    }
+
+    private func applyNotificationTargetInCurrentMode(_ target: NotificationNavigationTarget) {
+        switch target {
+        case .conversation(let conversationID):
+            inboxPath = [
+                .chat(
+                    conversationID: conversationID,
+                    initialConversation: nil
+                )
+            ]
+            selectedTab = .inbox
+        case .guestTrip(let bookingID):
+            tripsPath = [
+                .tripDetail(
+                    bookingID: bookingID,
+                    initialBooking: nil,
+                    justCreated: false
+                )
+            ]
+            selectedTab = .trips
+        case .hostBooking(let bookingID):
+            pendingFocusHostBookingID = bookingID
+            selectedTab = .bookings
+        case .listing(let listingID):
+            explorePath = [
+                .listingDetail(
+                    listingID: listingID,
+                    initialCheckIn: nil,
+                    initialCheckOut: nil,
+                    initialGuests: nil
+                )
+            ]
+            selectedTab = .explore
+        }
     }
 
     private func openConversation(_ conversation: ConversationSummary) {
@@ -845,6 +984,31 @@ private final class PreviewConversationRepository: ConversationRepository, Senda
     }
 }
 
+private final class PreviewNotificationRepository: NotificationRepository, Sendable {
+    func fetchNotifications(
+        unreadOnly: Bool,
+        limit: Int
+    ) async throws -> NotificationsListResponse {
+        NotificationsListResponse(notifications: [], unreadCount: 0)
+    }
+
+    func fetchUnreadNotificationCount() async throws -> Int {
+        0
+    }
+
+    func markNotificationRead(id: String) async throws -> MarkNotificationReadResponse {
+        throw NotificationError.notFound("Notification not found.")
+    }
+
+    func markAllNotificationsRead() async throws -> MarkAllNotificationsReadResponse {
+        MarkAllNotificationsReadResponse(
+            markedCount: 0,
+            unreadCount: 0,
+            readAt: "2026-12-31T00:00:00.000Z"
+        )
+    }
+}
+
 #Preview("Guest Shell - Light") {
     let previewUser = AuthUser(
         id: "usr-1",
@@ -866,6 +1030,7 @@ private final class PreviewConversationRepository: ConversationRepository, Senda
         bookingRepository: PreviewBookingRepository(),
         hostBookingRepository: PreviewHostBookingRepository(),
         conversationRepository: PreviewConversationRepository(),
+        notificationRepository: PreviewNotificationRepository(),
         isSigningOut: false,
         authBannerError: nil,
         isAuthNetworkError: false,
@@ -898,6 +1063,7 @@ private final class PreviewConversationRepository: ConversationRepository, Senda
         bookingRepository: PreviewBookingRepository(),
         hostBookingRepository: PreviewHostBookingRepository(),
         conversationRepository: PreviewConversationRepository(),
+        notificationRepository: PreviewNotificationRepository(),
         isSigningOut: false,
         authBannerError: nil,
         isAuthNetworkError: false,

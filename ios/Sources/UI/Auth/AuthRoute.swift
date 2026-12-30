@@ -14,6 +14,7 @@ struct AuthRoute: View {
     private let bookingRepository: any BookingRepository
     private let hostBookingRepository: any HostBookingRepository
     private let conversationRepository: any ConversationRepository
+    private let notificationRepository: any NotificationRepository
     private let healthRepository: any HealthRepository
     private let apiBaseURLDisplay: String
 
@@ -26,6 +27,7 @@ struct AuthRoute: View {
         bookingRepository: any BookingRepository,
         hostBookingRepository: any HostBookingRepository,
         conversationRepository: any ConversationRepository,
+        notificationRepository: any NotificationRepository,
         healthRepository: any HealthRepository,
         apiBaseURLDisplay: String
     ) {
@@ -37,6 +39,7 @@ struct AuthRoute: View {
         self.bookingRepository = bookingRepository
         self.hostBookingRepository = hostBookingRepository
         self.conversationRepository = conversationRepository
+        self.notificationRepository = notificationRepository
         self.healthRepository = healthRepository
         self.apiBaseURLDisplay = apiBaseURLDisplay
     }
@@ -97,6 +100,7 @@ struct AuthRoute: View {
                 bookingRepository: bookingRepository,
                 hostBookingRepository: hostBookingRepository,
                 conversationRepository: conversationRepository,
+                notificationRepository: notificationRepository,
                 isSigningOut: viewModel.isSubmitting,
                 authBannerError: viewModel.bannerError,
                 isAuthNetworkError: viewModel.isNetworkError,
