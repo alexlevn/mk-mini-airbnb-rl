@@ -508,6 +508,7 @@ export function HostBookingsWorkspace({
       const firstError =
         parsedInput.error.issues[0]?.message ?? "Invalid decline reason.";
       setDeclineValidationError(firstError);
+      declineReasonInputRefs.current.get(booking.id)?.focus();
       return;
     }
 
@@ -580,6 +581,7 @@ export function HostBookingsWorkspace({
 
       if (result.status === 400 && result.fieldErrors.host_decline_reason) {
         setDeclineValidationError(result.fieldErrors.host_decline_reason);
+        declineReasonInputRefs.current.get(booking.id)?.focus();
         return;
       }
 
@@ -641,6 +643,7 @@ export function HostBookingsWorkspace({
         parsedInput.error.issues[0]?.message ??
         "Please provide a reason for cancelling this confirmed booking.";
       setCancelValidationError(firstError);
+      cancelReasonInputRefs.current.get(booking.id)?.focus();
       return;
     }
 
@@ -714,6 +717,7 @@ export function HostBookingsWorkspace({
 
       if (result.status === 400 && result.fieldErrors.cancel_reason) {
         setCancelValidationError(result.fieldErrors.cancel_reason);
+        cancelReasonInputRefs.current.get(booking.id)?.focus();
         return;
       }
 
@@ -780,6 +784,9 @@ export function HostBookingsWorkspace({
     if (actionLockRef.current || pendingAction !== null) {
       return;
     }
+    setActionAlert((current) =>
+      current?.retryAction?.kind === "decline" ? null : current,
+    );
     setDecliningBookingId(null);
     setDeclineReason("");
     setDeclineValidationError(null);
@@ -809,6 +816,9 @@ export function HostBookingsWorkspace({
     if (actionLockRef.current || pendingAction !== null) {
       return;
     }
+    setActionAlert((current) =>
+      current?.retryAction?.kind === "cancel" ? null : current,
+    );
     setCancellingBookingId(null);
     setCancelReason("");
     setCancelValidationError(null);
@@ -1016,6 +1026,7 @@ export function HostBookingsWorkspace({
               booking.status === "confirmed" &&
               cancellingBookingId === booking.id;
             const reasonFieldId = `decline-reason-${booking.id}`;
+            const declineErrorId = `decline-error-${booking.id}`;
             const cancelHeadingId = `cancel-confirmed-heading-${booking.id}`;
             const cancelReasonFieldId = `host-cancel-reason-${booking.id}`;
             const cancelErrorId = `host-cancel-error-${booking.id}`;
@@ -1328,11 +1339,24 @@ export function HostBookingsWorkspace({
                                 id={reasonFieldId}
                                 rows={3}
                                 maxLength={MAX_HOST_DECLINE_REASON_LENGTH}
+                                aria-invalid={
+                                  declineValidationError ? "true" : undefined
+                                }
+                                aria-describedby={
+                                  declineValidationError
+                                    ? declineErrorId
+                                    : undefined
+                                }
                                 value={declineReason}
                                 onChange={(event) => {
                                   setDeclineReason(event.target.value);
                                   if (declineValidationError) {
                                     setDeclineValidationError(null);
+                                  }
+                                  if (
+                                    actionAlert?.retryAction?.kind === "decline"
+                                  ) {
+                                    setActionAlert(null);
                                   }
                                 }}
                                 disabled={isBusy}
@@ -1341,6 +1365,7 @@ export function HostBookingsWorkspace({
                               />
                               {declineValidationError ? (
                                 <p
+                                  id={declineErrorId}
                                   role="alert"
                                   className="text-xs font-medium text-danger"
                                 >
@@ -1439,6 +1464,11 @@ export function HostBookingsWorkspace({
                                   setCancelReason(event.target.value);
                                   if (cancelValidationError) {
                                     setCancelValidationError(null);
+                                  }
+                                  if (
+                                    actionAlert?.retryAction?.kind === "cancel"
+                                  ) {
+                                    setActionAlert(null);
                                   }
                                 }}
                                 disabled={isBusy}
