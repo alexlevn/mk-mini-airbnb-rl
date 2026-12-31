@@ -170,16 +170,17 @@ fun HostReviewsScreen(
 
             val showLoading = uiState.reviews.isEmpty() &&
                 (uiState.isLoading || (!uiState.hasLoaded && uiState.bannerError == null))
-            val showEmpty = filteredReviews.isEmpty() &&
+            val showEmptyFiltered = uiState.reviews.isNotEmpty() && filteredReviews.isEmpty()
+            val showEmptyAll = uiState.reviews.isEmpty() &&
                 uiState.hasLoaded &&
                 !uiState.isLoading &&
-                (uiState.reviews.isNotEmpty() || uiState.bannerError == null)
+                uiState.bannerError == null
 
             if (showLoading) {
                 item(key = "loading", contentType = "loading") {
                     HostReviewsLoadingCard()
                 }
-            } else if (showEmpty) {
+            } else if (showEmptyAll || showEmptyFiltered) {
                 item(key = "empty", contentType = "empty") {
                     HostReviewsEmptyCard(selectedFilter = uiState.selectedFilter)
                 }

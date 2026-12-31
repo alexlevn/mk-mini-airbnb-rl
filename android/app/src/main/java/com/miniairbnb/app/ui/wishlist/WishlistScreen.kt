@@ -160,6 +160,7 @@ fun WishlistScreen(
                     WishlistListingCard(
                         favorite = favorite,
                         coverUrl = coverUrl,
+                        isFavorited = uiState.isFavorited(favorite.listing.id),
                         isToggling = uiState.isToggling(favorite.listing.id),
                         onSelectListing = { onSelectListing(favorite.listing.id) },
                         onToggleFavorite = { onToggleFavorite(favorite.listing.id) }
@@ -379,6 +380,7 @@ private fun WishlistEmptyCard(onExploreStays: () -> Unit) {
 private fun WishlistListingCard(
     favorite: FavoriteItem,
     coverUrl: String?,
+    isFavorited: Boolean,
     isToggling: Boolean,
     onSelectListing: () -> Unit,
     onToggleFavorite: () -> Unit
@@ -556,7 +558,7 @@ private fun WishlistListingCard(
         }
 
         FavoriteHeartButton(
-            isFavorited = true,
+            isFavorited = isFavorited,
             isToggling = isToggling,
             onToggle = onToggleFavorite,
             style = FavoriteHeartButtonStyle.ICON_ONLY,

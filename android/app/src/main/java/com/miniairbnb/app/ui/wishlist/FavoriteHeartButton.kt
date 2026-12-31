@@ -26,6 +26,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -75,6 +76,7 @@ fun FavoriteHeartButton(
         MaterialTheme.colorScheme.outline
     }
     val isInteractive = enabled && !isToggling
+    val effectiveIconTint = if (isInteractive) iconTint else iconTint.copy(alpha = 0.38f)
 
     when (style) {
         FavoriteHeartButtonStyle.ICON_ONLY -> {
@@ -97,7 +99,7 @@ fun FavoriteHeartButton(
                     FavoriteHeartGraphic(
                         isFavorited = isFavorited,
                         isToggling = isToggling,
-                        iconTint = iconTint,
+                        iconTint = effectiveIconTint,
                         iconSizeDp = 22
                     )
                 }
@@ -123,7 +125,7 @@ fun FavoriteHeartButton(
                 FavoriteHeartGraphic(
                     isFavorited = isFavorited,
                     isToggling = isToggling,
-                    iconTint = iconTint,
+                    iconTint = effectiveIconTint,
                     iconSizeDp = 18
                 )
                 Spacer(modifier = Modifier.width(8.dp))
@@ -140,12 +142,7 @@ fun FavoriteHeartButton(
 }
 
 @Composable
-private fun FavoriteHeartGraphic(
-    isFavorited: Boolean,
-    isToggling: Boolean,
-    iconTint: androidx.compose.ui.graphics.Color,
-    iconSizeDp: Int
-) {
+private fun FavoriteHeartGraphic(isFavorited: Boolean, isToggling: Boolean, iconTint: Color, iconSizeDp: Int) {
     if (isToggling) {
         CircularProgressIndicator(
             modifier = Modifier.size(18.dp),
