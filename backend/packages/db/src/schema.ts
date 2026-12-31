@@ -17,6 +17,7 @@ import {
   integer,
   numeric,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   unique,
@@ -422,6 +423,73 @@ export const notifications = pgTable(
   ],
 );
 
+export const favorites = pgTable(
+  "favorites",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    listingId: uuid("listing_id")
+      .notNull()
+      .references(() => listings.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    primaryKey({
+      name: "favorites_pkey",
+      columns: [table.userId, table.listingId],
+    }),
+    index("favorites_user_created_idx").on(table.userId, table.createdAt),
+    index("favorites_listing_idx").on(table.listingId),
+  ],
+);
+
+export const reviews = pgTable(
+  "reviews",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    bookingId: uuid("booking_id")
+      .notNull()
+      .references(() => bookings.id, { onDelete: "cascade" }),
+    listingId: uuid("listing_id")
+      .notNull()
+      .references(() => listings.id, { onDelete: "cascade" }),
+    guestId: uuid("guest_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    rating: integer("rating").notNull(),
+    comment: text("comment").notNull(),
+    hostReply: text("host_reply"),
+    hostRepliedAt: timestamp("host_replied_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    unique("reviews_booking_id_unique").on(table.bookingId),
+    check(
+      "reviews_rating_check",
+      sql`${table.rating} >= 1 AND ${table.rating} <= 5`,
+    ),
+    check(
+      "reviews_comment_length_check",
+      sql`length(btrim(${table.comment})) >= 10 AND length(${table.comment}) <= 1500`,
+    ),
+    check(
+      "reviews_host_reply_length_check",
+      sql`${table.hostReply} IS NULL OR (length(btrim(${table.hostReply})) >= 1 AND length(${table.hostReply}) <= 1000)`,
+    ),
+    index("reviews_listing_created_id_idx").on(
+      table.listingId,
+      table.createdAt,
+      table.id,
+    ),
+    index("reviews_guest_created_idx").on(table.guestId, table.createdAt),
+  ],
+);
+
 export type UserRow = typeof users.$inferSelect;
 export type NewUserRow = typeof users.$inferInsert;
 export type SessionRow = typeof sessions.$inferSelect;
@@ -442,3 +510,7 @@ export type MessageRow = typeof messages.$inferSelect;
 export type NewMessageRow = typeof messages.$inferInsert;
 export type NotificationRow = typeof notifications.$inferSelect;
 export type NewNotificationRow = typeof notifications.$inferInsert;
+export type FavoriteRow = typeof favorites.$inferSelect;
+export type NewFavoriteRow = typeof favorites.$inferInsert;
+export type ReviewRow = typeof reviews.$inferSelect;
+export type NewReviewRow = typeof reviews.$inferInsert;
