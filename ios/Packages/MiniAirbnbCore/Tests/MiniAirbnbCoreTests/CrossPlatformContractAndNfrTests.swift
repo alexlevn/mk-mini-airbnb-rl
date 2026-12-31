@@ -144,6 +144,7 @@ private actor FakeRetryExploreRepository: ExploreRepository {
     let apiBaseURL: URL
     private let apiClient: APIClient
     private var shouldFailNext = true
+    private(set) var searchCallCount = 0
     private let listingsToReturn: [PublicListingSummary]
 
     init(baseURL: URL, listings: [PublicListingSummary]) {
@@ -164,6 +165,7 @@ private actor FakeRetryExploreRepository: ExploreRepository {
     }
 
     func searchListings(query: ListingSearchQuery) async throws -> [PublicListingSummary] {
+        searchCallCount += 1
         if shouldFailNext {
             throw ExploreError.networkUnavailable
         }
@@ -191,6 +193,7 @@ private actor FakeRetryBookingRepository: BookingRepository {
     let apiBaseURL: URL
     private let apiClient: APIClient
     private var shouldFailNext = true
+    private(set) var fetchTripsCallCount = 0
     private let tripsToReturn: [GuestBookingSummary]
 
     init(baseURL: URL, trips: [GuestBookingSummary]) {
@@ -215,6 +218,7 @@ private actor FakeRetryBookingRepository: BookingRepository {
     }
 
     func fetchGuestTrips() async throws -> [GuestBookingSummary] {
+        fetchTripsCallCount += 1
         if shouldFailNext {
             throw BookingError.networkUnavailable
         }
@@ -238,6 +242,7 @@ private actor FakeRetryConversationRepository: ConversationRepository {
     let apiBaseURL: URL
     private let apiClient: APIClient
     private var shouldFailNext = true
+    private(set) var fetchConversationsCallCount = 0
     private let conversationsToReturn: [ConversationSummary]
 
     init(baseURL: URL, conversations: [ConversationSummary]) {
@@ -265,6 +270,7 @@ private actor FakeRetryConversationRepository: ConversationRepository {
     }
 
     func fetchConversations() async throws -> [ConversationSummary] {
+        fetchConversationsCallCount += 1
         if shouldFailNext {
             throw ConversationError.network(ConversationError.defaultNetworkMessage)
         }
@@ -292,6 +298,7 @@ private actor FakeRetryConversationRepository: ConversationRepository {
 private actor FakeRetryFavoriteRepository: FavoriteRepository {
     private let apiClient: APIClient
     private var shouldFailNext = true
+    private(set) var fetchFavoritesCallCount = 0
     private let favoritesToReturn: [FavoriteItem]
 
     init(baseURL: URL, favorites: [FavoriteItem]) {
@@ -311,6 +318,7 @@ private actor FakeRetryFavoriteRepository: FavoriteRepository {
     }
 
     func fetchFavorites() async throws -> [FavoriteItem] {
+        fetchFavoritesCallCount += 1
         if shouldFailNext {
             throw FavoriteError.network()
         }
@@ -624,6 +632,53 @@ struct CrossPlatformOpenAPIContractTests {
 
     @Test("GuestBookingDetail and CancelBookingPreviewResponse decode Flow 3 and 5 payloads")
     func decodesBookingDetailAndCancelPreview() throws {
+        let pendingBookingJSON = """
+            {
+              "id": "\(contractBookingID)",
+              "listing_id": "\(contractListingID)",
+              "guest_id": "\(contractGuestID)",
+              "check_in": "2027-05-10",
+              "check_out": "2027-05-12",
+              "nights": 2,
+              "guests_count": 2,
+              "nightly_price_snapshot_cents": 14500,
+              "cleaning_fee_snapshot_cents": 3500,
+              "total_price_cents": 32500,
+              "cancellation_policy_snapshot": "moderate",
+              "status": "pending",
+              "expires_at": "2027-05-02T12:00:00.000Z",
+              "created_at": "2027-05-01T12:00:00.000Z",
+              "listing": {
+                "id": "\(contractListingID)",
+                "title": "Sunlit East Austin Loft",
+                "property_type": "apartment",
+                "city": "Austin",
+                "neighborhood": "East Cesar Chavez",
+                "cover_photo_url": "/uploads/listings/seed-austin-loft-1.png"
+              },
+              "host": {
+                "id": "\(contractHostID)",
+                "full_name": "Elena Vance",
+                "avatar_url": "/uploads/avatars/seed-host-elena.png"
+              },
+              "has_review": false,
+              "guest_note": "Arriving around 4 PM.",
+              "host_decline_reason": null,
+              "cancel_reason": null,
+              "cancel_penalty_type": null,
+              "cancel_penalty_cents": null,
+              "confirmed_at": null,
+              "cancelled_at": null,
+              "updated_at": "2027-05-01T12:00:00.000Z",
+              "review": null
+            }
+            """
+        let pendingBooking = try decodeFixture(GuestBookingDetail.self, json: pendingBookingJSON)
+        #expect(pendingBooking.status == .pending)
+        #expect(pendingBooking.hasUnlockedAddress == false)
+        #expect(pendingBooking.fullAddress == nil)
+        #expect(pendingBooking.checkInInstructions == nil)
+
         let confirmedBookingJSON = """
             {
               "id": "\(contractBookingID)",
@@ -709,6 +764,28 @@ struct CrossPlatformOpenAPIContractTests {
         #expect(previewResponse.preview.cancelPenaltyType == .lateCancel)
         #expect(previewResponse.preview.cancelPenaltyCents == 16_250)
         #expect(previewResponse.preview.totalPriceCents == 32_500)
+
+        let freeCancelPreviewJSON = """
+            {
+              "preview": {
+                "booking_id": "\(contractBookingID)",
+                "status": "pending",
+                "cancellation_policy": "flexible",
+                "cancel_penalty_type": "free_cancel",
+                "cancel_penalty_cents": 0,
+                "total_price_cents": 32500,
+                "nightly_price_snapshot_cents": 14500,
+                "free_cancel_deadline": "2027-05-09T00:00:00.000Z",
+                "evaluated_at": "2027-05-01T14:00:00.000Z"
+              }
+            }
+            """
+        let freePreview = try decodeFixture(
+            CancelBookingPreviewResponse.self,
+            json: freeCancelPreviewJSON
+        )
+        #expect(freePreview.preview.cancelPenaltyType == .freeCancel)
+        #expect(freePreview.preview.cancelPenaltyCents == 0)
     }
 
     @Test("ConversationDetailResponse and NotificationsListResponse decode Flow 4 payloads")
@@ -995,6 +1072,8 @@ struct OfflineRetryRecoveryNfrTests {
         let viewModel = SearchViewModel(repository: repository)
 
         await viewModel.applySearch()
+        #expect(await repository.searchCallCount == 1)
+        #expect(viewModel.hasLoaded == false)
         #expect(viewModel.isNetworkError == true)
         #expect(viewModel.canRetry == true)
         #expect(viewModel.listings.isEmpty)
@@ -1004,6 +1083,7 @@ struct OfflineRetryRecoveryNfrTests {
         await repository.setShouldFailNext(false)
         await viewModel.retryLastAction()
 
+        #expect(await repository.searchCallCount == 2)
         #expect(viewModel.isNetworkError == false)
         #expect(viewModel.bannerError == nil)
         #expect(viewModel.hasLoaded == true)
@@ -1021,6 +1101,8 @@ struct OfflineRetryRecoveryNfrTests {
         let viewModel = TripsViewModel(repository: repository)
 
         await viewModel.loadInitialIfNeeded()
+        #expect(await repository.fetchTripsCallCount == 1)
+        #expect(viewModel.hasLoaded == false)
         #expect(viewModel.isNetworkError == true)
         #expect(viewModel.canRetry == true)
         #expect(viewModel.trips.isEmpty)
@@ -1030,6 +1112,7 @@ struct OfflineRetryRecoveryNfrTests {
         await repository.setShouldFailNext(false)
         await viewModel.retry()
 
+        #expect(await repository.fetchTripsCallCount == 2)
         #expect(viewModel.isNetworkError == false)
         #expect(viewModel.bannerError == nil)
         #expect(viewModel.hasLoaded == true)
@@ -1047,6 +1130,8 @@ struct OfflineRetryRecoveryNfrTests {
         let viewModel = InboxViewModel(repository: repository)
 
         await viewModel.loadInitialIfNeeded()
+        #expect(await repository.fetchConversationsCallCount == 1)
+        #expect(viewModel.hasLoaded == false)
         #expect(viewModel.isNetworkError == true)
         #expect(viewModel.canRetry == true)
         #expect(viewModel.conversations.isEmpty)
@@ -1056,6 +1141,7 @@ struct OfflineRetryRecoveryNfrTests {
         await repository.setShouldFailNext(false)
         await viewModel.retry()
 
+        #expect(await repository.fetchConversationsCallCount == 2)
         #expect(viewModel.isNetworkError == false)
         #expect(viewModel.bannerError == nil)
         #expect(viewModel.hasLoaded == true)
@@ -1073,6 +1159,8 @@ struct OfflineRetryRecoveryNfrTests {
         let viewModel = WishlistViewModel(repository: repository)
 
         await viewModel.loadInitialIfNeeded()
+        #expect(await repository.fetchFavoritesCallCount == 1)
+        #expect(viewModel.hasLoaded == false)
         #expect(viewModel.isNetworkError == true)
         #expect(viewModel.canRetry == true)
         #expect(viewModel.favorites.isEmpty)
@@ -1082,6 +1170,7 @@ struct OfflineRetryRecoveryNfrTests {
         await repository.setShouldFailNext(false)
         await viewModel.retry()
 
+        #expect(await repository.fetchFavoritesCallCount == 2)
         #expect(viewModel.isNetworkError == false)
         #expect(viewModel.bannerError == nil)
         #expect(viewModel.hasLoaded == true)
