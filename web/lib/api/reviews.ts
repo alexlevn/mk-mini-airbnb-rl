@@ -64,7 +64,7 @@ const reviewItemObjectSchema = z
     comment: z
       .string()
       .refine(
-        (value) => codePointLength(value) >= MIN_REVIEW_COMMENT_LENGTH,
+        (value) => codePointLength(value.trim()) >= MIN_REVIEW_COMMENT_LENGTH,
         `Review comment must be at least ${MIN_REVIEW_COMMENT_LENGTH} characters.`,
       )
       .refine(
@@ -74,7 +74,7 @@ const reviewItemObjectSchema = z
     host_reply: z
       .string()
       .refine(
-        (value) => codePointLength(value) >= 1,
+        (value) => codePointLength(value.trim()) >= 1,
         "Host reply cannot be empty.",
       )
       .refine(

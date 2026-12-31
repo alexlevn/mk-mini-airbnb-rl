@@ -15,6 +15,7 @@ import {
   MAX_LISTING_PRICE_CENTS,
   PROPERTY_TYPES,
 } from "@/lib/api/listings";
+import { reviewItemSchema } from "@/lib/api/reviews";
 import {
   MAX_SEARCH_GUESTS,
   MAX_STAY_NIGHTS,
@@ -22,7 +23,6 @@ import {
   isValidIsoDate,
   publicListingHostSchema,
 } from "@/lib/api/search";
-import { reviewItemSchema } from "@/lib/api/reviews";
 import type {
   BookingGuestSummary,
   BookingListingSummary,

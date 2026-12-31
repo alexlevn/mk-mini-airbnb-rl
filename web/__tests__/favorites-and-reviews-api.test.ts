@@ -256,6 +256,18 @@ describe("favorites and reviews constants and strict schemas", () => {
         phone: "+1-555-0199",
       }).success,
     ).toBe(false);
+    expect(
+      reviewItemSchema.safeParse({
+        ...review,
+        comment: " ".repeat(12),
+      }).success,
+    ).toBe(false);
+    expect(
+      reviewItemSchema.safeParse({
+        ...review,
+        host_reply: "   ",
+      }).success,
+    ).toBe(false);
 
     // Private listing address fields on HostReviewListingSummary and FavoriteItem.
     expect(
