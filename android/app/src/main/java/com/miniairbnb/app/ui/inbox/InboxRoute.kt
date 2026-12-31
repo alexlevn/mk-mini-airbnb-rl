@@ -25,18 +25,25 @@ fun InboxRoute(
     pendingOpenConversation: ConversationSummary?,
     onConsumePendingOpenConversation: () -> Unit,
     onExploreStays: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    pendingOpenConversationId: String? = null,
+    onConsumePendingOpenConversationId: () -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val currentOnConsumePendingOpenConversation by rememberUpdatedState(onConsumePendingOpenConversation)
+    val currentOnConsumePendingOpenConversationId by rememberUpdatedState(onConsumePendingOpenConversationId)
     var hasRequestedInitialLoad by rememberSaveable(userId) { mutableStateOf(false) }
     var detailSessionKey by rememberSaveable(userId) { mutableStateOf<String?>(null) }
     var selectedConversationId by rememberSaveable(userId) { mutableStateOf<String?>(null) }
     var initialDetailConversation by remember(userId) { mutableStateOf<ConversationSummary?>(null) }
 
     // Fetch once per signed-in user while the list is visible so config changes preserve retry state.
-    LaunchedEffect(userId, selectedConversationId, pendingOpenConversation) {
-        if (selectedConversationId == null && pendingOpenConversation == null) {
+    LaunchedEffect(userId, selectedConversationId, pendingOpenConversation, pendingOpenConversationId) {
+        if (
+            selectedConversationId == null &&
+            pendingOpenConversation == null &&
+            pendingOpenConversationId == null
+        ) {
             if (!hasRequestedInitialLoad || (!uiState.hasLoaded && uiState.bannerError == null)) {
                 hasRequestedInitialLoad = true
                 viewModel.loadInitialIfNeeded()
@@ -54,6 +61,18 @@ fun InboxRoute(
         // Use a fresh UUID so reopening a conversation never collides with a prior ChatViewModel instance.
         detailSessionKey = "$userId:chat:${opened.id}:${UUID.randomUUID()}"
         currentOnConsumePendingOpenConversation()
+    }
+
+    LaunchedEffect(pendingOpenConversationId) {
+        val conversationId = pendingOpenConversationId ?: return@LaunchedEffect
+        val trimmedId = conversationId.trim()
+        if (trimmedId.isNotEmpty()) {
+            selectedConversationId = trimmedId
+            initialDetailConversation = uiState.conversations.firstOrNull { it.id == trimmedId }
+            // Use a fresh UUID so reopening a conversation never collides with a prior ChatViewModel instance.
+            detailSessionKey = "$userId:chat:$trimmedId:${UUID.randomUUID()}"
+        }
+        currentOnConsumePendingOpenConversationId()
     }
 
     val clearSelection = {
@@ -80,8 +99,8 @@ fun InboxRoute(
                 ?: uiState.conversations.firstOrNull { it.id == activeConversationId },
             onConversationUpdated = viewModel::upsertConversation
         )
-    } else if (pendingOpenConversation != null) {
-        // Hold one frame while pendingOpenConversation transitions directly into ChatRoute.
+    } else if (pendingOpenConversation != null || pendingOpenConversationId != null) {
+        // Hold one frame while pending conversation navigation transitions directly into ChatRoute.
         Box(modifier = modifier.fillMaxSize())
     } else {
         InboxScreen(

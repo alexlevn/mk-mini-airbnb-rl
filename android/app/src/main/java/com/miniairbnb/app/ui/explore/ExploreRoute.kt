@@ -1,10 +1,13 @@
 package com.miniairbnb.app.ui.explore
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -26,9 +29,12 @@ fun ExploreRoute(
     onBookingCreated: (GuestBookingDetail) -> Unit,
     onOpenConversation: (ConversationSummary) -> Unit,
     onOpenHealthStatus: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    pendingOpenListingId: String? = null,
+    onConsumePendingOpenListingId: () -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val currentOnConsumePendingOpenListingId by rememberUpdatedState(onConsumePendingOpenListingId)
     var hasRequestedInitialLoad by rememberSaveable(userId) { mutableStateOf(false) }
     var detailSessionKey by rememberSaveable(userId) { mutableStateOf<String?>(null) }
     var selectedListingId by rememberSaveable(userId) { mutableStateOf<String?>(null) }
@@ -42,6 +48,20 @@ fun ExploreRoute(
             hasRequestedInitialLoad = true
             viewModel.loadInitialIfNeeded()
         }
+    }
+
+    LaunchedEffect(pendingOpenListingId) {
+        val listingId = pendingOpenListingId ?: return@LaunchedEffect
+        val trimmedId = listingId.trim()
+        if (trimmedId.isNotEmpty()) {
+            selectedListingId = trimmedId
+            selectedCheckIn = null
+            selectedCheckOut = null
+            selectedGuests = null
+            // Use a fresh UUID so reopening a stay never collides with a previous detail ViewModel instance.
+            detailSessionKey = "$userId:detail:$trimmedId:${UUID.randomUUID()}"
+        }
+        currentOnConsumePendingOpenListingId()
     }
 
     val clearSelection = {
@@ -84,6 +104,9 @@ fun ExploreRoute(
             onOpenConversation = handleOpenConversation,
             modifier = modifier
         )
+    } else if (pendingOpenListingId != null) {
+        // Hold one frame while pending listing navigation transitions directly into ListingDetailRoute.
+        Box(modifier = modifier.fillMaxSize())
     } else {
         ExploreScreen(
             uiState = uiState,

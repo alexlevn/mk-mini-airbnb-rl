@@ -29,10 +29,13 @@ fun TripsRoute(
     onConsumePendingOpenBooking: () -> Unit,
     onOpenConversation: (ConversationSummary) -> Unit,
     onExploreStays: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    pendingOpenBookingId: String? = null,
+    onConsumePendingOpenBookingId: () -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val currentOnConsumePendingOpenBooking by rememberUpdatedState(onConsumePendingOpenBooking)
+    val currentOnConsumePendingOpenBookingId by rememberUpdatedState(onConsumePendingOpenBookingId)
     var hasRequestedInitialLoad by rememberSaveable(userId) { mutableStateOf(false) }
     var detailSessionKey by rememberSaveable(userId) { mutableStateOf<String?>(null) }
     var selectedBookingId by rememberSaveable(userId) { mutableStateOf<String?>(null) }
@@ -55,6 +58,19 @@ fun TripsRoute(
         // Use a fresh UUID so reopening a trip never collides with a previous detail ViewModel instance.
         detailSessionKey = "$userId:trip:${createdBooking.id}:${UUID.randomUUID()}"
         currentOnConsumePendingOpenBooking()
+    }
+
+    LaunchedEffect(pendingOpenBookingId) {
+        val bookingId = pendingOpenBookingId ?: return@LaunchedEffect
+        val trimmedId = bookingId.trim()
+        if (trimmedId.isNotEmpty()) {
+            selectedBookingId = trimmedId
+            initialDetailBooking = null
+            selectedJustCreated = false
+            // Use a fresh UUID so reopening a trip never collides with a previous detail ViewModel instance.
+            detailSessionKey = "$userId:trip:$trimmedId:${UUID.randomUUID()}"
+        }
+        currentOnConsumePendingOpenBookingId()
     }
 
     val clearSelection = {
@@ -83,8 +99,8 @@ fun TripsRoute(
             justCreated = selectedJustCreated,
             onBookingUpdated = viewModel::prependOrUpdate
         )
-    } else if (pendingOpenBooking != null) {
-        // Hold one frame while pendingOpenBooking transitions straight into TripDetailRoute.
+    } else if (pendingOpenBooking != null || pendingOpenBookingId != null) {
+        // Hold one frame while pending booking navigation transitions straight into TripDetailRoute.
         Box(modifier = modifier.fillMaxSize())
     } else {
         TripsScreen(

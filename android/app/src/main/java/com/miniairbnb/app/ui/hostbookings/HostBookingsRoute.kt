@@ -26,12 +26,15 @@ fun HostBookingsRoute(
     viewModel: HostBookingsViewModel,
     conversationRepository: ConversationRepository,
     onOpenConversation: (ConversationSummary) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    pendingFocusBookingId: String? = null,
+    onConsumePendingFocusBookingId: () -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val coroutineScope = rememberCoroutineScope()
     val currentUserId by rememberUpdatedState(userId)
     val currentOnOpenConversation by rememberUpdatedState(onOpenConversation)
+    val currentOnConsumePendingFocusBookingId by rememberUpdatedState(onConsumePendingFocusBookingId)
     val networkErrorMessage = stringResource(R.string.messaging_open_error_network)
     val unauthorizedErrorMessage = stringResource(R.string.messaging_open_error_unauthorized)
     val fallbackApiErrorMessage = stringResource(R.string.health_error_api_fallback_message)
@@ -50,11 +53,20 @@ fun HostBookingsRoute(
         }
     }
 
-    // Skip auto-reload when an active error is displayed so configuration changes preserve Retry state.
+    // Skip auto-reload when an active error is displayed or a notification focus refresh is pending.
     LaunchedEffect(viewModel) {
-        if (viewModel.uiState.value.bannerError == null) {
+        if (pendingFocusBookingId.isNullOrBlank() && viewModel.uiState.value.bannerError == null) {
             viewModel.loadInitialIfNeeded()
         }
+    }
+
+    LaunchedEffect(pendingFocusBookingId) {
+        val bookingId = pendingFocusBookingId ?: return@LaunchedEffect
+        if (bookingId.isNotBlank()) {
+            viewModel.selectFilter(HostBookingsFilter.ALL)
+            viewModel.refresh()
+        }
+        currentOnConsumePendingFocusBookingId()
     }
 
     val handleMessageGuest: (String) -> Unit = { bookingId ->

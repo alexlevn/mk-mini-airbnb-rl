@@ -74,6 +74,7 @@ import com.miniairbnb.app.data.NotificationRepository
 import com.miniairbnb.app.data.ProfileRepository
 import com.miniairbnb.app.domain.ConversationSummary
 import com.miniairbnb.app.domain.GuestBookingDetail
+import com.miniairbnb.app.domain.NotificationNavigationTarget
 import com.miniairbnb.app.domain.UserMode
 import com.miniairbnb.app.ui.explore.ExploreRoute
 import com.miniairbnb.app.ui.explore.SearchViewModel
@@ -219,35 +220,110 @@ fun AuthRoute(
             var pendingOpenBooking by remember(user.id) {
                 mutableStateOf<GuestBookingDetail?>(null)
             }
+            var pendingOpenBookingId by rememberSaveable(user.id) {
+                mutableStateOf<String?>(null)
+            }
             var pendingOpenConversation by remember(user.id) {
                 mutableStateOf<ConversationSummary?>(null)
+            }
+            var pendingOpenConversationId by rememberSaveable(user.id) {
+                mutableStateOf<String?>(null)
+            }
+            var pendingFocusBookingId by rememberSaveable(user.id) {
+                mutableStateOf<String?>(null)
+            }
+            var pendingOpenListingId by rememberSaveable(user.id) {
+                mutableStateOf<String?>(null)
             }
             var pendingExploreAfterGuestSwitch by rememberSaveable(user.id) {
                 mutableStateOf(false)
             }
+            var pendingTargetAfterModeSwitch by remember(user.id) {
+                mutableStateOf<NotificationNavigationTarget?>(null)
+            }
             val openConversation: (ConversationSummary) -> Unit = { conversation ->
                 inboxViewModel.upsertConversation(conversation)
+                pendingOpenConversationId = null
                 pendingOpenConversation = conversation
                 requestedShellTab = MainShellTab.INBOX
+            }
+            val applyNotificationTarget: (NotificationNavigationTarget) -> Unit = { target ->
+                when (target) {
+                    is NotificationNavigationTarget.Conversation -> {
+                        pendingOpenConversation = null
+                        pendingOpenConversationId = target.conversationId
+                        requestedShellTab = MainShellTab.INBOX
+                    }
+
+                    is NotificationNavigationTarget.GuestTrip -> {
+                        pendingOpenBooking = null
+                        pendingOpenBookingId = target.bookingId
+                        requestedShellTab = MainShellTab.TRIPS
+                    }
+
+                    is NotificationNavigationTarget.HostBooking -> {
+                        pendingFocusBookingId = target.bookingId
+                        requestedShellTab = MainShellTab.BOOKINGS
+                    }
+
+                    is NotificationNavigationTarget.Listing -> {
+                        pendingOpenListingId = target.listingId
+                        requestedShellTab = MainShellTab.EXPLORE
+                    }
+                }
+            }
+            val handleNotificationTarget: (NotificationNavigationTarget) -> Unit = { target ->
+                isNotificationsVisible = false
+                val requiredMode = target.requiredMode()
+                if (requiredMode == null || profileUiState.user.activeMode == requiredMode) {
+                    pendingTargetAfterModeSwitch = null
+                    applyNotificationTarget(target)
+                } else if (!profileUiState.isMutating && !uiState.isSubmitting) {
+                    // Defer requestedShellTab until activeMode finishes switching so MainShellScreen does not revert it.
+                    pendingExploreAfterGuestSwitch = false
+                    pendingTargetAfterModeSwitch = target
+                    profileViewModel.switchMode(requiredMode)
+                } else {
+                    pendingTargetAfterModeSwitch = null
+                }
             }
 
             LaunchedEffect(user) {
                 profileViewModel.syncUser(user)
             }
 
-            // Clear unconsumed guest booking navigation when switching to Host mode.
+            // Reconcile mode-scoped pending deep links only after activeMode has switched.
             LaunchedEffect(profileUiState.user.activeMode) {
-                if (profileUiState.user.activeMode == UserMode.HOST) {
+                val activeMode = profileUiState.user.activeMode
+                if (activeMode == UserMode.HOST) {
                     pendingOpenBooking = null
-                } else if (pendingExploreAfterGuestSwitch) {
+                    pendingOpenBookingId = null
+                    pendingOpenListingId = null
+                } else {
+                    pendingFocusBookingId = null
+                }
+
+                val pendingTarget = pendingTargetAfterModeSwitch
+                if (pendingTarget != null && pendingTarget.requiredMode() == activeMode) {
+                    pendingTargetAfterModeSwitch = null
+                    pendingExploreAfterGuestSwitch = false
+                    applyNotificationTarget(pendingTarget)
+                } else if (activeMode == UserMode.GUEST && pendingExploreAfterGuestSwitch) {
                     pendingExploreAfterGuestSwitch = false
                     requestedShellTab = MainShellTab.EXPLORE
                 }
             }
 
+            // Drop pending cross-mode targets if mode switching finishes without reaching the requested mode.
             LaunchedEffect(profileUiState.isSwitchingMode, profileUiState.user.activeMode) {
-                if (!profileUiState.isSwitchingMode && profileUiState.user.activeMode != UserMode.GUEST) {
-                    pendingExploreAfterGuestSwitch = false
+                if (!profileUiState.isSwitchingMode) {
+                    if (profileUiState.user.activeMode != UserMode.GUEST) {
+                        pendingExploreAfterGuestSwitch = false
+                    }
+                    val pendingRequiredMode = pendingTargetAfterModeSwitch?.requiredMode()
+                    if (pendingRequiredMode != null && pendingRequiredMode != profileUiState.user.activeMode) {
+                        pendingTargetAfterModeSwitch = null
+                    }
                 }
             }
 
@@ -272,10 +348,7 @@ fun AuthRoute(
                     userId = user.id,
                     viewModel = notificationsViewModel,
                     onNavigateBack = { isNotificationsVisible = false },
-                    onNavigateToTarget = { _ ->
-                        // Close the center for now; cross-mode deep-linking to the target comes later.
-                        isNotificationsVisible = false
-                    },
+                    onNavigateToTarget = handleNotificationTarget,
                     modifier = modifier
                 )
             } else {
@@ -299,11 +372,14 @@ fun AuthRoute(
                                 conversationRepository = conversationRepository,
                                 onBookingCreated = { createdBooking ->
                                     tripsViewModel.prependOrUpdate(createdBooking)
+                                    pendingOpenBookingId = null
                                     pendingOpenBooking = createdBooking
                                     requestedShellTab = MainShellTab.TRIPS
                                 },
                                 onOpenConversation = openConversation,
-                                onOpenHealthStatus = { isHealthStatusVisible = true }
+                                onOpenHealthStatus = { isHealthStatusVisible = true },
+                                pendingOpenListingId = pendingOpenListingId,
+                                onConsumePendingOpenListingId = { pendingOpenListingId = null }
                             )
                         },
                         tripsContent = {
@@ -319,10 +395,13 @@ fun AuthRoute(
                                     if (profileUiState.user.activeMode == UserMode.GUEST) {
                                         requestedShellTab = MainShellTab.EXPLORE
                                     } else if (!profileUiState.isMutating && !uiState.isSubmitting) {
+                                        pendingTargetAfterModeSwitch = null
                                         pendingExploreAfterGuestSwitch = true
                                         profileViewModel.switchMode(UserMode.GUEST)
                                     }
-                                }
+                                },
+                                pendingOpenBookingId = pendingOpenBookingId,
+                                onConsumePendingOpenBookingId = { pendingOpenBookingId = null }
                             )
                         },
                         hostListingsContent = {
@@ -339,7 +418,9 @@ fun AuthRoute(
                                 userId = user.id,
                                 viewModel = hostBookingsViewModel,
                                 conversationRepository = conversationRepository,
-                                onOpenConversation = openConversation
+                                onOpenConversation = openConversation,
+                                pendingFocusBookingId = pendingFocusBookingId,
+                                onConsumePendingFocusBookingId = { pendingFocusBookingId = null }
                             )
                         },
                         inboxContent = {
@@ -353,10 +434,13 @@ fun AuthRoute(
                                     if (profileUiState.user.activeMode == UserMode.GUEST) {
                                         requestedShellTab = MainShellTab.EXPLORE
                                     } else if (!profileUiState.isMutating && !uiState.isSubmitting) {
+                                        pendingTargetAfterModeSwitch = null
                                         pendingExploreAfterGuestSwitch = true
                                         profileViewModel.switchMode(UserMode.GUEST)
                                     }
-                                }
+                                },
+                                pendingOpenConversationId = pendingOpenConversationId,
+                                onConsumePendingOpenConversationId = { pendingOpenConversationId = null }
                             )
                         },
                         modifier = modifier,
@@ -903,6 +987,13 @@ internal fun AuthLinkButton(text: String, enabled: Boolean, onClick: () -> Unit,
             modifier = Modifier.fillMaxWidth()
         )
     }
+}
+
+private fun NotificationNavigationTarget.requiredMode(): UserMode? = when (this) {
+    is NotificationNavigationTarget.Conversation -> null
+    is NotificationNavigationTarget.GuestTrip -> UserMode.GUEST
+    is NotificationNavigationTarget.HostBooking -> UserMode.HOST
+    is NotificationNavigationTarget.Listing -> UserMode.GUEST
 }
 
 private fun supportingTextOrNull(errorMessage: String?, helperText: String?): (@Composable () -> Unit)? = when {
