@@ -149,9 +149,11 @@ fun ListingDetailRoute(
             return@LaunchedEffect
         }
         val versionBeforeLoad = favoriteMutationVersion
+        val wasTogglingAtStart = listingId in wishlistViewModel.uiState.value.togglingListingIds
         val completed = viewModel.uiState.first { !it.isLoadingDetail && !it.isLoadingMonth }
         val loadedListing = completed.listing
         if (
+            !wasTogglingAtStart &&
             favoriteMutationVersion == versionBeforeLoad &&
             completed.hasLoadedDetail &&
             completed.detailError == null &&

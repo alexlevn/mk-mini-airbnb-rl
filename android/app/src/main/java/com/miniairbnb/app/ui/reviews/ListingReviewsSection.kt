@@ -38,6 +38,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -147,30 +148,32 @@ fun ListingReviewsSection(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     reviews.forEach { review ->
-                        val avatarUrl = remember(review.guest.avatarUrl, resolveAvatarUrl) {
-                            resolveAvatarUrl(review.guest.avatarUrl)
-                        }
-                        ListingReviewItemCard(
-                            review = review,
-                            avatarUrl = avatarUrl,
-                            canHostReply = canHostReply,
-                            isComposerExpanded = replyState.isExpanded(review.id),
-                            replyDraft = replyState.draftText(review.id),
-                            validationError = replyState.validationError(review.id),
-                            submitError = replyState.submitError(review.id),
-                            isSubmittingThisReview = replyState.isSubmitting(review.id),
-                            isAnySubmissionInFlight = replyState.isAnySubmissionInFlight,
-                            onOpenComposer = { onOpenReplyComposer(review.id) },
-                            onCancelComposer = {
-                                focusManager.clearFocus()
-                                onCancelReplyComposer(review.id)
-                            },
-                            onReplyDraftChange = { draft -> onReplyDraftChange(review.id, draft) },
-                            onSubmitReply = {
-                                focusManager.clearFocus()
-                                onSubmitHostReply(review.id)
+                        key(review.id) {
+                            val avatarUrl = remember(review.guest.avatarUrl, resolveAvatarUrl) {
+                                resolveAvatarUrl(review.guest.avatarUrl)
                             }
-                        )
+                            ListingReviewItemCard(
+                                review = review,
+                                avatarUrl = avatarUrl,
+                                canHostReply = canHostReply,
+                                isComposerExpanded = replyState.isExpanded(review.id),
+                                replyDraft = replyState.draftText(review.id),
+                                validationError = replyState.validationError(review.id),
+                                submitError = replyState.submitError(review.id),
+                                isSubmittingThisReview = replyState.isSubmitting(review.id),
+                                isAnySubmissionInFlight = replyState.isAnySubmissionInFlight,
+                                onOpenComposer = { onOpenReplyComposer(review.id) },
+                                onCancelComposer = {
+                                    focusManager.clearFocus()
+                                    onCancelReplyComposer(review.id)
+                                },
+                                onReplyDraftChange = { draft -> onReplyDraftChange(review.id, draft) },
+                                onSubmitReply = {
+                                    focusManager.clearFocus()
+                                    onSubmitHostReply(review.id)
+                                }
+                            )
+                        }
                     }
                 }
             }
