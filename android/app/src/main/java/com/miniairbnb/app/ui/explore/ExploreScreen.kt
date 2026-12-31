@@ -1489,8 +1489,7 @@ private fun ExploreScreenDarkPreview() {
             onClearFilters = {},
             onRetry = {},
             onSelectListing = {},
-            onOpenHealthStatus = {},
-            favoriteIds = setOf("lst-1")
+            onOpenHealthStatus = {}
         )
     }
 }

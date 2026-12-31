@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -20,6 +21,7 @@ import com.miniairbnb.app.domain.ConversationSummary
 import com.miniairbnb.app.domain.GuestBookingDetail
 import com.miniairbnb.app.ui.wishlist.WishlistViewModel
 import java.util.UUID
+import kotlinx.coroutines.flow.first
 
 @Composable
 fun ExploreRoute(
@@ -40,8 +42,8 @@ fun ExploreRoute(
     val wishlistUiState by wishlistViewModel.uiState.collectAsStateWithLifecycle()
     val currentOnConsumePendingOpenListingId by rememberUpdatedState(onConsumePendingOpenListingId)
     var hasRequestedInitialLoad by rememberSaveable(userId) { mutableStateOf(false) }
-    var awaitingSearchResult by remember(userId) {
-        mutableStateOf(!uiState.hasLoaded || uiState.isLoading)
+    var searchSyncToken by remember(userId) {
+        mutableIntStateOf(if (viewModel.uiState.value.isLoading) 1 else 0)
     }
     var detailSessionKey by rememberSaveable(userId) { mutableStateOf<String?>(null) }
     var selectedListingId by rememberSaveable(userId) { mutableStateOf<String?>(null) }
@@ -49,37 +51,44 @@ fun ExploreRoute(
     var selectedCheckOut by rememberSaveable(userId) { mutableStateOf<String?>(null) }
     var selectedGuests by rememberSaveable(userId) { mutableStateOf<Int?>(null) }
 
+    val triggerSearchWithFavoriteSync: (() -> Unit) -> Unit = { action ->
+        val before = viewModel.uiState.value
+        action()
+        val after = viewModel.uiState.value
+        val completedSynchronously = after !== before &&
+            after.hasLoaded &&
+            after.bannerError == null &&
+            after.validationError == null
+        if (after.isLoading || completedSynchronously) {
+            searchSyncToken += 1
+        }
+    }
+
     // Fetch once per signed-in user so configuration changes keep active filters, errors, and retry state intact.
     LaunchedEffect(userId) {
         if (!hasRequestedInitialLoad) {
             hasRequestedInitialLoad = true
-            viewModel.loadInitialIfNeeded()
+            triggerSearchWithFavoriteSync { viewModel.loadInitialIfNeeded() }
         }
     }
 
-    // Sync only fresh search completions so returning to Explore never overwrites newer wishlist toggles.
-    LaunchedEffect(
-        uiState.isLoading,
-        uiState.hasLoaded,
-        uiState.bannerError,
-        uiState.validationError,
-        uiState.listings
-    ) {
-        if (uiState.isLoading) {
-            awaitingSearchResult = true
-        } else if (awaitingSearchResult) {
-            awaitingSearchResult = false
-            if (uiState.hasLoaded && uiState.bannerError == null && uiState.validationError == null) {
-                wishlistViewModel.syncKnownStates(uiState.listings)
-                // Clear a stale boot-time wishlist preload error once connectivity recovers on Explore.
-                val wishlistSnapshot = wishlistViewModel.uiState.value
-                if (!wishlistSnapshot.hasLoaded &&
-                    wishlistSnapshot.bannerError != null &&
-                    !wishlistSnapshot.isLoading &&
-                    wishlistSnapshot.togglingListingIds.isEmpty()
-                ) {
-                    wishlistViewModel.clearError()
-                }
+    // Await each triggered search completion directly on StateFlow so fast responses are not missed by UI conflation,
+    // while returning to Explore with an already-loaded list never overwrites newer wishlist toggles.
+    LaunchedEffect(userId, searchSyncToken) {
+        if (searchSyncToken == 0) {
+            return@LaunchedEffect
+        }
+        val completed = viewModel.uiState.first { !it.isLoading }
+        if (completed.hasLoaded && completed.bannerError == null && completed.validationError == null) {
+            wishlistViewModel.syncKnownStates(completed.listings)
+            // Clear a stale boot-time wishlist preload error once connectivity recovers on Explore.
+            val wishlistSnapshot = wishlistViewModel.uiState.value
+            if (!wishlistSnapshot.hasLoaded &&
+                wishlistSnapshot.bannerError != null &&
+                !wishlistSnapshot.isLoading &&
+                wishlistSnapshot.togglingListingIds.isEmpty()
+            ) {
+                wishlistViewModel.clearError()
             }
         }
     }
@@ -155,11 +164,11 @@ fun ExploreRoute(
             onToggleAmenity = viewModel::toggleAmenity,
             onSortSelect = { sort ->
                 viewModel.onSortSelected(sort)
-                viewModel.applySearch()
+                triggerSearchWithFavoriteSync { viewModel.applySearch() }
             },
-            onApplySearch = viewModel::applySearch,
-            onClearFilters = viewModel::clearFilters,
-            onRetry = viewModel::retryLastAction,
+            onApplySearch = { triggerSearchWithFavoriteSync { viewModel.applySearch() } },
+            onClearFilters = { triggerSearchWithFavoriteSync { viewModel.clearFilters() } },
+            onRetry = { triggerSearchWithFavoriteSync { viewModel.retryLastAction() } },
             onSelectListing = { listing ->
                 val applied = uiState.appliedQuery
                 selectedListingId = listing.id
