@@ -135,7 +135,8 @@ data class PublicListingSummary(
     val reviewCount: Int,
     val photos: List<ListingPhoto>,
     val createdAt: String,
-    val updatedAt: String
+    val updatedAt: String,
+    val isFavorited: Boolean = false
 ) {
     val sortedPhotos: List<ListingPhoto>
         get() = photos.sortedWith(compareBy<ListingPhoto> { it.sortOrder }.thenBy { it.createdAt })

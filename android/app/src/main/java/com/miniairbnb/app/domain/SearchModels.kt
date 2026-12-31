@@ -57,7 +57,8 @@ data class PublicListingDetail(
     val updatedAt: String,
     val host: PublicListingHost,
     val fullAddress: String? = null,
-    val checkInInstructions: String? = null
+    val checkInInstructions: String? = null,
+    val isFavorited: Boolean = false
 ) {
     val hasUnlockedAddress: Boolean
         get() = !fullAddress.isNullOrBlank()
@@ -80,7 +81,8 @@ data class PublicListingCalendarMonth(
 
 data class PublicListingDetailPayload(
     val listing: PublicListingDetail,
-    val calendar: PublicListingCalendarMonth
+    val calendar: PublicListingCalendarMonth,
+    val reviews: List<ReviewItem> = emptyList()
 )
 
 enum class QuoteReasonCode(val wireValue: String) {

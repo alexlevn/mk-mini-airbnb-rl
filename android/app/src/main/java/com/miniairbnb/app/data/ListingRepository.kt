@@ -468,7 +468,8 @@ class RemoteListingRepository(
             reviewCount = reviewCount,
             photos = parsedPhotos,
             createdAt = createdAt,
-            updatedAt = updatedAt
+            updatedAt = updatedAt,
+            isFavorited = isFavorited
         )
     }
 

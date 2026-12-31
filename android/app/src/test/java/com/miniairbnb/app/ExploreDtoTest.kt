@@ -707,6 +707,7 @@ class ExploreDtoTest {
         var lastPropertyType: String? = null
         var lastAmenities: String? = null
         var lastSort: String? = null
+        var lastSearchAuth: String? = null
         var lastDetailMonth: String? = null
         var lastDetailAuth: String? = null
         var throwOnSearch: Throwable? = null
@@ -720,7 +721,8 @@ class ExploreDtoTest {
             maxPriceCents: Long?,
             propertyType: String?,
             amenities: String?,
-            sort: String?
+            sort: String?,
+            authorization: String?
         ): Response<PublicListingsResponseDto> {
             lastQuery = q
             lastCheckIn = checkIn
@@ -731,6 +733,7 @@ class ExploreDtoTest {
             lastPropertyType = propertyType
             lastAmenities = amenities
             lastSort = sort
+            lastSearchAuth = authorization
             throwOnSearch?.let { throw it }
             return searchResponse
         }

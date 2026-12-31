@@ -19,7 +19,8 @@ interface ExploreApi {
         @Query("max_price_cents") maxPriceCents: Long? = null,
         @Query("property_type") propertyType: String? = null,
         @Query("amenities") amenities: String? = null,
-        @Query("sort") sort: String? = null
+        @Query("sort") sort: String? = null,
+        @Header("Authorization") authorization: String? = null
     ): Response<PublicListingsResponseDto>
 
     @GET("api/v1/listings/{listingId}")
@@ -103,7 +104,9 @@ data class PublicListingDetailDto(
     @SerialName("full_address")
     val fullAddress: String? = null,
     @SerialName("check_in_instructions")
-    val checkInInstructions: String? = null
+    val checkInInstructions: String? = null,
+    @SerialName("is_favorited")
+    val isFavorited: Boolean = false
 )
 
 // Public calendar DTO omits host block reasons.
@@ -120,7 +123,9 @@ data class PublicListingDetailResponseDto(
     @SerialName("listing")
     val listing: PublicListingDetailDto,
     @SerialName("calendar")
-    val calendar: PublicListingCalendarMonthDto
+    val calendar: PublicListingCalendarMonthDto,
+    @SerialName("reviews")
+    val reviews: List<ReviewItemDto> = emptyList()
 )
 
 @Serializable

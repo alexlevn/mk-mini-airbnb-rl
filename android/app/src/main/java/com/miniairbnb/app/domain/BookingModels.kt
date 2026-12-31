@@ -90,7 +90,8 @@ data class GuestBookingSummary(
     val expiresAt: String,
     val createdAt: String,
     val listing: BookingListingSummary,
-    val host: PublicListingHost
+    val host: PublicListingHost,
+    val hasReview: Boolean = false
 ) {
     val subtotalCents: Long
         get() = nights.toLong() * nightlyPriceSnapshotCents
@@ -123,7 +124,9 @@ data class GuestBookingDetail(
     val cancelledAt: String?,
     val updatedAt: String,
     val fullAddress: String? = null,
-    val checkInInstructions: String? = null
+    val checkInInstructions: String? = null,
+    val hasReview: Boolean = false,
+    val review: ReviewItem? = null
 ) {
     val subtotalCents: Long
         get() = nights.toLong() * nightlyPriceSnapshotCents
@@ -147,7 +150,8 @@ data class GuestBookingDetail(
         expiresAt = expiresAt,
         createdAt = createdAt,
         listing = listing,
-        host = host
+        host = host,
+        hasReview = hasReview || review != null
     )
 }
 

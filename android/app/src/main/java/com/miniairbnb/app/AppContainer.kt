@@ -11,6 +11,8 @@ import com.miniairbnb.app.data.ConversationApi
 import com.miniairbnb.app.data.ConversationRepository
 import com.miniairbnb.app.data.ExploreApi
 import com.miniairbnb.app.data.ExploreRepository
+import com.miniairbnb.app.data.FavoriteApi
+import com.miniairbnb.app.data.FavoriteRepository
 import com.miniairbnb.app.data.HealthApi
 import com.miniairbnb.app.data.HealthRepository
 import com.miniairbnb.app.data.HostBookingApi
@@ -28,11 +30,15 @@ import com.miniairbnb.app.data.RemoteBookingRepository
 import com.miniairbnb.app.data.RemoteCalendarRepository
 import com.miniairbnb.app.data.RemoteConversationRepository
 import com.miniairbnb.app.data.RemoteExploreRepository
+import com.miniairbnb.app.data.RemoteFavoriteRepository
 import com.miniairbnb.app.data.RemoteHealthRepository
 import com.miniairbnb.app.data.RemoteHostBookingRepository
 import com.miniairbnb.app.data.RemoteListingRepository
 import com.miniairbnb.app.data.RemoteNotificationRepository
 import com.miniairbnb.app.data.RemoteProfileRepository
+import com.miniairbnb.app.data.RemoteReviewRepository
+import com.miniairbnb.app.data.ReviewApi
+import com.miniairbnb.app.data.ReviewRepository
 import com.miniairbnb.app.data.TokenStore
 import java.util.concurrent.TimeUnit
 import kotlinx.serialization.json.Json
@@ -108,6 +114,14 @@ class AppContainer(
 
     private val notificationApi: NotificationApi by lazy {
         retrofit.create(NotificationApi::class.java)
+    }
+
+    private val favoriteApi: FavoriteApi by lazy {
+        retrofit.create(FavoriteApi::class.java)
+    }
+
+    private val reviewApi: ReviewApi by lazy {
+        retrofit.create(ReviewApi::class.java)
     }
 
     val tokenStore: TokenStore by lazy {
@@ -192,6 +206,24 @@ class AppContainer(
             api = notificationApi,
             tokenStore = tokenStore,
             json = json
+        )
+    }
+
+    val favoriteRepository: FavoriteRepository by lazy {
+        RemoteFavoriteRepository(
+            api = favoriteApi,
+            tokenStore = tokenStore,
+            json = json,
+            apiBaseUrl = apiBaseUrl
+        )
+    }
+
+    val reviewRepository: ReviewRepository by lazy {
+        RemoteReviewRepository(
+            api = reviewApi,
+            tokenStore = tokenStore,
+            json = json,
+            apiBaseUrl = apiBaseUrl
         )
     }
 

@@ -144,7 +144,9 @@ data class GuestBookingSummaryDto(
     @SerialName("listing")
     val listing: BookingListingSummaryDto,
     @SerialName("host")
-    val host: PublicListingHostDto
+    val host: PublicListingHostDto,
+    @SerialName("has_review")
+    val hasReview: Boolean = false
 )
 
 // Guest booking detail unlocks full_address and check_in_instructions only when confirmed or completed.
@@ -201,7 +203,11 @@ data class GuestBookingDetailDto(
     @SerialName("full_address")
     val fullAddress: String? = null,
     @SerialName("check_in_instructions")
-    val checkInInstructions: String? = null
+    val checkInInstructions: String? = null,
+    @SerialName("has_review")
+    val hasReview: Boolean = false,
+    @SerialName("review")
+    val review: ReviewItemDto? = null
 )
 
 @Serializable

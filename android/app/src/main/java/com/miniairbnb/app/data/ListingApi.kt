@@ -194,7 +194,9 @@ data class PublicListingSummaryDto(
     @SerialName("created_at")
     val createdAt: String,
     @SerialName("updated_at")
-    val updatedAt: String
+    val updatedAt: String,
+    @SerialName("is_favorited")
+    val isFavorited: Boolean = false
 )
 
 @Serializable

@@ -297,7 +297,8 @@ class RemoteBookingRepository(
             expiresAt = expiresAt,
             createdAt = createdAt,
             listing = parsedListing,
-            host = parsedHost
+            host = parsedHost,
+            hasReview = hasReview
         )
     }
 
@@ -307,6 +308,7 @@ class RemoteBookingRepository(
         val parsedListing = listing.toBookingListingDomainOrNull() ?: return null
         val parsedHost = host.toBookingUserDomainOrNull() ?: return null
         val parsedPenaltyType = cancelPenaltyType?.let { CancelPenaltyType.fromApiValue(it) ?: return null }
+        val parsedReview = review?.let { it.toDomainOrNull() ?: return null }
 
         if (
             updatedAt.isBlank() ||
@@ -378,7 +380,9 @@ class RemoteBookingRepository(
             cancelledAt = cancelledAt?.trim()?.takeIf { it.isNotEmpty() },
             updatedAt = updatedAt,
             fullAddress = normalizedFullAddress,
-            checkInInstructions = normalizedCheckInInstructions
+            checkInInstructions = normalizedCheckInInstructions,
+            hasReview = hasReview || parsedReview != null,
+            review = parsedReview
         )
     }
 
