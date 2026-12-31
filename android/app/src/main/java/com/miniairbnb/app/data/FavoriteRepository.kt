@@ -32,11 +32,11 @@ class RemoteFavoriteRepository(
     private val apiBaseUrl: String
 ) : FavoriteRepository {
     override suspend fun fetchFavorites(): FavoriteResult<List<FavoriteItem>> {
-        val token = readValidFavoriteToken(tokenStore) ?: return FavoriteResult.Unauthorized
+        val token = readValidFavoriteOrReviewToken(tokenStore) ?: return FavoriteResult.Unauthorized
 
         return when (
             val call = executeFavoriteRequest {
-                api.listFavorites(authorization = favoriteBearerHeader(token))
+                api.listFavorites(authorization = favoriteOrReviewBearerHeader(token))
             }
         ) {
             FavoriteRawCallResult.NetworkFailure -> FavoriteResult.NetworkError()
@@ -46,13 +46,13 @@ class RemoteFavoriteRepository(
     }
 
     override suspend fun addFavorite(listingId: String): FavoriteResult<FavoriteItem> {
-        val token = readValidFavoriteToken(tokenStore) ?: return FavoriteResult.Unauthorized
-        val trimmedId = sanitizeFavoritePathId(listingId) ?: return invalidFavoriteListingIdError()
+        val token = readValidFavoriteOrReviewToken(tokenStore) ?: return FavoriteResult.Unauthorized
+        val trimmedId = sanitizeFavoriteOrReviewPathId(listingId) ?: return invalidFavoriteListingIdError()
 
         return when (
             val call = executeFavoriteRequest {
                 api.addFavorite(
-                    authorization = favoriteBearerHeader(token),
+                    authorization = favoriteOrReviewBearerHeader(token),
                     listingId = trimmedId
                 )
             }
@@ -64,13 +64,13 @@ class RemoteFavoriteRepository(
     }
 
     override suspend fun removeFavorite(listingId: String): FavoriteResult<String> {
-        val token = readValidFavoriteToken(tokenStore) ?: return FavoriteResult.Unauthorized
-        val trimmedId = sanitizeFavoritePathId(listingId) ?: return invalidFavoriteListingIdError()
+        val token = readValidFavoriteOrReviewToken(tokenStore) ?: return FavoriteResult.Unauthorized
+        val trimmedId = sanitizeFavoriteOrReviewPathId(listingId) ?: return invalidFavoriteListingIdError()
 
         return when (
             val call = executeFavoriteRequest {
                 api.removeFavorite(
-                    authorization = favoriteBearerHeader(token),
+                    authorization = favoriteOrReviewBearerHeader(token),
                     listingId = trimmedId
                 )
             }
@@ -141,7 +141,7 @@ private sealed interface FavoriteRawCallResult<out T> {
 
 // Preserve code and message even if a server error returns a non-object details field.
 @Serializable
-private data class FavoriteMinimalErrorDetailDto(
+private data class MinimalErrorDetailDto(
     @SerialName("code")
     val code: String,
     @SerialName("message")
@@ -149,9 +149,16 @@ private data class FavoriteMinimalErrorDetailDto(
 )
 
 @Serializable
-private data class FavoriteMinimalErrorEnvelopeDto(
+private data class MinimalErrorEnvelopeDto(
     @SerialName("error")
-    val error: FavoriteMinimalErrorDetailDto
+    val error: MinimalErrorDetailDto
+)
+
+internal data class ParsedHttpErrorEnvelope(
+    val statusCode: Int,
+    val code: String,
+    val message: String,
+    val fieldErrors: Map<String, String>
 )
 
 private suspend fun <T> executeFavoriteRequest(call: suspend () -> Response<T>): FavoriteRawCallResult<T> = try {
@@ -166,18 +173,18 @@ private suspend fun <T> executeFavoriteRequest(call: suspend () -> Response<T>):
     FavoriteRawCallResult.InvalidPayload
 }
 
-private suspend fun readValidFavoriteToken(tokenStore: TokenStore): String? {
+internal suspend fun readValidFavoriteOrReviewToken(tokenStore: TokenStore): String? {
     val rawToken = tokenStore.readToken() ?: return null
     val trimmed = rawToken.trim()
-    if (trimmed.isEmpty() || !isSafeFavoriteHeaderToken(trimmed)) {
+    if (trimmed.isEmpty() || !isSafeFavoriteOrReviewHeaderToken(trimmed)) {
         return null
     }
     return trimmed
 }
 
-private fun favoriteBearerHeader(token: String): String = "Bearer $token"
+internal fun favoriteOrReviewBearerHeader(token: String): String = "Bearer $token"
 
-private fun isSafeFavoriteHeaderToken(token: String): Boolean =
+private fun isSafeFavoriteOrReviewHeaderToken(token: String): Boolean =
     token.none { it == '\r' || it == '\n' || it == '\u0000' }
 
 private fun mapFavoriteHttpError(response: Response<*>, json: Json): FavoriteResult<Nothing> {
@@ -187,10 +194,21 @@ private fun mapFavoriteHttpError(response: Response<*>, json: Json): FavoriteRes
         return FavoriteResult.Unauthorized
     }
 
-    val rawBody = readRawFavoriteErrorBody(response)
-    val decoded = decodeFavoriteErrorEnvelope(rawBody = rawBody, json = json)
+    val parsed = parseFavoriteOrReviewHttpError(response = response, json = json)
+    return FavoriteResult.ApiError(
+        statusCode = parsed.statusCode,
+        code = parsed.code,
+        message = parsed.message,
+        fieldErrors = parsed.fieldErrors
+    )
+}
+
+internal fun parseFavoriteOrReviewHttpError(response: Response<*>, json: Json): ParsedHttpErrorEnvelope {
+    val statusCode = response.code()
+    val rawBody = readRawFavoriteOrReviewErrorBody(response)
+    val decoded = decodeFavoriteOrReviewErrorEnvelope(rawBody = rawBody, json = json)
     val fallback = if (decoded == null) {
-        decodeMinimalFavoriteErrorEnvelope(rawBody = rawBody, json = json)
+        decodeMinimalFavoriteOrReviewErrorEnvelope(rawBody = rawBody, json = json)
     } else {
         null
     }
@@ -198,9 +216,9 @@ private fun mapFavoriteHttpError(response: Response<*>, json: Json): FavoriteRes
     val rawMessage = decoded?.error?.message ?: fallback?.error?.message
     val code = rawCode?.trim()?.takeIf { it.isNotEmpty() } ?: "HTTP_$statusCode"
     val message = rawMessage?.trim().orEmpty()
-    val fieldErrors = extractFavoriteFieldErrors(details = decoded?.error?.details, fallbackMessage = message)
+    val fieldErrors = extractFavoriteOrReviewFieldErrors(details = decoded?.error?.details, fallbackMessage = message)
 
-    return FavoriteResult.ApiError(
+    return ParsedHttpErrorEnvelope(
         statusCode = statusCode,
         code = code,
         message = message,
@@ -208,7 +226,7 @@ private fun mapFavoriteHttpError(response: Response<*>, json: Json): FavoriteRes
     )
 }
 
-private fun decodeFavoriteErrorEnvelope(rawBody: String?, json: Json): ErrorResponseDto? {
+private fun decodeFavoriteOrReviewErrorEnvelope(rawBody: String?, json: Json): ErrorResponseDto? {
     if (rawBody.isNullOrBlank()) {
         return null
     }
@@ -221,12 +239,12 @@ private fun decodeFavoriteErrorEnvelope(rawBody: String?, json: Json): ErrorResp
     }
 }
 
-private fun decodeMinimalFavoriteErrorEnvelope(rawBody: String?, json: Json): FavoriteMinimalErrorEnvelopeDto? {
+private fun decodeMinimalFavoriteOrReviewErrorEnvelope(rawBody: String?, json: Json): MinimalErrorEnvelopeDto? {
     if (rawBody.isNullOrBlank()) {
         return null
     }
     return try {
-        json.decodeFromString<FavoriteMinimalErrorEnvelopeDto>(rawBody)
+        json.decodeFromString<MinimalErrorEnvelopeDto>(rawBody)
     } catch (_: SerializationException) {
         null
     } catch (_: IllegalArgumentException) {
@@ -234,7 +252,7 @@ private fun decodeMinimalFavoriteErrorEnvelope(rawBody: String?, json: Json): Fa
     }
 }
 
-private fun extractFavoriteFieldErrors(details: JsonObject?, fallbackMessage: String): Map<String, String> {
+private fun extractFavoriteOrReviewFieldErrors(details: JsonObject?, fallbackMessage: String): Map<String, String> {
     if (details == null) {
         return emptyMap()
     }
@@ -260,7 +278,7 @@ private fun extractFavoriteFieldErrors(details: JsonObject?, fallbackMessage: St
     return errors
 }
 
-private fun readRawFavoriteErrorBody(response: Response<*>): String? = try {
+private fun readRawFavoriteOrReviewErrorBody(response: Response<*>): String? = try {
     response.errorBody()?.use { it.string() }
 } catch (_: IOException) {
     null
@@ -278,7 +296,7 @@ private fun FavoriteItemDto.toDomainOrNull(): FavoriteItem? {
 }
 
 // Reject path traversal or delimiter characters before interpolating into URL path segments.
-private fun sanitizeFavoritePathId(rawId: String): String? {
+internal fun sanitizeFavoriteOrReviewPathId(rawId: String): String? {
     val trimmed = rawId.trim()
     if (
         trimmed.isEmpty() ||

@@ -14,14 +14,8 @@ import com.miniairbnb.app.domain.validateHostReplyInput
 import com.miniairbnb.app.domain.validateReviewInput
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
-import kotlinx.serialization.SerialName
-import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.contentOrNull
 import retrofit2.Response
 
 interface ReviewRepository {
@@ -49,8 +43,8 @@ class RemoteReviewRepository(
         rating: Int,
         comment: String
     ): ReviewResult<CreateBookingReviewResultData> {
-        val token = readValidReviewToken(tokenStore) ?: return ReviewResult.Unauthorized
-        val trimmedBookingId = sanitizeReviewPathId(bookingId)
+        val token = readValidFavoriteOrReviewToken(tokenStore) ?: return ReviewResult.Unauthorized
+        val trimmedBookingId = sanitizeFavoriteOrReviewPathId(bookingId)
             ?: return invalidReviewPathIdError("Booking ID is invalid.")
         val validatedPayload = when (val validation = validateReviewInput(rating = rating, comment = comment)) {
             is ReviewResult.Success -> validation.data
@@ -62,7 +56,7 @@ class RemoteReviewRepository(
         return when (
             val call = executeReviewRequest {
                 api.createBookingReview(
-                    authorization = reviewBearerHeader(token),
+                    authorization = favoriteOrReviewBearerHeader(token),
                     bookingId = trimmedBookingId,
                     body = CreateBookingReviewRequestDto(
                         rating = validatedPayload.rating,
@@ -78,8 +72,8 @@ class RemoteReviewRepository(
     }
 
     override suspend fun replyToReview(reviewId: String, hostReply: String): ReviewResult<ReviewItem> {
-        val token = readValidReviewToken(tokenStore) ?: return ReviewResult.Unauthorized
-        val trimmedReviewId = sanitizeReviewPathId(reviewId)
+        val token = readValidFavoriteOrReviewToken(tokenStore) ?: return ReviewResult.Unauthorized
+        val trimmedReviewId = sanitizeFavoriteOrReviewPathId(reviewId)
             ?: return invalidReviewPathIdError("Review ID is invalid.")
         val validatedReply = when (val validation = validateHostReplyInput(hostReply = hostReply)) {
             is ReviewResult.Success -> validation.data
@@ -91,7 +85,7 @@ class RemoteReviewRepository(
         return when (
             val call = executeReviewRequest {
                 api.replyToReview(
-                    authorization = reviewBearerHeader(token),
+                    authorization = favoriteOrReviewBearerHeader(token),
                     reviewId = trimmedReviewId,
                     body = ReplyToReviewRequestDto(hostReply = validatedReply)
                 )
@@ -104,17 +98,17 @@ class RemoteReviewRepository(
     }
 
     override suspend fun fetchHostReviews(listingId: String?): ReviewResult<List<HostReviewItem>> {
-        val token = readValidReviewToken(tokenStore) ?: return ReviewResult.Unauthorized
+        val token = readValidFavoriteOrReviewToken(tokenStore) ?: return ReviewResult.Unauthorized
         val normalizedListingId = if (listingId == null || listingId.isBlank()) {
             null
         } else {
-            sanitizeReviewPathId(listingId) ?: return invalidReviewPathIdError("Listing ID is invalid.")
+            sanitizeFavoriteOrReviewPathId(listingId) ?: return invalidReviewPathIdError("Listing ID is invalid.")
         }
 
         return when (
             val call = executeReviewRequest {
                 api.listHostReviews(
-                    authorization = reviewBearerHeader(token),
+                    authorization = favoriteOrReviewBearerHeader(token),
                     listingId = normalizedListingId
                 )
             }
@@ -191,21 +185,6 @@ private sealed interface ReviewRawCallResult<out T> {
     data object InvalidPayload : ReviewRawCallResult<Nothing>
 }
 
-// Preserve code and message even if a server error returns a non-object details field.
-@Serializable
-private data class ReviewMinimalErrorDetailDto(
-    @SerialName("code")
-    val code: String,
-    @SerialName("message")
-    val message: String
-)
-
-@Serializable
-private data class ReviewMinimalErrorEnvelopeDto(
-    @SerialName("error")
-    val error: ReviewMinimalErrorDetailDto
-)
-
 private suspend fun <T> executeReviewRequest(call: suspend () -> Response<T>): ReviewRawCallResult<T> = try {
     ReviewRawCallResult.Http(call())
 } catch (e: CancellationException) {
@@ -218,19 +197,6 @@ private suspend fun <T> executeReviewRequest(call: suspend () -> Response<T>): R
     ReviewRawCallResult.InvalidPayload
 }
 
-private suspend fun readValidReviewToken(tokenStore: TokenStore): String? {
-    val rawToken = tokenStore.readToken() ?: return null
-    val trimmed = rawToken.trim()
-    if (trimmed.isEmpty() || !isSafeReviewHeaderToken(trimmed)) {
-        return null
-    }
-    return trimmed
-}
-
-private fun reviewBearerHeader(token: String): String = "Bearer $token"
-
-private fun isSafeReviewHeaderToken(token: String): Boolean = token.none { it == '\r' || it == '\n' || it == '\u0000' }
-
 private fun mapReviewHttpError(response: Response<*>, json: Json): ReviewResult<Nothing> {
     val statusCode = response.code()
     // Never clear tokenStore on 401 here; auth session lifecycle owns token invalidation.
@@ -238,83 +204,13 @@ private fun mapReviewHttpError(response: Response<*>, json: Json): ReviewResult<
         return ReviewResult.Unauthorized
     }
 
-    val rawBody = readRawReviewErrorBody(response)
-    val decoded = decodeReviewErrorEnvelope(rawBody = rawBody, json = json)
-    val fallback = if (decoded == null) {
-        decodeMinimalReviewErrorEnvelope(rawBody = rawBody, json = json)
-    } else {
-        null
-    }
-    val rawCode = decoded?.error?.code ?: fallback?.error?.code
-    val rawMessage = decoded?.error?.message ?: fallback?.error?.message
-    val code = rawCode?.trim()?.takeIf { it.isNotEmpty() } ?: "HTTP_$statusCode"
-    val message = rawMessage?.trim().orEmpty()
-    val fieldErrors = extractReviewFieldErrors(details = decoded?.error?.details, fallbackMessage = message)
-
+    val parsed = parseFavoriteOrReviewHttpError(response = response, json = json)
     return ReviewResult.ApiError(
-        statusCode = statusCode,
-        code = code,
-        message = message,
-        fieldErrors = fieldErrors
+        statusCode = parsed.statusCode,
+        code = parsed.code,
+        message = parsed.message,
+        fieldErrors = parsed.fieldErrors
     )
-}
-
-private fun decodeReviewErrorEnvelope(rawBody: String?, json: Json): ErrorResponseDto? {
-    if (rawBody.isNullOrBlank()) {
-        return null
-    }
-    return try {
-        json.decodeFromString<ErrorResponseDto>(rawBody)
-    } catch (_: SerializationException) {
-        null
-    } catch (_: IllegalArgumentException) {
-        null
-    }
-}
-
-private fun decodeMinimalReviewErrorEnvelope(rawBody: String?, json: Json): ReviewMinimalErrorEnvelopeDto? {
-    if (rawBody.isNullOrBlank()) {
-        return null
-    }
-    return try {
-        json.decodeFromString<ReviewMinimalErrorEnvelopeDto>(rawBody)
-    } catch (_: SerializationException) {
-        null
-    } catch (_: IllegalArgumentException) {
-        null
-    }
-}
-
-private fun extractReviewFieldErrors(details: JsonObject?, fallbackMessage: String): Map<String, String> {
-    if (details == null) {
-        return emptyMap()
-    }
-
-    val errors = linkedMapOf<String, String>()
-    val issues = details["issues"] as? JsonArray
-    if (issues != null) {
-        for (element in issues) {
-            val issueObj = element as? JsonObject ?: continue
-            val path = (issueObj["path"] as? JsonPrimitive)?.contentOrNull?.trim()
-            val issueMessage = (issueObj["message"] as? JsonPrimitive)?.contentOrNull?.trim()
-            if (!path.isNullOrEmpty() && !issueMessage.isNullOrEmpty() && !errors.containsKey(path)) {
-                errors[path] = issueMessage
-            }
-        }
-    }
-
-    val field = (details["field"] as? JsonPrimitive)?.contentOrNull?.trim()
-    if (!field.isNullOrEmpty() && fallbackMessage.isNotEmpty() && !errors.containsKey(field)) {
-        errors[field] = fallbackMessage
-    }
-
-    return errors
-}
-
-private fun readRawReviewErrorBody(response: Response<*>): String? = try {
-    response.errorBody()?.use { it.string() }
-} catch (_: IOException) {
-    null
 }
 
 internal fun ReviewAuthorDto.toDomainOrNull(): ReviewAuthor? {
@@ -339,7 +235,8 @@ internal fun ReviewItemDto.toDomainOrNull(): ReviewItem? {
         comment.isBlank() ||
         createdAt.isBlank() ||
         (hostReply != null && hostReply.isBlank()) ||
-        (hostRepliedAt != null && hostRepliedAt.isBlank())
+        (hostRepliedAt != null && hostRepliedAt.isBlank()) ||
+        (hostReply == null && hostRepliedAt != null)
     ) {
         return null
     }
@@ -383,7 +280,8 @@ internal fun HostReviewItemDto.toDomainOrNull(): HostReviewItem? {
         comment.isBlank() ||
         createdAt.isBlank() ||
         (hostReply != null && hostReply.isBlank()) ||
-        (hostRepliedAt != null && hostRepliedAt.isBlank())
+        (hostRepliedAt != null && hostRepliedAt.isBlank()) ||
+        (hostReply == null && hostRepliedAt != null)
     ) {
         return null
     }
@@ -416,22 +314,6 @@ internal fun ListingRatingSummaryDto.toDomainOrNull(): ListingRatingSummary? {
         avgRating = avgRating,
         reviewCount = reviewCount
     )
-}
-
-// Reject path traversal or delimiter characters before interpolating into URL path segments.
-private fun sanitizeReviewPathId(rawId: String): String? {
-    val trimmed = rawId.trim()
-    if (
-        trimmed.isEmpty() ||
-        trimmed == "." ||
-        trimmed == ".." ||
-        trimmed.any { ch ->
-            ch == '/' || ch == '\\' || ch == '?' || ch == '#' || ch == '\r' || ch == '\n' || ch == '\u0000'
-        }
-    ) {
-        return null
-    }
-    return trimmed
 }
 
 private fun invalidReviewPathIdError(message: String): ReviewResult.ApiError = ReviewResult.ApiError(

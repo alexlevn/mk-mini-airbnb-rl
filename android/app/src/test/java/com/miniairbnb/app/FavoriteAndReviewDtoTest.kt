@@ -851,6 +851,18 @@ class FavoriteAndReviewDtoTest {
         val wrongStatus = repo.createBookingReview(sampleBookingId, 5, "Great apartment in a quiet street.")
         assertTrue(wrongStatus is ReviewResult.ApiError)
 
+        // Inconsistent hostRepliedAt without hostReply rejected as INVALID_RESPONSE
+        fakeApi.replyResponse = Response.success(
+            ReplyToReviewResponseDto(
+                review = sampleReviewItemDto.copy(
+                    hostReply = null,
+                    hostRepliedAt = "2027-06-15T12:30:00.000Z"
+                )
+            )
+        )
+        val orphanReplyTimestamp = repo.replyToReview(sampleReviewId, "Thank you!")
+        assertEquals("INVALID_RESPONSE", (orphanReplyTimestamp as ReviewResult.ApiError).code)
+
         // Network error & CancellationException rethrow
         fakeApi.throwable = IOException("timeout")
         assertTrue(repo.fetchHostReviews() is ReviewResult.NetworkError)
