@@ -14,6 +14,14 @@ const E2E_WEB_BASE_URL = "http://127.0.0.1:23318";
 const MAILPIT_API_BASE_URL = "http://127.0.0.1:18414";
 const MAILPIT_LIST_LIMIT = 500;
 const MAILPIT_POLL_TIMEOUT_MS = 5_000;
+const IMAGE_LOAD_POLL_TIMEOUT_MS = 5_000;
+const TAG_UUID_LENGTH = 8;
+const FUTURE_MONTH_OFFSET = 1;
+const EXPIRY_ADVANCE_MS = 25 * 60 * 60 * 1000;
+const INITIAL_NIGHTLY_PRICE_CENTS = 15_000;
+const INITIAL_CLEANING_FEE_CENTS = 2_500;
+const RAISED_NIGHTLY_PRICE_CENTS = 24_000;
+const RAISED_CLEANING_FEE_CENTS = 6_000;
 const DESKTOP_VIEWPORT = { width: 1280, height: 900 } as const;
 const TEST_PASSWORD = "Password123!";
 const ESCAPED_API_BASE_URL = E2E_API_BASE_URL.replace(
@@ -66,7 +74,7 @@ interface MailpitMessageDetail {
 }
 
 function uniqueTag(): string {
-  return randomUUID().slice(0, 8);
+  return randomUUID().slice(0, TAG_UUID_LENGTH);
 }
 
 function uniqueEmail(prefix: string): string {
@@ -155,7 +163,7 @@ async function expectLoadedImage(
           return element.complete ? element.naturalWidth : 0;
         }),
       {
-        timeout: 5_000,
+        timeout: IMAGE_LOAD_POLL_TIMEOUT_MS,
         message: "Expected uploaded image to finish loading with naturalWidth > 0",
       },
     )
@@ -244,8 +252,8 @@ async function seedPublishedListing(
       beds: 2,
       bathrooms: 1.5,
       amenities: ["wifi", "kitchen", "workspace"],
-      nightly_price_cents: 15000,
-      cleaning_fee_cents: 2500,
+      nightly_price_cents: INITIAL_NIGHTLY_PRICE_CENTS,
+      cleaning_fee_cents: INITIAL_CLEANING_FEE_CENTS,
       min_nights: 2,
       cancellation_policy: "flexible",
     },
@@ -290,7 +298,7 @@ async function createPendingBooking(
     guestNote?: string;
   },
 ): Promise<string> {
-  const res = await guestCtx.post("/api/v1/bookings", {
+  const bookingResponse = await guestCtx.post("/api/v1/bookings", {
     data: {
       listing_id: params.listingId,
       check_in: params.checkIn,
@@ -299,8 +307,8 @@ async function createPendingBooking(
       guest_note: params.guestNote ?? null,
     },
   });
-  expect(res.status()).toBe(201);
-  const body = (await res.json()) as { booking: { id: string } };
+  expect(bookingResponse.status()).toBe(201);
+  const body = (await bookingResponse.json()) as { booking: { id: string } };
   return body.booking.id;
 }
 
@@ -363,9 +371,9 @@ test.describe("P0 Flows 1-3 end-to-end regression (AC-P0-1.1..5.6)", () => {
     await page.getByLabel("Bio").fill(updatedBio);
 
     const saveProfilePromise = page.waitForResponse(
-      (res) =>
-        res.url().endsWith("/api/v1/profile") &&
-        res.request().method() === "PATCH",
+      (response) =>
+        response.url().endsWith("/api/v1/profile") &&
+        response.request().method() === "PATCH",
     );
     await page.getByRole("button", { name: "Save changes" }).click();
     expect((await saveProfilePromise).status()).toBe(200);
@@ -374,9 +382,9 @@ test.describe("P0 Flows 1-3 end-to-end regression (AC-P0-1.1..5.6)", () => {
     );
 
     const uploadAvatarPromise = page.waitForResponse(
-      (res) =>
-        res.url().endsWith("/api/v1/profile/avatar") &&
-        res.request().method() === "POST",
+      (response) =>
+        response.url().endsWith("/api/v1/profile/avatar") &&
+        response.request().method() === "POST",
     );
     await page.getByLabel("Upload avatar").setInputFiles({
       name: "avatar.png",
@@ -402,9 +410,9 @@ test.describe("P0 Flows 1-3 end-to-end regression (AC-P0-1.1..5.6)", () => {
 
     // Switch Guest -> Host -> Guest and confirm profile details stay intact.
     const toHostPromise = page.waitForResponse(
-      (res) =>
-        res.url().endsWith("/api/v1/profile/mode") &&
-        res.request().method() === "PATCH",
+      (response) =>
+        response.url().endsWith("/api/v1/profile/mode") &&
+        response.request().method() === "PATCH",
     );
     await page.getByRole("button", { name: "Switch to Host" }).click();
     expect((await toHostPromise).status()).toBe(200);
@@ -422,9 +430,9 @@ test.describe("P0 Flows 1-3 end-to-end regression (AC-P0-1.1..5.6)", () => {
     ).toBeVisible();
 
     const toGuestPromise = page.waitForResponse(
-      (res) =>
-        res.url().endsWith("/api/v1/profile/mode") &&
-        res.request().method() === "PATCH",
+      (response) =>
+        response.url().endsWith("/api/v1/profile/mode") &&
+        response.request().method() === "PATCH",
     );
     await page.getByRole("button", { name: "Switch to Guest" }).click();
     expect((await toGuestPromise).status()).toBe(200);
@@ -499,7 +507,7 @@ test.describe("P0 Flows 1-3 end-to-end regression (AC-P0-1.1..5.6)", () => {
     playwright,
   }) => {
     const tag = uniqueTag();
-    const nextMonth = getUtcMonthOffset(1);
+    const nextMonth = getUtcMonthOffset(FUTURE_MONTH_OFFSET);
     const blockedStart = `${nextMonth}-20`;
     const blockedEnd = `${nextMonth}-21`;
     const blockedStartLabel = formatUtcIsoDate(blockedStart);
@@ -545,9 +553,9 @@ test.describe("P0 Flows 1-3 end-to-end regression (AC-P0-1.1..5.6)", () => {
     await page.getByLabel("Cancellation policy").selectOption("moderate");
 
     const createDraftPromise = page.waitForResponse(
-      (res) =>
-        res.url().endsWith("/api/v1/host/listings") &&
-        res.request().method() === "POST",
+      (response) =>
+        response.url().endsWith("/api/v1/host/listings") &&
+        response.request().method() === "POST",
     );
     await page.getByRole("button", { name: "Save draft" }).click();
     expect((await createDraftPromise).status()).toBe(201);
@@ -567,9 +575,9 @@ test.describe("P0 Flows 1-3 end-to-end regression (AC-P0-1.1..5.6)", () => {
 
     // Publishing before uploading at least 1 photo must fail with 400 and keep Draft status.
     const blockedPublishPromise = page.waitForResponse(
-      (res) =>
-        res.url().endsWith(`/api/v1/host/listings/${listingId}/status`) &&
-        res.request().method() === "PATCH",
+      (response) =>
+        response.url().endsWith(`/api/v1/host/listings/${listingId}/status`) &&
+        response.request().method() === "PATCH",
     );
     await statusRegion.getByRole("button", { name: "Publish listing" }).click();
     expect((await blockedPublishPromise).status()).toBe(400);
@@ -580,9 +588,9 @@ test.describe("P0 Flows 1-3 end-to-end regression (AC-P0-1.1..5.6)", () => {
 
     // Upload 2 valid PNGs, promote the second as cover, and publish.
     const uploadPhotosPromise = page.waitForResponse(
-      (res) =>
-        res.url().endsWith(`/api/v1/host/listings/${listingId}/photos`) &&
-        res.request().method() === "POST",
+      (response) =>
+        response.url().endsWith(`/api/v1/host/listings/${listingId}/photos`) &&
+        response.request().method() === "POST",
     );
     await photosRegion.getByLabel("Upload photos").setInputFiles([
       { name: "living.png", mimeType: "image/png", buffer: VALID_PNG_A },
@@ -600,10 +608,10 @@ test.describe("P0 Flows 1-3 end-to-end regression (AC-P0-1.1..5.6)", () => {
     );
 
     const setCoverPromise = page.waitForResponse(
-      (res) =>
+      (response) =>
         /\/api\/v1\/host\/listings\/[^/]+\/photos\/[^/]+\/cover$/.test(
-          res.url(),
-        ) && res.request().method() === "PATCH",
+          response.url(),
+        ) && response.request().method() === "PATCH",
     );
     await photoCard2.getByRole("button", { name: "Set as cover" }).click();
     expect((await setCoverPromise).status()).toBe(200);
@@ -618,9 +626,9 @@ test.describe("P0 Flows 1-3 end-to-end regression (AC-P0-1.1..5.6)", () => {
     );
 
     const publishPromise = page.waitForResponse(
-      (res) =>
-        res.url().endsWith(`/api/v1/host/listings/${listingId}/status`) &&
-        res.request().method() === "PATCH",
+      (response) =>
+        response.url().endsWith(`/api/v1/host/listings/${listingId}/status`) &&
+        response.request().method() === "PATCH",
     );
     await statusRegion.getByRole("button", { name: "Publish listing" }).click();
     expect((await publishPromise).status()).toBe(200);
@@ -638,10 +646,12 @@ test.describe("P0 Flows 1-3 end-to-end regression (AC-P0-1.1..5.6)", () => {
     });
 
     const nextMonthLoadPromise = page.waitForResponse(
-      (res) =>
-        res.url().includes(`/api/v1/host/listings/${listingId}/calendar`) &&
-        res.url().includes(`month=${nextMonth}`) &&
-        res.request().method() === "GET",
+      (response) =>
+        response
+          .url()
+          .includes(`/api/v1/host/listings/${listingId}/calendar`) &&
+        response.url().includes(`month=${nextMonth}`) &&
+        response.request().method() === "GET",
     );
     await calendarRegion.getByRole("button", { name: "Next month" }).click();
     expect((await nextMonthLoadPromise).status()).toBe(200);
@@ -657,12 +667,12 @@ test.describe("P0 Flows 1-3 end-to-end regression (AC-P0-1.1..5.6)", () => {
       .fill(privateBlockReason);
 
     const blockDatesPromise = page.waitForResponse(
-      (res) =>
-        res
+      (response) =>
+        response
           .url()
           .endsWith(
             `/api/v1/host/listings/${listingId}/calendar/blocked-dates`,
-          ) && res.request().method() === "POST",
+          ) && response.request().method() === "POST",
     );
     await manageRegion
       .getByRole("button", { name: "Block dates", exact: true })
@@ -700,9 +710,10 @@ test.describe("P0 Flows 1-3 end-to-end regression (AC-P0-1.1..5.6)", () => {
       .getByLabel("Check-out", { exact: true })
       .fill(`${nextMonth}-22`);
     const blockedSearchPromise = guestPage.waitForResponse(
-      (res) =>
-        res.url().includes("/api/v1/listings") &&
-        res.url().includes(`check_in=${blockedStart}`),
+      (response) =>
+        response.url().includes("/api/v1/listings") &&
+        response.url().includes(`check_in=${blockedStart}`) &&
+        response.request().method() === "GET",
     );
     await exploreRegion.getByRole("button", { name: "Search" }).click();
     expect((await blockedSearchPromise).status()).toBe(200);
@@ -722,10 +733,11 @@ test.describe("P0 Flows 1-3 end-to-end regression (AC-P0-1.1..5.6)", () => {
     await exploreRegion.getByLabel("Workspace").check();
 
     const openSearchPromise = guestPage.waitForResponse(
-      (res) =>
-        res.url().includes("/api/v1/listings") &&
-        res.url().includes(`check_in=${nextMonth}-10`) &&
-        res.url().includes("amenities=wifi%2Cworkspace"),
+      (response) =>
+        response.url().includes("/api/v1/listings") &&
+        response.url().includes(`check_in=${nextMonth}-10`) &&
+        response.url().includes("amenities=wifi%2Cworkspace") &&
+        response.request().method() === "GET",
     );
     await exploreRegion.getByRole("button", { name: "Search" }).click();
     expect((await openSearchPromise).status()).toBe(200);
@@ -783,7 +795,7 @@ test.describe("P0 Flows 1-3 end-to-end regression (AC-P0-1.1..5.6)", () => {
     playwright,
   }) => {
     const tag = uniqueTag();
-    const nextMonth = getUtcMonthOffset(1);
+    const nextMonth = getUtcMonthOffset(FUTURE_MONTH_OFFSET);
     const checkIn = `${nextMonth}-10`;
     const checkOut = `${nextMonth}-12`;
 
@@ -855,11 +867,11 @@ test.describe("P0 Flows 1-3 end-to-end regression (AC-P0-1.1..5.6)", () => {
 
     const quoteCard = page.getByRole("complementary");
     const quotePromise = page.waitForResponse(
-      (res) =>
-        res.url().includes(`/api/v1/listings/${listingId}/quote`) &&
-        res.url().includes(`check_out=${checkOut}`) &&
-        res.url().includes("guests=2") &&
-        res.request().method() === "GET",
+      (response) =>
+        response.url().includes(`/api/v1/listings/${listingId}/quote`) &&
+        response.url().includes(`check_out=${checkOut}`) &&
+        response.url().includes("guests=2") &&
+        response.request().method() === "GET",
     );
     await quoteCard.getByLabel("Check-in").fill(checkIn);
     await quoteCard.getByLabel("Check-out").fill(checkOut);
@@ -872,9 +884,9 @@ test.describe("P0 Flows 1-3 end-to-end regression (AC-P0-1.1..5.6)", () => {
       .fill("Arriving around 5 PM.");
 
     const createBookingPromise = page.waitForResponse(
-      (res) =>
-        res.url().endsWith("/api/v1/bookings") &&
-        res.request().method() === "POST",
+      (response) =>
+        response.url().endsWith("/api/v1/bookings") &&
+        response.request().method() === "POST",
     );
     await quoteCard.getByRole("button", { name: "Request to book" }).click();
     const createBookingRes = await createBookingPromise;
@@ -907,8 +919,8 @@ test.describe("P0 Flows 1-3 end-to-end regression (AC-P0-1.1..5.6)", () => {
       `/api/v1/host/listings/${listingId}`,
       {
         data: {
-          nightly_price_cents: 24000,
-          cleaning_fee_cents: 6000,
+          nightly_price_cents: RAISED_NIGHTLY_PRICE_CENTS,
+          cleaning_fee_cents: RAISED_CLEANING_FEE_CENTS,
           cancellation_policy: "strict",
         },
       },
@@ -938,9 +950,11 @@ test.describe("P0 Flows 1-3 end-to-end regression (AC-P0-1.1..5.6)", () => {
     await expect(cardB.getByText("Overlapping pending dates")).toBeVisible();
 
     const confirmAPromise = hostPage.waitForResponse(
-      (res) =>
-        res.url().includes(`/api/v1/host/bookings/${bookingAId}/confirm`) &&
-        res.request().method() === "POST",
+      (response) =>
+        response
+          .url()
+          .includes(`/api/v1/host/bookings/${bookingAId}/confirm`) &&
+        response.request().method() === "POST",
     );
     await cardA.getByRole("button", { name: "Confirm booking" }).click();
     expect((await confirmAPromise).status()).toBe(200);
@@ -992,7 +1006,7 @@ test.describe("P0 Flows 1-3 end-to-end regression (AC-P0-1.1..5.6)", () => {
       checkIn: `${nextMonth}-20`,
       checkOut: `${nextMonth}-22`,
     });
-    const futureNow = new Date(Date.now() + 25 * 60 * 60 * 1000).toISOString();
+    const futureNow = new Date(Date.now() + EXPIRY_ADVANCE_MS).toISOString();
     const maintRes = await request.post(
       `${E2E_API_BASE_URL}/api/v1/internal/run-maintenance`,
       {
@@ -1012,7 +1026,9 @@ test.describe("P0 Flows 1-3 end-to-end regression (AC-P0-1.1..5.6)", () => {
     );
     expect(lateConfirmDRes.status()).toBe(409);
 
-    // Verify Mailpit delivered emails for confirmed Guest A, auto-declined Guest B, and expired Guest D.
+    // Verify Mailpit delivered emails for Host booking request, confirmed Guest A, auto-declined Guest B, and expired Guest D.
+    await waitForMailpitMessageMatching(request, hostEmail, listingTitle);
+
     const guestAEmailMsg = await waitForMailpitMessageMatching(
       request,
       guestAEmail,
