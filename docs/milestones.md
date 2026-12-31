@@ -33,7 +33,7 @@ Stages of the automated build pipeline for this project.
 | P11 | agent | Plan: Notification center & local email sync | ✅ |  |
 | B11 | runner | Build: Notification center & local email sync | ✅ | 17 tasks |
 | P12 | agent | Plan: Post-stay reviews & wishlist | ✅ |  |
-| B12 | runner | Build: Post-stay reviews & wishlist | 🔲 |   |
+| B12 | runner | Build: Post-stay reviews & wishlist | ⏳ | 17 tasks done, 4 left |
 | P13 | agent | Plan: Demo data & cross-platform regression | 🔲 |   |
 | B13 | runner | Build: Demo data & cross-platform regression | 🔲 |   |
 | F1 | agent | Full run & MVP report | 🔲 |  |
