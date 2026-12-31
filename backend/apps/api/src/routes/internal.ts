@@ -9,6 +9,7 @@ import {
 import {
   completePastConfirmedBookings,
   expireOverduePendingBookings,
+  extractPgErrorCode,
   type DbInstance,
   type MaintenanceSweepOptions,
 } from "@mini-airbnb/db";
@@ -18,6 +19,8 @@ import { jsonError } from "../middleware/error-handler.js";
 
 export type NodeEnvMode = "development" | "test" | "production";
 export type SendBookingCompletedEmailFn = (params: BookingCompletedEmailParams) => Promise<void>;
+
+const PG_FOREIGN_KEY_VIOLATION = "23503";
 
 export interface RunMaintenanceResponseDto {
   readonly expired_count: number;
@@ -88,7 +91,27 @@ export async function runMaintenanceOnce(
   ];
 
   if (events.length > 0) {
-    await deps.notificationService.dispatchBatch(events);
+    let firstError: unknown = null;
+    let hasError = false;
+
+    for (const event of events) {
+      try {
+        await deps.notificationService.dispatch(event);
+      } catch (err) {
+        // Ignore stale recipients deleted concurrently between the booking sweep and notification insert.
+        if (extractPgErrorCode(err) === PG_FOREIGN_KEY_VIOLATION) {
+          continue;
+        }
+        if (!hasError) {
+          firstError = err;
+          hasError = true;
+        }
+      }
+    }
+
+    if (hasError) {
+      throw firstError;
+    }
   }
 
   return {

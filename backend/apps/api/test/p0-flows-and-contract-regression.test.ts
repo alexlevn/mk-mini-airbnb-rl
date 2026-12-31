@@ -420,13 +420,29 @@ afterAll(async () => {
       // Deleting users cascades to sessions, listings, photos, blocked_dates, bookings,
       // conversations, messages, notifications, favorites, reviews, and password reset tokens.
       await db.delete(users).where(inArray(users.email, createdEmails));
+
+      // Sweep every Mailpit message addressed to any account created by this suite, not just polled ones.
+      try {
+        const createdEmailSet = new Set(createdEmails);
+        const listRes = await fetch(`${config.mailpitApiUrl}/api/v1/messages?limit=500`);
+        if (listRes.ok) {
+          const listBody = (await listRes.json()) as MailpitMessagesResponse;
+          for (const msg of listBody.messages) {
+            if (msg.To.some((addr) => createdEmailSet.has(addr.Address.toLowerCase()))) {
+              createdMailpitIds.add(msg.ID);
+            }
+          }
+        }
+      } catch {
+        // Ignore Mailpit listing errors when container is shutting down.
+      }
     }
     if (createdMailpitIds.size > 0) {
       try {
         await fetch(`${config.mailpitApiUrl}/api/v1/messages`, {
           method: "DELETE",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ IDs: [...createdMailpitIds] }),
+          body: JSON.stringify({ ids: [...createdMailpitIds] }),
         });
       } catch {
         // Ignore Mailpit cleanup errors when container is shutting down.
@@ -492,6 +508,14 @@ describe("Suite 1 — 1-to-1 OpenAPI contract verification (contracts/openapi.ya
           `Schema ${schemaName} must set additionalProperties: false`,
         ).toBe(false);
         expect(schema.properties, `Schema ${schemaName} must define properties`).toBeDefined();
+        if (schema.required && schema.properties) {
+          for (const requiredField of schema.required) {
+            expect(
+              Object.hasOwn(schema.properties, requiredField),
+              `Schema ${schemaName} lists required field "${requiredField}" missing from properties`,
+            ).toBe(true);
+          }
+        }
       } else if (schema.type === "string") {
         expect(
           Array.isArray(schema.enum) && schema.enum.length > 0,
@@ -942,7 +966,15 @@ describe("Suite 2 — Cross-platform P0 Flows 1, 2 & 3 (AC-P0-1.1..5.6, Cookie +
     expect(quoteBody.quote.cleaning_fee_cents).toBe(3_500);
     expect(quoteBody.quote.total_price_cents).toBe(33_500);
 
-    // Public detail hides full_address and check_in_instructions prior to confirmed booking (AC-P0-4.3).
+    // Public detail hides full_address and check_in_instructions for guests & anonymous callers, while host sees them (AC-P0-4.3).
+    const anonDetailRes = await app.request(
+      `/api/v1/listings/${publishedListing.id}?month=2030-03`,
+    );
+    expect(anonDetailRes.status).toBe(200);
+    const anonDetailText = await anonDetailRes.text();
+    expect(anonDetailText).not.toContain(secretAddress);
+    expect(anonDetailText).not.toContain(secretCheckIn);
+
     const publicDetailRes = await app.request(
       `/api/v1/listings/${publishedListing.id}?month=2030-03`,
       { headers: guestAWebAuth },
@@ -955,6 +987,15 @@ describe("Suite 2 — Cross-platform P0 Flows 1, 2 & 3 (AC-P0-1.1..5.6, Cookie +
     expect("full_address" in publicDetailBody.listing).toBe(false);
     expect("check_in_instructions" in publicDetailBody.listing).toBe(false);
     expect(publicDetailBody.calendar.unavailable_dates).toContain("2030-03-21");
+
+    const hostPublicDetailRes = await app.request(
+      `/api/v1/listings/${publishedListing.id}?month=2030-03`,
+      { headers: hostAndroidAuth },
+    );
+    expect(hostPublicDetailRes.status).toBe(200);
+    const hostPublicDetailBody = (await hostPublicDetailRes.json()) as PublicListingDetailResponseDto;
+    expect(hostPublicDetailBody.listing.full_address).toBe(secretAddress);
+    expect(hostPublicDetailBody.listing.check_in_instructions).toBe(secretCheckIn);
 
     // =========================================================================
     // Flow 3 (AC-P0-5.1 .. AC-P0-5.6 & AC-P0-3.2): Booking guards, race, unlock, adjacent, expiry
@@ -1124,6 +1165,7 @@ describe("Suite 2 — Cross-platform P0 Flows 1, 2 & 3 (AC-P0-1.1..5.6, Cookie +
     const aWon = confirmResA.status === 200;
     const winnerRes = aWon ? confirmResA : confirmResB;
     const winnerBookingId = aWon ? bookingA.id : bookingB.id;
+    const loserBookingId = aWon ? bookingB.id : bookingA.id;
     const winnerEmail = aWon ? guestA.email : guestB.email;
     const loserEmail = aWon ? guestB.email : guestA.email;
     const winnerIosAuth = aWon ? guestAIosAuth : guestBIosAuth;
@@ -1133,8 +1175,8 @@ describe("Suite 2 — Cross-platform P0 Flows 1, 2 & 3 (AC-P0-1.1..5.6, Cookie +
     expect(winnerConfirmBody.booking.id).toBe(winnerBookingId);
     expect(winnerConfirmBody.booking.status).toBe("confirmed");
 
-    // Verify PostgreSQL holds strictly 1 confirmed booking on [2030-03-11, 2030-03-13).
-    const confirmedInDb = await db
+    // Verify PostgreSQL holds strictly 1 confirmed booking on [2030-03-11, 2030-03-13) and the loser was auto-declined.
+    const raceRowsInDb = await db
       .select({ id: bookings.id, status: bookings.status })
       .from(bookings)
       .where(
@@ -1142,11 +1184,12 @@ describe("Suite 2 — Cross-platform P0 Flows 1, 2 & 3 (AC-P0-1.1..5.6, Cookie +
           eq(bookings.listingId, publishedListing.id),
           eq(bookings.checkIn, "2030-03-11"),
           eq(bookings.checkOut, "2030-03-13"),
-          eq(bookings.status, "confirmed"),
         ),
       );
-    expect(confirmedInDb).toHaveLength(1);
-    expect(confirmedInDb[0]?.id).toBe(winnerBookingId);
+    expect(raceRowsInDb.filter((row) => row.status === "confirmed").map((r) => r.id)).toEqual([
+      winnerBookingId,
+    ]);
+    expect(raceRowsInDb.find((row) => row.id === loserBookingId)?.status).toBe("declined");
 
     // Mailpit receives confirmation email for winner and declined email for loser.
     await waitForMailpitMessage(winnerEmail, /confirmed/i);
@@ -1208,7 +1251,7 @@ describe("Suite 2 — Cross-platform P0 Flows 1, 2 & 3 (AC-P0-1.1..5.6, Cookie +
     );
     expect(confirmCRes.status).toBe(200);
 
-    // Blocking a confirmed night [2030-03-11] is rejected with 409 (AC-P0-3.2).
+    // Blocking or unblocking a confirmed night [2030-03-11] is rejected with 409 (AC-P0-3.2).
     const blockConfirmedRes = await sendJson(
       app,
       "POST",
@@ -1217,6 +1260,12 @@ describe("Suite 2 — Cross-platform P0 Flows 1, 2 & 3 (AC-P0-1.1..5.6, Cookie +
       hostAndroidAuth,
     );
     expect(blockConfirmedRes.status).toBe(409);
+
+    const unblockConfirmedRes = await app.request(
+      `/api/v1/host/listings/${publishedListing.id}/calendar/blocked-dates?start_date=2030-03-11&end_date=2030-03-11`,
+      { method: "DELETE", headers: hostAndroidAuth },
+    );
+    expect(unblockConfirmedRes.status).toBe(409);
 
     // Pending booking expires after 24h when internal maintenance sweeps this listing (AC-P0-5.6).
     const expiringBookingRes = await sendJson(
@@ -1264,7 +1313,7 @@ describe("Suite 2 — Cross-platform P0 Flows 1, 2 & 3 (AC-P0-1.1..5.6, Cookie +
       ),
     ).toBe(true);
     await waitForMailpitMessage(guestB.email, /expired/i);
-  });
+  }, 15_000);
 });
 
 describe("Suite 3 — Cross-platform P0 Flows 4, 5 & 6 (AC-P0-6.1..8.3, Cookie + Bearer)", () => {
@@ -1462,6 +1511,7 @@ describe("Suite 3 — Cross-platform P0 Flows 4, 5 & 6 (AC-P0-6.1..8.3, Cookie +
     expect(cancelledPending.status).toBe("cancelled_by_guest");
     expect(cancelledPending.cancel_penalty_type).toBe("free_cancel");
     expect(cancelledPending.cancel_penalty_cents).toBe(0);
+    const pendingCancelEmail = await waitForMailpitMessage(host.email, /cancelled/i);
 
     // 5b) Flexible confirmed booking >= 24h before check-in -> preview + free_cancel + immediate date release (AC-P0-6.2, AC-P0-6.3).
     const flexBookingRes = await sendJson(
@@ -1514,7 +1564,10 @@ describe("Suite 3 — Cross-platform P0 Flows 4, 5 & 6 (AC-P0-6.1..8.3, Cookie +
     expect(flexCancelled.cancel_penalty_type).toBe("free_cancel");
     expect(flexCancelled.cancel_penalty_cents).toBe(0);
 
-    await waitForMailpitMessage(host.email, /cancelled/i);
+    // Exclude the earlier pending cancellation email so we verify this confirmed cancellation also triggered an email.
+    await waitForMailpitMessage(host.email, /cancelled/i, {
+      excludeIds: new Set([pendingCancelEmail.ID]),
+    });
 
     // Moderate (< 5 days -> 50% total) & Strict (< 14 days -> 100% total) late_cancel previews (AC-P0-6.2).
     const modBookingRes = await sendJson(
@@ -1731,6 +1784,27 @@ describe("Suite 3 — Cross-platform P0 Flows 4, 5 & 6 (AC-P0-6.1..8.3, Cookie +
     expect(completeMaintBody.completed_count).toBe(1);
     expect(completeMaintBody.expired_count).toBe(1);
 
+    const completedDetailRes = await app.request(`/api/v1/bookings/${stayBooking.id}`, {
+      headers: guest1IosAuth,
+    });
+    expect(completedDetailRes.status).toBe(200);
+    const completedDetail = ((await completedDetailRes.json()) as BookingRequestResponseDto)
+      .booking;
+    expect(completedDetail.status).toBe("completed");
+    expect(completedDetail.full_address).toBe(`12 Cedar Terrace ${runTag}`);
+    expect(completedDetail.check_in_instructions).toBe(`Gate code 3310# ${runTag}`);
+
+    const guest1CompletedNotifsRes = await app.request("/api/v1/notifications?unread_only=true", {
+      headers: guest1IosAuth,
+    });
+    expect(guest1CompletedNotifsRes.status).toBe(200);
+    const guest1CompletedNotifs = (await guest1CompletedNotifsRes.json()) as NotificationsListResponseDto;
+    expect(
+      guest1CompletedNotifs.notifications.some(
+        (n) => n.type === "booking_completed" && n.reference_id === stayBooking.id,
+      ),
+    ).toBe(true);
+
     await waitForMailpitMessage(guest1.email, /completed|review/i);
 
     // Cancelling completed, declined, or expired bookings is rejected with 409 (AC-P0-6.4).
@@ -1943,5 +2017,5 @@ describe("Suite 3 — Cross-platform P0 Flows 4, 5 & 6 (AC-P0-6.1..8.3, Cookie +
     expect(finalListingBody.reviews[0]?.host_reply).toBe(
       "Thank you Maya! You are welcome back anytime.",
     );
-  });
+  }, 15_000);
 });

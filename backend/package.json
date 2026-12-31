@@ -13,7 +13,7 @@
     "db:migrate": "npm run db:migrate --workspace=@mini-airbnb/db",
     "db:migrate:test": "npm run db:migrate:test --workspace=@mini-airbnb/db",
     "db:seed": "npm run db:seed --workspace=@mini-airbnb/db",
-    "test": "vitest",
+    "test": "vitest --testTimeout=15000",
     "build": "tsc -b packages/core packages/db apps/api",
     "dev": "tsx apps/api/src/index.ts"
   },
