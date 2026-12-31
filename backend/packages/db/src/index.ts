@@ -195,6 +195,15 @@ export {
   type ReviewHostOwnerRecord,
   type ReviewRecord,
 } from "./queries/reviews.js";
+export {
+  SEED_ACCOUNTS,
+  SEED_DEMO_PASSWORD,
+  SEED_IDS,
+  seedDatabase,
+  type SeedAccountDefinition,
+  type SeedDatabaseOptions,
+  type SeedDatabaseSummary,
+} from "./seed-data.js";
 export * as schema from "./schema.js";
 export {
   blockedDates,
