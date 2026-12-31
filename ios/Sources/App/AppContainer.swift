@@ -74,6 +74,18 @@ final class AppContainer {
         tokenStore: tokenStore
     )
 
+    @ObservationIgnored
+    lazy var favoriteRepository: any FavoriteRepository = RemoteFavoriteRepository(
+        apiClient: apiClient,
+        tokenStore: tokenStore
+    )
+
+    @ObservationIgnored
+    lazy var reviewRepository: any ReviewRepository = RemoteReviewRepository(
+        apiClient: apiClient,
+        tokenStore: tokenStore
+    )
+
     init(bundle: Bundle = .main) {
         guard let fallbackURL = URL(string: Self.defaultBaseURLString) else {
             preconditionFailure("Static fallback API base URL must always be valid.")

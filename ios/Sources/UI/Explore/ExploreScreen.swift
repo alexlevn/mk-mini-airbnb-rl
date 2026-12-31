@@ -12,6 +12,34 @@ struct ExploreListingCardItem: Equatable, Identifiable {
     let ratingAccessibilityLabel: String
     let hasReviews: Bool
     let coverPhotoURL: URL?
+    let isFavorited: Bool
+    let isTogglingFavorite: Bool
+
+    init(
+        id: String,
+        title: String,
+        locationSummary: String,
+        propertyCapacitySummary: String,
+        nightlyRateLabel: String,
+        ratingLabel: String,
+        ratingAccessibilityLabel: String,
+        hasReviews: Bool,
+        coverPhotoURL: URL?,
+        isFavorited: Bool = false,
+        isTogglingFavorite: Bool = false
+    ) {
+        self.id = id
+        self.title = title
+        self.locationSummary = locationSummary
+        self.propertyCapacitySummary = propertyCapacitySummary
+        self.nightlyRateLabel = nightlyRateLabel
+        self.ratingLabel = ratingLabel
+        self.ratingAccessibilityLabel = ratingAccessibilityLabel
+        self.hasReviews = hasReviews
+        self.coverPhotoURL = coverPhotoURL
+        self.isFavorited = isFavorited
+        self.isTogglingFavorite = isTogglingFavorite
+    }
 }
 
 struct ExploreSheetFilterValues: Equatable {
@@ -98,6 +126,10 @@ struct ExploreScreenState: Equatable {
     let bannerError: String?
     let isNetworkError: Bool
     let canRetry: Bool
+    let favoriteBannerError: String?
+    let isFavoriteNetworkError: Bool
+    let canRetryFavorite: Bool
+    let isFavoriteBusy: Bool
 
     init(
         items: [ExploreListingCardItem],
@@ -109,7 +141,11 @@ struct ExploreScreenState: Equatable {
         validationError: String? = nil,
         bannerError: String? = nil,
         isNetworkError: Bool = false,
-        canRetry: Bool = false
+        canRetry: Bool = false,
+        favoriteBannerError: String? = nil,
+        isFavoriteNetworkError: Bool = false,
+        canRetryFavorite: Bool = false,
+        isFavoriteBusy: Bool = false
     ) {
         self.items = items
         self.draft = draft
@@ -121,6 +157,10 @@ struct ExploreScreenState: Equatable {
         self.bannerError = bannerError
         self.isNetworkError = isNetworkError
         self.canRetry = canRetry
+        self.favoriteBannerError = favoriteBannerError
+        self.isFavoriteNetworkError = isFavoriteNetworkError
+        self.canRetryFavorite = canRetryFavorite
+        self.isFavoriteBusy = isFavoriteBusy
     }
 }
 
@@ -137,10 +177,48 @@ struct ExploreScreen<Header: View, Footer: View>: View {
     let onClearFilters: () -> Void
     let onRetry: () -> Void
     let onSelectListing: (String) -> Void
+    let onToggleFavorite: (String) -> Void
+    let onRetryFavorite: () -> Void
     @ViewBuilder let header: () -> Header
     @ViewBuilder let footer: () -> Footer
 
     @State private var activeSheet: ExploreActiveSheet?
+
+    init(
+        state: ExploreScreenState,
+        queryText: Binding<String>,
+        onCheckInChange: @escaping (String) -> Void,
+        onCheckOutChange: @escaping (String) -> Void,
+        onClearDates: @escaping () -> Void,
+        onGuestsChange: @escaping (Int?) -> Void,
+        onSortChange: @escaping (PublicListingSort) -> Void,
+        onApplyFilters: @escaping (ExploreSheetFilterValues) -> Void,
+        onSearch: @escaping () -> Void,
+        onClearFilters: @escaping () -> Void,
+        onRetry: @escaping () -> Void,
+        onSelectListing: @escaping (String) -> Void,
+        onToggleFavorite: @escaping (String) -> Void = { _ in },
+        onRetryFavorite: @escaping () -> Void = {},
+        @ViewBuilder header: @escaping () -> Header,
+        @ViewBuilder footer: @escaping () -> Footer
+    ) {
+        self.state = state
+        _queryText = queryText
+        self.onCheckInChange = onCheckInChange
+        self.onCheckOutChange = onCheckOutChange
+        self.onClearDates = onClearDates
+        self.onGuestsChange = onGuestsChange
+        self.onSortChange = onSortChange
+        self.onApplyFilters = onApplyFilters
+        self.onSearch = onSearch
+        self.onClearFilters = onClearFilters
+        self.onRetry = onRetry
+        self.onSelectListing = onSelectListing
+        self.onToggleFavorite = onToggleFavorite
+        self.onRetryFavorite = onRetryFavorite
+        self.header = header
+        self.footer = footer
+    }
 
     var body: some View {
         ScrollView {
@@ -189,6 +267,18 @@ struct ExploreScreen<Header: View, Footer: View>: View {
                 onRetry: onRetry
             )
         }
+
+        if let favoriteBannerError = state.favoriteBannerError,
+            favoriteBannerError != state.bannerError
+        {
+            AuthErrorBanner(
+                message: favoriteBannerError,
+                isNetworkError: state.isFavoriteNetworkError,
+                showRetry: state.isFavoriteNetworkError || state.canRetryFavorite,
+                isRetrying: state.isFavoriteBusy,
+                onRetry: onRetryFavorite
+            )
+        }
     }
 
     @ViewBuilder
@@ -221,7 +311,11 @@ struct ExploreScreen<Header: View, Footer: View>: View {
         } else {
             LazyVStack(alignment: .leading, spacing: 12) {
                 ForEach(state.items) { item in
-                    ExploreListingCard(item: item, onSelect: onSelectListing)
+                    ExploreListingCard(
+                        item: item,
+                        onSelect: onSelectListing,
+                        onToggleFavorite: onToggleFavorite
+                    )
                 }
             }
         }
@@ -290,22 +384,28 @@ extension ExploreScreen where Header == EmptyView, Footer == EmptyView {
         onSearch: @escaping () -> Void,
         onClearFilters: @escaping () -> Void,
         onRetry: @escaping () -> Void,
-        onSelectListing: @escaping (String) -> Void
+        onSelectListing: @escaping (String) -> Void,
+        onToggleFavorite: @escaping (String) -> Void = { _ in },
+        onRetryFavorite: @escaping () -> Void = {}
     ) {
-        self.state = state
-        _queryText = queryText
-        self.onCheckInChange = onCheckInChange
-        self.onCheckOutChange = onCheckOutChange
-        self.onClearDates = onClearDates
-        self.onGuestsChange = onGuestsChange
-        self.onSortChange = onSortChange
-        self.onApplyFilters = onApplyFilters
-        self.onSearch = onSearch
-        self.onClearFilters = onClearFilters
-        self.onRetry = onRetry
-        self.onSelectListing = onSelectListing
-        self.header = { EmptyView() }
-        self.footer = { EmptyView() }
+        self.init(
+            state: state,
+            queryText: queryText,
+            onCheckInChange: onCheckInChange,
+            onCheckOutChange: onCheckOutChange,
+            onClearDates: onClearDates,
+            onGuestsChange: onGuestsChange,
+            onSortChange: onSortChange,
+            onApplyFilters: onApplyFilters,
+            onSearch: onSearch,
+            onClearFilters: onClearFilters,
+            onRetry: onRetry,
+            onSelectListing: onSelectListing,
+            onToggleFavorite: onToggleFavorite,
+            onRetryFavorite: onRetryFavorite,
+            header: { EmptyView() },
+            footer: { EmptyView() }
+        )
     }
 }
 
@@ -888,54 +988,66 @@ private struct ExploreEmptyCard: View {
 private struct ExploreListingCard: View {
     let item: ExploreListingCardItem
     let onSelect: (String) -> Void
+    let onToggleFavorite: (String) -> Void
 
     var body: some View {
-        Button {
-            onSelect(item.id)
-        } label: {
-            VStack(alignment: .leading, spacing: 12) {
-                ExploreCoverPhotoView(url: item.coverPhotoURL)
+        // Place the heart toggle as a sibling overlay so VoiceOver and taps avoid nested Buttons.
+        ZStack(alignment: .topTrailing) {
+            Button {
+                onSelect(item.id)
+            } label: {
+                VStack(alignment: .leading, spacing: 12) {
+                    ExploreCoverPhotoView(url: item.coverPhotoURL)
 
-                ViewThatFits(in: .horizontal) {
-                    HStack(alignment: .top, spacing: 8) {
-                        titleAndLocationBlock
-                        Spacer(minLength: 8)
-                        ratingBadge
+                    ViewThatFits(in: .horizontal) {
+                        HStack(alignment: .top, spacing: 8) {
+                            titleAndLocationBlock
+                            Spacer(minLength: 8)
+                            ratingBadge
+                        }
+
+                        VStack(alignment: .leading, spacing: 6) {
+                            titleAndLocationBlock
+                            ratingBadge
+                        }
                     }
 
-                    VStack(alignment: .leading, spacing: 6) {
-                        titleAndLocationBlock
-                        ratingBadge
-                    }
-                }
-
-                Text(item.propertyCapacitySummary)
-                    .font(AppTheme.Fonts.metricLabel)
-                    .foregroundStyle(AppTheme.Colors.secondaryText)
-                    .lineLimit(2)
-
-                HStack(alignment: .center, spacing: 8) {
-                    Text(item.nightlyRateLabel)
-                        .font(AppTheme.Fonts.metricValue)
-                        .foregroundStyle(AppTheme.Colors.primaryText)
-
-                    Spacer(minLength: 8)
-
-                    Image(systemName: "chevron.right")
+                    Text(item.propertyCapacitySummary)
                         .font(AppTheme.Fonts.metricLabel)
                         .foregroundStyle(AppTheme.Colors.secondaryText)
-                        .accessibilityHidden(true)
+                        .lineLimit(2)
+
+                    HStack(alignment: .center, spacing: 8) {
+                        Text(item.nightlyRateLabel)
+                            .font(AppTheme.Fonts.metricValue)
+                            .foregroundStyle(AppTheme.Colors.primaryText)
+
+                        Spacer(minLength: 8)
+
+                        Image(systemName: "chevron.right")
+                            .font(AppTheme.Fonts.metricLabel)
+                            .foregroundStyle(AppTheme.Colors.secondaryText)
+                            .accessibilityHidden(true)
+                    }
                 }
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .padding(16)
+                .background(AppTheme.Colors.cardSurface, in: AppTheme.Shapes.card)
+                .overlay(AppTheme.Shapes.card.stroke(AppTheme.Colors.border, lineWidth: 0.5))
+                .contentShape(AppTheme.Shapes.card)
             }
-            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-            .padding(16)
-            .background(AppTheme.Colors.cardSurface, in: AppTheme.Shapes.card)
-            .overlay(AppTheme.Shapes.card.stroke(AppTheme.Colors.border, lineWidth: 0.5))
-            .contentShape(AppTheme.Shapes.card)
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .combine)
+            .accessibilityHint("Opens stay details for \(item.title)")
+
+            FavoriteHeartButton(
+                isFavorited: item.isFavorited,
+                isToggling: item.isTogglingFavorite,
+                style: .iconOnly,
+                onToggle: { onToggleFavorite(item.id) }
+            )
+            .padding(26)
         }
-        .buttonStyle(.plain)
-        .accessibilityElement(children: .combine)
-        .accessibilityHint("Opens stay details for \(item.title)")
     }
 
     private var titleAndLocationBlock: some View {
@@ -1362,7 +1474,8 @@ private struct ExploreDatePickerSheet: View {
                         ratingLabel: "4.8 (12)",
                         ratingAccessibilityLabel: "Rated 4.8 out of 5 from 12 reviews",
                         hasReviews: true,
-                        coverPhotoURL: nil
+                        coverPhotoURL: nil,
+                        isFavorited: true
                     ),
                     ExploreListingCardItem(
                         id: "lst-2",

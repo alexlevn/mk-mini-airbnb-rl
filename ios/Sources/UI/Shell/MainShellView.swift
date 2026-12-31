@@ -4,9 +4,11 @@ import SwiftUI
 
 enum MainShellTab: Hashable {
     case explore
+    case wishlist
     case trips
     case listings
     case bookings
+    case hostReviews
     case inbox
     case profile
 }
@@ -26,14 +28,17 @@ struct MainShellView: View {
     private let bookingRepository: any BookingRepository
     private let hostBookingRepository: any HostBookingRepository
     private let conversationRepository: any ConversationRepository
+    private let reviewRepository: any ReviewRepository
 
     @State private var profileViewModel: ProfileViewModel
     @State private var notificationsViewModel: NotificationsViewModel
+    @State private var wishlistViewModel: WishlistViewModel
     @State private var selectedTab: MainShellTab
     @State private var isNotificationsPresented = false
     @State private var pendingNotificationTarget: NotificationNavigationTarget?
     @State private var pendingFocusHostBookingID: String?
     @State private var explorePath: [ExploreDestination] = []
+    @State private var wishlistPath: [ExploreDestination] = []
     @State private var tripsPath: [TripsDestination] = []
     @State private var listingsPath: [HostListingsDestination] = []
     @State private var inboxPath: [InboxDestination] = []
@@ -52,6 +57,8 @@ struct MainShellView: View {
         hostBookingRepository: any HostBookingRepository,
         conversationRepository: any ConversationRepository,
         notificationRepository: any NotificationRepository,
+        favoriteRepository: any FavoriteRepository,
+        reviewRepository: any ReviewRepository,
         isSigningOut: Bool,
         authBannerError: String?,
         isAuthNetworkError: Bool,
@@ -67,6 +74,7 @@ struct MainShellView: View {
         self.bookingRepository = bookingRepository
         self.hostBookingRepository = hostBookingRepository
         self.conversationRepository = conversationRepository
+        self.reviewRepository = reviewRepository
         self.isSigningOut = isSigningOut
         self.authBannerError = authBannerError
         self.isAuthNetworkError = isAuthNetworkError
@@ -82,6 +90,9 @@ struct MainShellView: View {
         )
         _notificationsViewModel = State(
             initialValue: NotificationsViewModel(repository: notificationRepository)
+        )
+        _wishlistViewModel = State(
+            initialValue: WishlistViewModel(repository: favoriteRepository)
         )
         _selectedTab = State(initialValue: user.activeMode == .host ? .listings : .explore)
     }
@@ -104,6 +115,9 @@ struct MainShellView: View {
                 Tab("Explore", systemImage: "magnifyingglass", value: MainShellTab.explore) {
                     exploreTab
                 }
+                Tab("Wishlist", systemImage: "heart", value: MainShellTab.wishlist) {
+                    wishlistTab
+                }
                 Tab("Trips", systemImage: "suitcase", value: MainShellTab.trips) {
                     tripsTab
                 }
@@ -113,6 +127,9 @@ struct MainShellView: View {
                 }
                 Tab("Bookings", systemImage: "calendar.badge.clock", value: MainShellTab.bookings) {
                     bookingsTab
+                }
+                Tab("Reviews", systemImage: "star.bubble", value: MainShellTab.hostReviews) {
+                    hostReviewsTab
                 }
             }
 
@@ -127,6 +144,10 @@ struct MainShellView: View {
         .tint(AppTheme.Colors.accent)
         .task {
             await profileViewModel.refreshProfile()
+        }
+        .task {
+            // Preload saved listing IDs at shell launch so Explore hearts render in sync immediately.
+            await wishlistViewModel.loadInitialIfNeeded()
         }
         .task(id: isNotificationsPresented) {
             guard !isNotificationsPresented else {
@@ -164,40 +185,34 @@ struct MainShellView: View {
         }
     }
 
+    private var shellFeedbackHeader: some View {
+        ShellFeedbackSection(
+            bannerError: profileViewModel.bannerError,
+            isNetworkError: profileViewModel.isNetworkError,
+            infoMessage: profileViewModel.infoMessage,
+            authBannerError: authBannerError,
+            isAuthNetworkError: isAuthNetworkError,
+            isRetrying: profileViewModel.isRefreshing
+                || profileViewModel.isSwitchingMode,
+            isSigningOut: isSigningOut,
+            onRetry: { enqueue(.retryProfileAction) },
+            onRetryAuth: onRetryAuth
+        )
+    }
+
     private var exploreTab: some View {
         NavigationStack(path: $explorePath) {
             ExploreRoute(
                 exploreRepository: exploreRepository,
                 bookingRepository: bookingRepository,
                 conversationRepository: conversationRepository,
+                wishlistViewModel: wishlistViewModel,
                 currentUserID: activeUser.id,
                 navigationPath: $explorePath,
-                onBookingCreated: { createdBooking in
-                    latestCreatedBooking = createdBooking
-                    explorePath = []
-                    tripsPath = [
-                        .tripDetail(
-                            bookingID: createdBooking.id,
-                            initialBooking: createdBooking,
-                            justCreated: true
-                        )
-                    ]
-                    selectedTab = .trips
-                },
+                onBookingCreated: handleBookingCreated,
                 onOpenConversation: openConversation,
                 header: {
-                    ShellFeedbackSection(
-                        bannerError: profileViewModel.bannerError,
-                        isNetworkError: profileViewModel.isNetworkError,
-                        infoMessage: profileViewModel.infoMessage,
-                        authBannerError: authBannerError,
-                        isAuthNetworkError: isAuthNetworkError,
-                        isRetrying: profileViewModel.isRefreshing
-                            || profileViewModel.isSwitchingMode,
-                        isSigningOut: isSigningOut,
-                        onRetry: { enqueue(.retryProfileAction) },
-                        onRetryAuth: onRetryAuth
-                    )
+                    shellFeedbackHeader
                 },
                 footer: {
                     ShellApiStatusCard(
@@ -206,6 +221,56 @@ struct MainShellView: View {
                     )
                 }
             )
+            .toolbar {
+                notificationsToolbarItem
+                modeSwitchToolbarItem
+            }
+        }
+    }
+
+    private var wishlistTab: some View {
+        NavigationStack(path: $wishlistPath) {
+            WishlistRoute(
+                viewModel: wishlistViewModel,
+                onSelectListing: { listingID in
+                    wishlistPath.append(
+                        .listingDetail(
+                            listingID: listingID,
+                            initialCheckIn: nil,
+                            initialCheckOut: nil,
+                            initialGuests: nil
+                        )
+                    )
+                },
+                onExploreStays: {
+                    selectedTab = .explore
+                },
+                header: {
+                    shellFeedbackHeader
+                }
+            )
+            .navigationDestination(for: ExploreDestination.self) { destination in
+                switch destination {
+                case .listingDetail(
+                    let listingID,
+                    let initialCheckIn,
+                    let initialCheckOut,
+                    let initialGuests
+                ):
+                    ListingDetailRoute(
+                        repository: exploreRepository,
+                        bookingRepository: bookingRepository,
+                        conversationRepository: conversationRepository,
+                        listingID: listingID,
+                        currentUserID: activeUser.id,
+                        initialCheckIn: initialCheckIn,
+                        initialCheckOut: initialCheckOut,
+                        initialGuests: initialGuests,
+                        onBookingCreated: handleBookingCreated,
+                        onOpenConversation: openConversation
+                    )
+                }
+            }
             .toolbar {
                 notificationsToolbarItem
                 modeSwitchToolbarItem
@@ -228,18 +293,7 @@ struct MainShellView: View {
                 },
                 onOpenConversation: openConversation,
                 header: {
-                    ShellFeedbackSection(
-                        bannerError: profileViewModel.bannerError,
-                        isNetworkError: profileViewModel.isNetworkError,
-                        infoMessage: profileViewModel.infoMessage,
-                        authBannerError: authBannerError,
-                        isAuthNetworkError: isAuthNetworkError,
-                        isRetrying: profileViewModel.isRefreshing
-                            || profileViewModel.isSwitchingMode,
-                        isSigningOut: isSigningOut,
-                        onRetry: { enqueue(.retryProfileAction) },
-                        onRetryAuth: onRetryAuth
-                    )
+                    shellFeedbackHeader
                 }
             )
             .toolbar {
@@ -256,18 +310,7 @@ struct MainShellView: View {
                 calendarRepository: calendarRepository,
                 navigationPath: $listingsPath,
                 header: {
-                    ShellFeedbackSection(
-                        bannerError: profileViewModel.bannerError,
-                        isNetworkError: profileViewModel.isNetworkError,
-                        infoMessage: profileViewModel.infoMessage,
-                        authBannerError: authBannerError,
-                        isAuthNetworkError: isAuthNetworkError,
-                        isRetrying: profileViewModel.isRefreshing
-                            || profileViewModel.isSwitchingMode,
-                        isSigningOut: isSigningOut,
-                        onRetry: { enqueue(.retryProfileAction) },
-                        onRetryAuth: onRetryAuth
-                    )
+                    shellFeedbackHeader
 
                     ShellProfileSummaryCard(
                         user: activeUser,
@@ -302,18 +345,25 @@ struct MainShellView: View {
                 },
                 onOpenConversation: openConversation,
                 header: {
-                    ShellFeedbackSection(
-                        bannerError: profileViewModel.bannerError,
-                        isNetworkError: profileViewModel.isNetworkError,
-                        infoMessage: profileViewModel.infoMessage,
-                        authBannerError: authBannerError,
-                        isAuthNetworkError: isAuthNetworkError,
-                        isRetrying: profileViewModel.isRefreshing
-                            || profileViewModel.isSwitchingMode,
-                        isSigningOut: isSigningOut,
-                        onRetry: { enqueue(.retryProfileAction) },
-                        onRetryAuth: onRetryAuth
-                    )
+                    shellFeedbackHeader
+                }
+            )
+            .toolbar {
+                notificationsToolbarItem
+                modeSwitchToolbarItem
+            }
+        }
+    }
+
+    private var hostReviewsTab: some View {
+        NavigationStack {
+            HostReviewsRoute(
+                reviewRepository: reviewRepository,
+                onSelectListing: { listingID in
+                    handleNotificationTarget(.listing(id: listingID))
+                },
+                header: {
+                    shellFeedbackHeader
                 }
             )
             .toolbar {
@@ -334,18 +384,7 @@ struct MainShellView: View {
                     latestOpenedConversation = nil
                 },
                 header: {
-                    ShellFeedbackSection(
-                        bannerError: profileViewModel.bannerError,
-                        isNetworkError: profileViewModel.isNetworkError,
-                        infoMessage: profileViewModel.infoMessage,
-                        authBannerError: authBannerError,
-                        isAuthNetworkError: isAuthNetworkError,
-                        isRetrying: profileViewModel.isRefreshing
-                            || profileViewModel.isSwitchingMode,
-                        isSigningOut: isSigningOut,
-                        onRetry: { enqueue(.retryProfileAction) },
-                        onRetryAuth: onRetryAuth
-                    )
+                    shellFeedbackHeader
                 }
             )
             .toolbar {
@@ -409,6 +448,7 @@ struct MainShellView: View {
             pendingFocusHostBookingID = nil
         case .host:
             explorePath = []
+            wishlistPath = []
             tripsPath = []
             latestCreatedBooking = nil
         }
@@ -424,11 +464,11 @@ struct MainShellView: View {
 
         switch mode {
         case .guest:
-            if selectedTab == .listings || selectedTab == .bookings {
+            if selectedTab == .listings || selectedTab == .bookings || selectedTab == .hostReviews {
                 selectedTab = .explore
             }
         case .host:
-            if selectedTab == .explore || selectedTab == .trips {
+            if selectedTab == .explore || selectedTab == .wishlist || selectedTab == .trips {
                 selectedTab = .listings
             }
         }
@@ -505,6 +545,20 @@ struct MainShellView: View {
             ]
             selectedTab = .explore
         }
+    }
+
+    private func handleBookingCreated(_ createdBooking: GuestBookingDetail) {
+        latestCreatedBooking = createdBooking
+        explorePath = []
+        wishlistPath = []
+        tripsPath = [
+            .tripDetail(
+                bookingID: createdBooking.id,
+                initialBooking: createdBooking,
+                justCreated: true
+            )
+        ]
+        selectedTab = .trips
     }
 
     private func openConversation(_ conversation: ConversationSummary) {
@@ -1009,6 +1063,44 @@ private final class PreviewNotificationRepository: NotificationRepository, Senda
     }
 }
 
+private final class PreviewFavoriteRepository: FavoriteRepository, Sendable {
+    func resolveMediaURL(path: String?) -> URL? { nil }
+
+    func fetchFavorites() async throws -> [FavoriteItem] {
+        []
+    }
+
+    func addFavorite(listingID: String) async throws -> AddFavoriteResponse {
+        throw FavoriteError.notFound("Stay not found.")
+    }
+
+    func removeFavorite(listingID: String) async throws -> RemoveFavoriteResponse {
+        RemoveFavoriteResponse(listingID: listingID, isFavorited: false)
+    }
+}
+
+private final class PreviewReviewRepository: ReviewRepository, Sendable {
+    func resolveMediaURL(path: String?) -> URL? { nil }
+
+    func createBookingReview(
+        bookingID: String,
+        payload: CreateBookingReviewPayload
+    ) async throws -> CreateBookingReviewResponse {
+        throw ReviewError.notFound("Booking not found.")
+    }
+
+    func replyToReview(
+        reviewID: String,
+        payload: ReplyToReviewPayload
+    ) async throws -> ReplyToReviewResponse {
+        throw ReviewError.notFound("Review not found.")
+    }
+
+    func fetchHostReviews(listingID: String?) async throws -> [HostReviewItem] {
+        []
+    }
+}
+
 #Preview("Guest Shell - Light") {
     let previewUser = AuthUser(
         id: "usr-1",
@@ -1031,6 +1123,8 @@ private final class PreviewNotificationRepository: NotificationRepository, Senda
         hostBookingRepository: PreviewHostBookingRepository(),
         conversationRepository: PreviewConversationRepository(),
         notificationRepository: PreviewNotificationRepository(),
+        favoriteRepository: PreviewFavoriteRepository(),
+        reviewRepository: PreviewReviewRepository(),
         isSigningOut: false,
         authBannerError: nil,
         isAuthNetworkError: false,
@@ -1064,6 +1158,8 @@ private final class PreviewNotificationRepository: NotificationRepository, Senda
         hostBookingRepository: PreviewHostBookingRepository(),
         conversationRepository: PreviewConversationRepository(),
         notificationRepository: PreviewNotificationRepository(),
+        favoriteRepository: PreviewFavoriteRepository(),
+        reviewRepository: PreviewReviewRepository(),
         isSigningOut: false,
         authBannerError: nil,
         isAuthNetworkError: false,

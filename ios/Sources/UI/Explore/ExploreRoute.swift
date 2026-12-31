@@ -15,12 +15,15 @@ struct ExploreRoute<Header: View, Footer: View>: View {
     @State private var viewModel: SearchViewModel
     @State private var pendingAction: PendingExploreAction?
     @State private var nextActionID = 0
+    @State private var pendingFavoriteAction: PendingExploreFavoriteAction?
+    @State private var nextFavoriteActionID = 0
 
     @Binding private var navigationPath: [ExploreDestination]
 
     private let exploreRepository: any ExploreRepository
     private let bookingRepository: any BookingRepository
     private let conversationRepository: any ConversationRepository
+    private let wishlistViewModel: WishlistViewModel
     private let currentUserID: String
     private let onBookingCreated: (GuestBookingDetail) -> Void
     private let onOpenConversation: (ConversationSummary) -> Void
@@ -31,6 +34,7 @@ struct ExploreRoute<Header: View, Footer: View>: View {
         exploreRepository: any ExploreRepository,
         bookingRepository: any BookingRepository,
         conversationRepository: any ConversationRepository,
+        wishlistViewModel: WishlistViewModel,
         currentUserID: String,
         navigationPath: Binding<[ExploreDestination]>,
         onBookingCreated: @escaping (GuestBookingDetail) -> Void,
@@ -43,6 +47,7 @@ struct ExploreRoute<Header: View, Footer: View>: View {
         self.exploreRepository = exploreRepository
         self.bookingRepository = bookingRepository
         self.conversationRepository = conversationRepository
+        self.wishlistViewModel = wishlistViewModel
         self.currentUserID = currentUserID
         self.onBookingCreated = onBookingCreated
         self.onOpenConversation = onOpenConversation
@@ -110,17 +115,38 @@ struct ExploreRoute<Header: View, Footer: View>: View {
                     )
                 )
             },
+            onToggleFavorite: { listingID in
+                enqueueFavorite(.toggleFavorite(listingID: listingID))
+            },
+            onRetryFavorite: {
+                enqueueFavorite(.retryFavorite)
+            },
             header: header,
             footer: footer
         )
         .task {
+            let wasLoaded = viewModel.hasLoaded
             await viewModel.loadInitialIfNeeded()
+            if !wasLoaded {
+                syncFavoriteStatesAfterSearch()
+            }
         }
         .task(id: pendingAction) {
             guard let action = pendingAction else {
                 return
             }
             await perform(action.kind)
+        }
+        .task(id: pendingFavoriteAction) {
+            guard let action = pendingFavoriteAction else {
+                return
+            }
+            defer {
+                if pendingFavoriteAction == action {
+                    pendingFavoriteAction = nil
+                }
+            }
+            await performFavorite(action.kind)
         }
         .navigationDestination(for: ExploreDestination.self) { destination in
             switch destination {
@@ -192,7 +218,12 @@ struct ExploreRoute<Header: View, Footer: View>: View {
             validationError: viewModel.validationError,
             bannerError: viewModel.bannerError,
             isNetworkError: viewModel.isNetworkError,
-            canRetry: viewModel.canRetry
+            canRetry: viewModel.canRetry,
+            favoriteBannerError: wishlistViewModel.bannerError,
+            isFavoriteNetworkError: wishlistViewModel.isNetworkError,
+            canRetryFavorite: wishlistViewModel.canRetry,
+            isFavoriteBusy: wishlistViewModel.isLoading
+                || !wishlistViewModel.togglingListingIDs.isEmpty
         )
     }
 
@@ -213,7 +244,9 @@ struct ExploreRoute<Header: View, Footer: View>: View {
             ratingLabel: ratingSummary.label,
             ratingAccessibilityLabel: ratingSummary.accessibilityLabel,
             hasReviews: ratingSummary.hasReviews,
-            coverPhotoURL: viewModel.resolvePhotoURL(for: listing)
+            coverPhotoURL: viewModel.resolvePhotoURL(for: listing),
+            isFavorited: wishlistViewModel.isFavorited(listingID: listing.id),
+            isTogglingFavorite: wishlistViewModel.isToggling(listingID: listing.id)
         )
     }
 
@@ -270,11 +303,46 @@ struct ExploreRoute<Header: View, Footer: View>: View {
         switch kind {
         case .search:
             await viewModel.applySearch()
+            syncFavoriteStatesAfterSearch()
         case .clearFilters:
             await viewModel.clearFilters()
+            syncFavoriteStatesAfterSearch()
         case .retryLastAction:
             await viewModel.retryLastAction()
+            syncFavoriteStatesAfterSearch()
         }
+    }
+
+    private func enqueueFavorite(_ kind: PendingExploreFavoriteAction.Kind) {
+        guard pendingFavoriteAction == nil else {
+            return
+        }
+        nextFavoriteActionID += 1
+        pendingFavoriteAction = PendingExploreFavoriteAction(
+            id: nextFavoriteActionID,
+            kind: kind
+        )
+    }
+
+    private func performFavorite(_ kind: PendingExploreFavoriteAction.Kind) async {
+        switch kind {
+        case .toggleFavorite(let listingID):
+            _ = await wishlistViewModel.toggleFavorite(listingID: listingID)
+        case .retryFavorite:
+            await wishlistViewModel.retry()
+        }
+    }
+
+    private func syncFavoriteStatesAfterSearch() {
+        // Sync only fresh search results so stale payloads cannot overwrite newer wishlist toggles.
+        guard !Task.isCancelled,
+            viewModel.hasLoaded,
+            viewModel.bannerError == nil,
+            viewModel.validationError == nil
+        else {
+            return
+        }
+        wishlistViewModel.syncKnownStates(from: viewModel.listings)
     }
 }
 
@@ -283,6 +351,16 @@ private struct PendingExploreAction: Equatable {
         case search
         case clearFilters
         case retryLastAction
+    }
+
+    let id: Int
+    let kind: Kind
+}
+
+private struct PendingExploreFavoriteAction: Equatable {
+    enum Kind: Equatable {
+        case toggleFavorite(listingID: String)
+        case retryFavorite
     }
 
     let id: Int
