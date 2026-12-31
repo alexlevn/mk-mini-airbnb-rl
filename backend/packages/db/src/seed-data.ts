@@ -910,10 +910,10 @@ function buildSeedBookings(now: Date): readonly NewBookingRow[] {
       cancelPenaltyType: null,
       cancelPenaltyCents: null,
       expiresAt: addMs(now, -24 * MS_PER_HOUR),
-      confirmedAt: addMs(now, -21 * MS_PER_HOUR),
+      confirmedAt: addMs(now, -36 * MS_PER_HOUR),
       cancelledAt: null,
       createdAt: addMs(now, -48 * MS_PER_HOUR),
-      updatedAt: addMs(now, -21 * MS_PER_HOUR),
+      updatedAt: addMs(now, -36 * MS_PER_HOUR),
     },
     // 3. Completed past booking #1 (Marcus -> Austin Loft, Elena)
     {
@@ -986,9 +986,9 @@ function buildSeedBookings(now: Date): readonly NewBookingRow[] {
       cancelPenaltyCents: 0,
       expiresAt: addMs(now, -3 * MS_PER_DAY),
       confirmedAt: null,
-      cancelledAt: addMs(now, -2 * MS_PER_DAY),
+      cancelledAt: addMs(now, -3 * MS_PER_DAY - 12 * MS_PER_HOUR),
       createdAt: addMs(now, -4 * MS_PER_DAY),
-      updatedAt: addMs(now, -2 * MS_PER_DAY),
+      updatedAt: addMs(now, -3 * MS_PER_DAY - 12 * MS_PER_HOUR),
     },
     // 6. Cancelled by host (Liam -> Seattle Studio for Sofia)
     {
@@ -1038,7 +1038,7 @@ function buildSeedBookings(now: Date): readonly NewBookingRow[] {
       confirmedAt: null,
       cancelledAt: null,
       createdAt: addMs(now, -46 * MS_PER_HOUR),
-      updatedAt: addMs(now, -21 * MS_PER_HOUR),
+      updatedAt: addMs(now, -36 * MS_PER_HOUR),
     },
     // 8. Expired (Sofia -> Seattle Studio, expires_at in the past)
     {
@@ -1085,8 +1085,8 @@ function buildSeedConversations(now: Date): readonly NewConversationRow[] {
       bookingId: SEED_IDS.bookings.confirmedMarcusPortland,
       guestId: SEED_IDS.users.marcus,
       hostId: SEED_IDS.users.elena,
-      lastMessageAt: addMs(now, -18 * MS_PER_HOUR),
-      createdAt: addMs(now, -20 * MS_PER_HOUR),
+      lastMessageAt: addMs(now, -33 * MS_PER_HOUR),
+      createdAt: addMs(now, -35 * MS_PER_HOUR),
     },
   ];
 }
@@ -1122,16 +1122,16 @@ function buildSeedMessages(now: Date): readonly NewMessageRow[] {
       conversationId: SEED_IDS.conversations.marcusPortland,
       senderId: SEED_IDS.users.elena,
       body: "Your stay at Cedar Porch Craftsman House is confirmed! Open your trip details whenever you are ready to view check-in notes.",
-      readAt: addMs(now, -18 * MS_PER_HOUR),
-      createdAt: addMs(now, -20 * MS_PER_HOUR),
+      readAt: addMs(now, -34 * MS_PER_HOUR),
+      createdAt: addMs(now, -35 * MS_PER_HOUR),
     },
     {
       id: SEED_IDS.messages.portlandMsg2,
       conversationId: SEED_IDS.conversations.marcusPortland,
       senderId: SEED_IDS.users.marcus,
       body: "Thanks Elena! Everything looks clear in our trip summary and we cannot wait to explore Hawthorne.",
-      readAt: addMs(now, -17 * MS_PER_HOUR),
-      createdAt: addMs(now, -18 * MS_PER_HOUR),
+      readAt: addMs(now, -32 * MS_PER_HOUR),
+      createdAt: addMs(now, -33 * MS_PER_HOUR),
     },
   ];
 }
@@ -1158,8 +1158,8 @@ function buildSeedNotifications(now: Date): readonly NewNotificationRow[] {
       body: "Elena Vance confirmed your 3-night stay at Cedar Porch Craftsman House ($680 total). Open your trip details for arrival info.",
       referenceType: "booking",
       referenceId: SEED_IDS.bookings.confirmedMarcusPortland,
-      readAt: addMs(now, -16 * MS_PER_HOUR),
-      createdAt: addMs(now, -21 * MS_PER_HOUR),
+      readAt: addMs(now, -30 * MS_PER_HOUR),
+      createdAt: addMs(now, -36 * MS_PER_HOUR),
     },
     {
       id: SEED_IDS.notifications.elenaNewMessage,
