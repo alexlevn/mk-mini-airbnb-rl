@@ -1,11 +1,14 @@
 import { and, desc, eq, inArray } from "drizzle-orm";
-import type { Database } from "../client.js";
+import { extractPgErrorCode, type Database } from "../client.js";
 import { favorites, listings } from "../schema.js";
 import {
   attachPhotosToListings,
   fetchOrderedPhotos,
   type ListingWithPhotos,
 } from "./listings.js";
+
+const PG_FOREIGN_KEY_VIOLATION_CODE = "23503";
+const FAVORITES_LISTING_FK_CONSTRAINT = "favorites_listing_id_listings_id_fk";
 
 export interface FavoriteListingRecord {
   readonly listingWithPhotos: ListingWithPhotos;
@@ -35,6 +38,27 @@ function assertValidDate(date: Date, label: string): void {
   if (Number.isNaN(date.getTime())) {
     throw new RangeError(`${label} must be a valid Date.`);
   }
+}
+
+function isFavoritesListingForeignKeyViolation(err: unknown): boolean {
+  if (extractPgErrorCode(err) !== PG_FOREIGN_KEY_VIOLATION_CODE) {
+    return false;
+  }
+  if (typeof err !== "object" || err === null) {
+    return false;
+  }
+  const record = err as { readonly constraint?: unknown; readonly cause?: unknown };
+  const causeConstraint =
+    typeof record.cause === "object" && record.cause !== null
+      ? (record.cause as { readonly constraint?: unknown }).constraint
+      : undefined;
+  const constraint =
+    typeof causeConstraint === "string"
+      ? causeConstraint
+      : typeof record.constraint === "string"
+        ? record.constraint
+        : undefined;
+  return constraint === FAVORITES_LISTING_FK_CONSTRAINT;
 }
 
 export async function getFavoriteListingIdsForUser(
@@ -121,15 +145,24 @@ export async function addFavorite(
     return { kind: "not_found" };
   }
 
-  const [inserted] = await db
-    .insert(favorites)
-    .values({
-      userId: input.userId,
-      listingId: input.listingId,
-      createdAt: effectiveNow,
-    })
-    .onConflictDoNothing({ target: [favorites.userId, favorites.listingId] })
-    .returning({ createdAt: favorites.createdAt });
+  let inserted: { readonly createdAt: Date } | undefined;
+  try {
+    [inserted] = await db
+      .insert(favorites)
+      .values({
+        userId: input.userId,
+        listingId: input.listingId,
+        createdAt: effectiveNow,
+      })
+      .onConflictDoNothing({ target: [favorites.userId, favorites.listingId] })
+      .returning({ createdAt: favorites.createdAt });
+  } catch (err) {
+    // Handle concurrent listing deletion between the status check and insert without returning 500.
+    if (isFavoritesListingForeignKeyViolation(err)) {
+      return { kind: "not_found" };
+    }
+    throw err;
+  }
 
   let favoritedAt = inserted?.createdAt;
   if (!favoritedAt) {

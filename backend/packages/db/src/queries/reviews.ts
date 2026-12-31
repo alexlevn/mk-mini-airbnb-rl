@@ -113,6 +113,10 @@ function assertValidDate(date: Date, label: string): void {
   }
 }
 
+function mapNullableText(value: unknown): string | null {
+  return typeof value === "string" ? value : null;
+}
+
 function extractPgConstraintName(err: unknown): string | undefined {
   if (typeof err !== "object" || err === null) {
     return undefined;
@@ -214,6 +218,7 @@ export async function createBookingReview(
     .select({
       id: bookings.id,
       listingId: bookings.listingId,
+      guestId: bookings.guestId,
     })
     .from(bookings)
     .where(eq(bookings.id, input.bookingId))
@@ -221,6 +226,11 @@ export async function createBookingReview(
 
   if (!initialBooking) {
     return { kind: "not_found" };
+  }
+
+  // Reject non-owners before acquiring the listing FOR UPDATE lock to avoid lock contention.
+  if (initialBooking.guestId !== input.guestId) {
+    return { kind: "forbidden" };
   }
 
   try {
@@ -292,7 +302,9 @@ export async function createBookingReview(
       const [aggregate] = await tx
         .select({
           reviewCount: sql<number>`COUNT(*)::int`.mapWith(Number),
-          avgRatingText: sql<string | null>`ROUND(AVG(${reviews.rating})::numeric, 2)::text`,
+          avgRatingText: sql<string | null>`ROUND(AVG(${reviews.rating})::numeric, 2)::text`.mapWith(
+            mapNullableText,
+          ),
         })
         .from(reviews)
         .where(eq(reviews.listingId, listing.id));
