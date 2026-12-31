@@ -266,6 +266,16 @@ public final class TripDetailViewModel {
         await loadDetail(clearCancelFeedback: false)
     }
 
+    @discardableResult
+    public func applySubmittedReview(_ review: ReviewItem) -> GuestBookingDetail? {
+        guard let current = booking, review.bookingID == bookingID else {
+            return nil
+        }
+        let updated = Self.withSubmittedReview(review, on: current)
+        booking = updated
+        return updated
+    }
+
     public func beginCancel() async {
         guard canCancelBooking, !isLoadingCancelPreview, !isSubmittingCancel else {
             return
@@ -360,7 +370,7 @@ public final class TripDetailViewModel {
             guard latestRequestID == requestID else {
                 return
             }
-            booking = fetched
+            booking = Self.mergeSubmittedReview(fetched: fetched, existing: booking)
             hasLoaded = true
             isNotFound = false
             isForbidden = false
@@ -560,7 +570,7 @@ public final class TripDetailViewModel {
             guard latestRequestID == requestID else {
                 return
             }
-            booking = fetched
+            booking = Self.mergeSubmittedReview(fetched: fetched, existing: booking)
             hasLoaded = true
             isNotFound = false
             isForbidden = false
@@ -621,5 +631,55 @@ public final class TripDetailViewModel {
                 "Booking cancelled. \(penaltyType.displayLabel) · \(formatUsdCents(penaltyCents)) reference fee."
         }
         return "Booking cancelled. Dates have been released on the listing calendar."
+    }
+
+    // Preserve a locally submitted review if an older refresh response returns before the server write.
+    private static func mergeSubmittedReview(
+        fetched: GuestBookingDetail,
+        existing: GuestBookingDetail?
+    ) -> GuestBookingDetail {
+        guard fetched.review == nil,
+            let existingReview = existing?.review,
+            existing?.id == fetched.id
+        else {
+            return fetched
+        }
+        return withSubmittedReview(existingReview, on: fetched)
+    }
+
+    private static func withSubmittedReview(
+        _ review: ReviewItem,
+        on detail: GuestBookingDetail
+    ) -> GuestBookingDetail {
+        GuestBookingDetail(
+            id: detail.id,
+            listingID: detail.listingID,
+            guestID: detail.guestID,
+            checkIn: detail.checkIn,
+            checkOut: detail.checkOut,
+            nights: detail.nights,
+            guestsCount: detail.guestsCount,
+            nightlyPriceSnapshotCents: detail.nightlyPriceSnapshotCents,
+            cleaningFeeSnapshotCents: detail.cleaningFeeSnapshotCents,
+            totalPriceCents: detail.totalPriceCents,
+            cancellationPolicySnapshot: detail.cancellationPolicySnapshot,
+            status: detail.status,
+            expiresAt: detail.expiresAt,
+            createdAt: detail.createdAt,
+            listing: detail.listing,
+            host: detail.host,
+            guestNote: detail.guestNote,
+            hostDeclineReason: detail.hostDeclineReason,
+            cancelReason: detail.cancelReason,
+            cancelPenaltyType: detail.cancelPenaltyType,
+            cancelPenaltyCents: detail.cancelPenaltyCents,
+            confirmedAt: detail.confirmedAt,
+            cancelledAt: detail.cancelledAt,
+            updatedAt: detail.updatedAt,
+            fullAddress: detail.fullAddress,
+            checkInInstructions: detail.checkInInstructions,
+            hasReview: true,
+            review: review
+        )
     }
 }

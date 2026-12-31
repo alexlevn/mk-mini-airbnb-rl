@@ -21,6 +21,35 @@ struct TripCardItem: Equatable, Identifiable {
     let expiresLabel: String?
     let totalPriceLabel: String
     let cancellationPolicyLabel: String
+    let hasReview: Bool
+
+    init(
+        id: String,
+        title: String,
+        locationSummary: String,
+        propertyTypeLabel: String,
+        coverPhotoURL: URL?,
+        status: BookingStatus,
+        dateRangeSummary: String,
+        staySummary: String,
+        expiresLabel: String?,
+        totalPriceLabel: String,
+        cancellationPolicyLabel: String,
+        hasReview: Bool = false
+    ) {
+        self.id = id
+        self.title = title
+        self.locationSummary = locationSummary
+        self.propertyTypeLabel = propertyTypeLabel
+        self.coverPhotoURL = coverPhotoURL
+        self.status = status
+        self.dateRangeSummary = dateRangeSummary
+        self.staySummary = staySummary
+        self.expiresLabel = expiresLabel
+        self.totalPriceLabel = totalPriceLabel
+        self.cancellationPolicyLabel = cancellationPolicyLabel
+        self.hasReview = hasReview
+    }
 }
 
 struct TripsScreenState: Equatable {
@@ -482,25 +511,72 @@ private struct TripCard: View {
     }
 
     private var footerRow: some View {
-        HStack(alignment: .center, spacing: 8) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(item.totalPriceLabel)
-                    .font(AppTheme.Fonts.metricValue)
-                    .foregroundStyle(AppTheme.Colors.primaryText)
-
-                Text(item.cancellationPolicyLabel)
-                    .font(AppTheme.Fonts.metricLabel)
-                    .foregroundStyle(AppTheme.Colors.secondaryText)
-                    .lineLimit(1)
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .center, spacing: 8) {
+                priceSummaryBlock
+                Spacer(minLength: 8)
+                if item.status == .completed {
+                    TripReviewStatusBadge(hasReview: item.hasReview)
+                }
+                chevronIcon
             }
 
-            Spacer(minLength: 8)
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(alignment: .center, spacing: 8) {
+                    priceSummaryBlock
+                    Spacer(minLength: 8)
+                    chevronIcon
+                }
+                if item.status == .completed {
+                    TripReviewStatusBadge(hasReview: item.hasReview)
+                }
+            }
+        }
+    }
 
-            Image(systemName: "chevron.right")
+    private var priceSummaryBlock: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(item.totalPriceLabel)
+                .font(AppTheme.Fonts.metricValue)
+                .foregroundStyle(AppTheme.Colors.primaryText)
+
+            Text(item.cancellationPolicyLabel)
                 .font(AppTheme.Fonts.metricLabel)
                 .foregroundStyle(AppTheme.Colors.secondaryText)
+                .lineLimit(1)
+        }
+    }
+
+    private var chevronIcon: some View {
+        Image(systemName: "chevron.right")
+            .font(AppTheme.Fonts.metricLabel)
+            .foregroundStyle(AppTheme.Colors.secondaryText)
+            .accessibilityHidden(true)
+    }
+}
+
+private struct TripReviewStatusBadge: View {
+    let hasReview: Bool
+
+    var body: some View {
+        Label {
+            Text(hasReview ? "Reviewed" : "Write review")
+                .font(AppTheme.Fonts.badge)
+                .lineLimit(1)
+        } icon: {
+            Image(systemName: hasReview ? "star.fill" : "star")
+                .font(AppTheme.Fonts.badge)
                 .accessibilityHidden(true)
         }
+        .foregroundStyle(
+            hasReview ? AppTheme.Colors.successForeground : AppTheme.Colors.warningForeground
+        )
+        .padding(.horizontal, 10)
+        .padding(.vertical, 5)
+        .background(
+            hasReview ? AppTheme.Colors.successBackground : AppTheme.Colors.warningBackground,
+            in: AppTheme.Shapes.badge
+        )
     }
 }
 
@@ -558,10 +634,10 @@ struct TripCoverPhotoView: View {
 // MARK: - Previews
 
 private let sampleTripFilterOptions: [TripsFilterOption] = [
-    TripsFilterOption(filter: .all, count: 2),
+    TripsFilterOption(filter: .all, count: 4),
     TripsFilterOption(filter: .pending, count: 1),
     TripsFilterOption(filter: .upcoming, count: 1),
-    TripsFilterOption(filter: .completed, count: 0),
+    TripsFilterOption(filter: .completed, count: 2),
     TripsFilterOption(filter: .cancelled, count: 0),
 ]
 
@@ -591,6 +667,34 @@ private let sampleTripItems: [TripCardItem] = [
         expiresLabel: nil,
         totalPriceLabel: "$440",
         cancellationPolicyLabel: "Flexible cancellation"
+    ),
+    TripCardItem(
+        id: "bkg-3",
+        title: "Pacific Terrace Bungalow",
+        locationSummary: "Venice, Los Angeles",
+        propertyTypeLabel: "House",
+        coverPhotoURL: nil,
+        status: .completed,
+        dateRangeSummary: "Feb 12, 2027 – Feb 15, 2027",
+        staySummary: "3 nights · 2 guests",
+        expiresLabel: nil,
+        totalPriceLabel: "$620",
+        cancellationPolicyLabel: "Moderate cancellation",
+        hasReview: false
+    ),
+    TripCardItem(
+        id: "bkg-4",
+        title: "Redwood Ridge Studio",
+        locationSummary: "Mill Valley, California",
+        propertyTypeLabel: "Studio",
+        coverPhotoURL: nil,
+        status: .completed,
+        dateRangeSummary: "Jan 18, 2027 – Jan 20, 2027",
+        staySummary: "2 nights · 2 guests",
+        expiresLabel: nil,
+        totalPriceLabel: "$380",
+        cancellationPolicyLabel: "Flexible cancellation",
+        hasReview: true
     ),
 ]
 

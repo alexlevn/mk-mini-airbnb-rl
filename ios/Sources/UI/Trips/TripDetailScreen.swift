@@ -199,7 +199,7 @@ struct TripDetailScreenState: Equatable {
     }
 }
 
-struct TripDetailScreen<HostAction: View>: View {
+struct TripDetailScreen<HostAction: View, ReviewSection: View>: View {
     let state: TripDetailScreenState
     @Binding var cancelReasonInput: String
     let onRefresh: () async -> Void
@@ -209,6 +209,7 @@ struct TripDetailScreen<HostAction: View>: View {
     let onSubmitCancel: () -> Void
     let onRetryCancel: () -> Void
     @ViewBuilder let hostAction: () -> HostAction
+    @ViewBuilder let reviewSection: () -> ReviewSection
 
     @FocusState private var isCancelReasonFocused: Bool
 
@@ -233,9 +234,11 @@ struct TripDetailScreen<HostAction: View>: View {
         }
         .toolbar {
             ToolbarItemGroup(placement: .keyboard) {
-                Spacer()
-                Button("Done") {
-                    isCancelReasonFocused = false
+                if isCancelReasonFocused {
+                    Spacer()
+                    Button("Done") {
+                        isCancelReasonFocused = false
+                    }
                 }
             }
         }
@@ -331,6 +334,8 @@ struct TripDetailScreen<HostAction: View>: View {
             TripDetailPrivacyCard()
         }
 
+        reviewSection()
+
         TripDetailHostCard(
             hostName: content.hostName,
             hostAvatarURL: content.hostAvatarURL,
@@ -387,7 +392,7 @@ struct TripDetailScreen<HostAction: View>: View {
     }
 }
 
-extension TripDetailScreen where HostAction == EmptyView {
+extension TripDetailScreen where HostAction == EmptyView, ReviewSection == EmptyView {
     init(
         state: TripDetailScreenState,
         cancelReasonInput: Binding<String>,
@@ -407,6 +412,7 @@ extension TripDetailScreen where HostAction == EmptyView {
         self.onSubmitCancel = onSubmitCancel
         self.onRetryCancel = onRetryCancel
         self.hostAction = { EmptyView() }
+        self.reviewSection = { EmptyView() }
     }
 }
 

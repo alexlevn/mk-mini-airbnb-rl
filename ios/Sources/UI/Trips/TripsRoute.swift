@@ -19,6 +19,7 @@ struct TripsRoute<Header: View>: View {
 
     private let bookingRepository: any BookingRepository
     private let conversationRepository: any ConversationRepository
+    private let reviewRepository: any ReviewRepository
     private let createdBookingEvent: GuestBookingDetail?
     private let onConsumeCreatedBooking: () -> Void
     private let onExploreStays: () -> Void
@@ -28,6 +29,7 @@ struct TripsRoute<Header: View>: View {
     init(
         bookingRepository: any BookingRepository,
         conversationRepository: any ConversationRepository,
+        reviewRepository: any ReviewRepository,
         navigationPath: Binding<[TripsDestination]>,
         createdBookingEvent: GuestBookingDetail?,
         onConsumeCreatedBooking: @escaping () -> Void,
@@ -39,6 +41,7 @@ struct TripsRoute<Header: View>: View {
         _navigationPath = navigationPath
         self.bookingRepository = bookingRepository
         self.conversationRepository = conversationRepository
+        self.reviewRepository = reviewRepository
         self.createdBookingEvent = createdBookingEvent
         self.onConsumeCreatedBooking = onConsumeCreatedBooking
         self.onExploreStays = onExploreStays
@@ -98,6 +101,7 @@ struct TripsRoute<Header: View>: View {
                     bookingID: bookingID,
                     repository: bookingRepository,
                     conversationRepository: conversationRepository,
+                    reviewRepository: reviewRepository,
                     initialBooking: initialBooking,
                     justCreated: justCreated,
                     onBookingUpdated: { updatedBooking in
@@ -170,7 +174,8 @@ struct TripsRoute<Header: View>: View {
             staySummary: "\(trip.nights) \(nightUnit) · \(trip.guestsCount) \(guestUnit)",
             expiresLabel: expiresLabel,
             totalPriceLabel: formatUsdCents(trip.totalPriceCents),
-            cancellationPolicyLabel: "\(trip.cancellationPolicySnapshot.displayLabel) cancellation"
+            cancellationPolicyLabel: "\(trip.cancellationPolicySnapshot.displayLabel) cancellation",
+            hasReview: trip.hasReview
         )
     }
 

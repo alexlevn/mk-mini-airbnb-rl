@@ -286,6 +286,7 @@ struct MainShellView: View {
             TripsRoute(
                 bookingRepository: bookingRepository,
                 conversationRepository: conversationRepository,
+                reviewRepository: reviewRepository,
                 navigationPath: $tripsPath,
                 createdBookingEvent: latestCreatedBooking,
                 onConsumeCreatedBooking: {

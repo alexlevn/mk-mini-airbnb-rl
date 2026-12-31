@@ -4,8 +4,12 @@ import SwiftUI
 
 struct TripDetailRoute: View {
     @State private var viewModel: TripDetailViewModel
+    @State private var reviewViewModel: BookingReviewViewModel
     @State private var pendingAction: PendingTripDetailAction?
     @State private var nextActionID = 0
+    @State private var pendingReviewAction: PendingTripReviewAction?
+    @State private var nextReviewActionID = 0
+    @State private var justSubmittedReview = false
 
     private let conversationRepository: any ConversationRepository
     private let justCreated: Bool
@@ -16,6 +20,7 @@ struct TripDetailRoute: View {
         bookingID: String,
         repository: any BookingRepository,
         conversationRepository: any ConversationRepository,
+        reviewRepository: any ReviewRepository,
         initialBooking: GuestBookingDetail? = nil,
         justCreated: Bool = false,
         onBookingUpdated: @escaping (GuestBookingDetail) -> Void = { _ in },
@@ -26,6 +31,13 @@ struct TripDetailRoute: View {
                 bookingID: bookingID,
                 repository: repository,
                 initialBooking: initialBooking
+            )
+        )
+        _reviewViewModel = State(
+            initialValue: BookingReviewViewModel(
+                bookingID: bookingID,
+                initialReview: initialBooking?.id == bookingID ? initialBooking?.review : nil,
+                repository: reviewRepository
             )
         )
         self.conversationRepository = conversationRepository
@@ -39,7 +51,7 @@ struct TripDetailRoute: View {
             state: screenState,
             cancelReasonInput: cancelReasonBinding,
             onRefresh: {
-                guard !viewModel.isSubmittingCancel else {
+                guard !viewModel.isSubmittingCancel, !reviewViewModel.isSubmitting else {
                     return
                 }
                 await viewModel.refresh()
@@ -69,6 +81,23 @@ struct TripDetailRoute: View {
                         onConversationOpened: onOpenConversation
                     )
                 }
+            },
+            reviewSection: {
+                if let booking = viewModel.booking, booking.status == .completed {
+                    BookingReviewSection(
+                        state: reviewSectionState,
+                        commentDraft: reviewCommentBinding,
+                        onSelectRating: { rating in
+                            reviewViewModel.selectRating(rating)
+                        },
+                        onSubmitReview: {
+                            enqueueReview(.submit)
+                        },
+                        onRetry: {
+                            enqueueReview(.retry)
+                        }
+                    )
+                }
             }
         )
         .task(id: viewModel.bookingID) {
@@ -85,12 +114,51 @@ struct TripDetailRoute: View {
             }
             await perform(action.kind)
         }
+        .task(id: pendingReviewAction) {
+            guard let action = pendingReviewAction else {
+                return
+            }
+            defer {
+                if pendingReviewAction == action {
+                    pendingReviewAction = nil
+                }
+            }
+            await performReview(action.kind)
+        }
         .onChange(of: viewModel.booking) { _, updatedBooking in
             guard let updatedBooking else {
                 return
             }
+            reviewViewModel.syncSubmittedReview(updatedBooking.review)
             onBookingUpdated(updatedBooking)
         }
+    }
+
+    private var reviewCommentBinding: Binding<String> {
+        Binding(
+            get: { reviewViewModel.commentDraft },
+            set: { newValue in
+                guard newValue != reviewViewModel.commentDraft else {
+                    return
+                }
+                reviewViewModel.updateCommentDraft(newValue)
+            }
+        )
+    }
+
+    private var reviewSectionState: BookingReviewSectionState {
+        BookingReviewSectionState(
+            submittedReview: reviewViewModel.submittedReview ?? viewModel.booking?.review,
+            selectedRating: reviewViewModel.selectedRating,
+            trimmedCommentLength: reviewViewModel.trimmedCommentLength,
+            ratingError: reviewViewModel.ratingError,
+            commentError: reviewViewModel.commentError,
+            bannerError: reviewViewModel.bannerError,
+            isNetworkError: reviewViewModel.isNetworkError,
+            canRetry: reviewViewModel.canRetry,
+            isSubmitting: reviewViewModel.isSubmitting,
+            justSubmitted: justSubmittedReview
+        )
     }
 
     private var cancelReasonBinding: Binding<String> {
@@ -411,6 +479,40 @@ struct TripDetailRoute: View {
             await viewModel.retryCancelAction()
         }
     }
+
+    private func enqueueReview(_ kind: PendingTripReviewAction.Kind) {
+        // Ignore rapid duplicate taps while a review submission is already in flight.
+        guard pendingReviewAction == nil,
+            !reviewViewModel.isSubmitting,
+            reviewViewModel.submittedReview == nil
+        else {
+            return
+        }
+        nextReviewActionID += 1
+        pendingReviewAction = PendingTripReviewAction(id: nextReviewActionID, kind: kind)
+    }
+
+    private func performReview(_ kind: PendingTripReviewAction.Kind) async {
+        let succeeded: Bool
+        switch kind {
+        case .submit:
+            succeeded = await reviewViewModel.submitReview()
+        case .retry:
+            succeeded = await reviewViewModel.retry()
+        }
+
+        if succeeded, let submittedReview = reviewViewModel.submittedReview {
+            justSubmittedReview = true
+            if let updatedDetail = viewModel.applySubmittedReview(submittedReview) {
+                onBookingUpdated(updatedDetail)
+            }
+        } else if reviewViewModel.isReviewAlreadyExistsConflict
+            || reviewViewModel.lastErrorCode == "BOOKING_NOT_COMPLETED"
+        {
+            // Re-sync booking detail so an existing review or updated booking status appears immediately.
+            await viewModel.refresh()
+        }
+    }
 }
 
 private struct PendingTripDetailAction: Equatable {
@@ -419,6 +521,16 @@ private struct PendingTripDetailAction: Equatable {
         case beginCancel
         case submitCancel
         case retryCancel
+    }
+
+    let id: Int
+    let kind: Kind
+}
+
+private struct PendingTripReviewAction: Equatable {
+    enum Kind: Equatable {
+        case submit
+        case retry
     }
 
     let id: Int
