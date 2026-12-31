@@ -59,6 +59,7 @@ const GUEST_NAV_ITEMS: readonly PrimaryNavItem[] = [
 const HOST_NAV_ITEMS: readonly PrimaryNavItem[] = [
   { href: "/host", label: "Host Hub" },
   { href: "/host/bookings", label: "Bookings" },
+  { href: "/host/reviews", label: "Reviews" },
   { href: "/inbox", label: "Inbox" },
   { href: "/notifications", label: "Notifications" },
   { href: "/profile", label: "Profile" },

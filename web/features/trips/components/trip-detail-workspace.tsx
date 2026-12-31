@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { UserAvatar } from "@/components/user-avatar";
 import { MessageActionButton } from "@/features/inbox";
+import { BookingReviewCard } from "@/features/reviews";
 import {
   BOOKING_STATUS_LABELS,
   CANCEL_PENALTY_TYPE_LABELS,
@@ -29,6 +30,7 @@ import type {
   BookingStatus,
   CancelBookingPreview,
   GuestBookingDetail,
+  ReviewItem,
 } from "@/types/api";
 
 interface TripDetailWorkspaceProps {
@@ -481,6 +483,30 @@ export function TripDetailWorkspace({
     });
   }
 
+  function handleReviewSubmitted(review: ReviewItem) {
+    // Cancel any older refresh so stale booking data cannot revert the published review.
+    refreshSeqRef.current += 1;
+    refreshAbortRef.current?.abort();
+    refreshLockRef.current = false;
+    setIsRefreshing(false);
+
+    setOverride((prev) => {
+      const currentBooking =
+        prev !== null && prev.baseBooking === initialBooking
+          ? prev.booking
+          : initialBooking;
+      return {
+        baseBooking: initialBooking,
+        booking: {
+          ...currentBooking,
+          has_review: true,
+          review,
+        },
+        error: null,
+      };
+    });
+  }
+
   const coverSrc = resolveListingPhotoSrc(
     booking.listing.cover_photo_url,
     apiBaseUrl,
@@ -891,6 +917,14 @@ export function TripDetailWorkspace({
           </dl>
         </section>
       ) : null}
+
+      <BookingReviewCard
+        apiBaseUrl={apiBaseUrl}
+        bookingId={booking.id}
+        bookingStatus={booking.status}
+        initialReview={booking.review}
+        onReviewSubmitted={handleReviewSubmitted}
+      />
 
       {booking.cancel_penalty_type ? (
         <section

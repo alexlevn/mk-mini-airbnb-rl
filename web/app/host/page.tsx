@@ -6,6 +6,7 @@ import { HostListingsDashboard } from "@/features/host-listings";
 import { fetchHostBookings } from "@/lib/api/bookings";
 import { resolveApiBaseUrl } from "@/lib/api/health";
 import { fetchHostListings } from "@/lib/api/listings";
+import { fetchHostReviews } from "@/lib/api/reviews";
 import {
   getServerAuthSession,
   getServerSessionCookieHeader,
@@ -32,6 +33,9 @@ export default async function HostPage() {
   let initialListingsError: string | null = null;
   let pendingBookingsCount: number | null = null;
   let pendingBookingsError: string | null = null;
+  let hostReviewsCount: number | null = null;
+  let unrepliedReviewsCount: number | null = null;
+  let hostReviewsError: string | null = null;
 
   if (session.status === "authenticated") {
     // Read cookies outside try/catch so Next.js dynamic bail-out signals propagate.
@@ -42,21 +46,27 @@ export default async function HostPage() {
     } else {
       const requestHeaders = { Cookie: cookieHeader };
 
-      const [listingsOutcome, bookingsOutcome] = await Promise.allSettled([
-        fetchHostListings({
-          baseUrl: apiBaseUrl,
-          headers: requestHeaders,
-          signal: AbortSignal.timeout(5_000),
-        }),
-        fetchHostBookings(
-          { status: "pending" },
-          {
+      const [listingsOutcome, bookingsOutcome, reviewsOutcome] =
+        await Promise.allSettled([
+          fetchHostListings({
             baseUrl: apiBaseUrl,
             headers: requestHeaders,
             signal: AbortSignal.timeout(5_000),
-          },
-        ),
-      ]);
+          }),
+          fetchHostBookings(
+            { status: "pending" },
+            {
+              baseUrl: apiBaseUrl,
+              headers: requestHeaders,
+              signal: AbortSignal.timeout(5_000),
+            },
+          ),
+          fetchHostReviews({
+            baseUrl: apiBaseUrl,
+            headers: requestHeaders,
+            signal: AbortSignal.timeout(5_000),
+          }),
+        ]);
 
       const hasUnauthorized =
         (listingsOutcome.status === "fulfilled" &&
@@ -66,7 +76,11 @@ export default async function HostPage() {
         (bookingsOutcome.status === "fulfilled" &&
           !bookingsOutcome.value.ok &&
           bookingsOutcome.value.kind === "api" &&
-          bookingsOutcome.value.status === 401);
+          bookingsOutcome.value.status === 401) ||
+        (reviewsOutcome.status === "fulfilled" &&
+          !reviewsOutcome.value.ok &&
+          reviewsOutcome.value.kind === "api" &&
+          reviewsOutcome.value.status === 401);
 
       if (hasUnauthorized) {
         session = { status: "unauthenticated" };
@@ -91,6 +105,20 @@ export default async function HostPage() {
         } else {
           pendingBookingsError =
             "Unable to check pending booking requests right now.";
+        }
+
+        if (reviewsOutcome.status === "fulfilled") {
+          if (reviewsOutcome.value.ok) {
+            const reviews = reviewsOutcome.value.data.reviews;
+            hostReviewsCount = reviews.length;
+            unrepliedReviewsCount = reviews.filter(
+              (review) => review.host_reply === null,
+            ).length;
+          } else {
+            hostReviewsError = reviewsOutcome.value.message;
+          }
+        } else {
+          hostReviewsError = "Unable to check guest reviews right now.";
         }
       }
     }
@@ -265,6 +293,55 @@ export default async function HostPage() {
                   className="inline-flex min-h-11 items-center justify-center rounded-xl bg-accent px-4 py-2 text-sm font-semibold text-accent-ink transition-colors hover:bg-accent-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
                 >
                   Review booking requests
+                </Link>
+              </div>
+            </section>
+
+            <section
+              aria-labelledby="host-guest-reviews-heading"
+              className="rounded-2xl border border-border bg-surface-elevated p-5 sm:p-6"
+            >
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="min-w-0 flex-1 space-y-1">
+                  <p className="text-xs font-semibold uppercase tracking-wider text-ink-muted">
+                    Reviews
+                  </p>
+                  <h2
+                    id="host-guest-reviews-heading"
+                    className="text-base font-semibold text-ink sm:text-lg"
+                  >
+                    Guest Reviews
+                  </h2>
+                </div>
+
+                {unrepliedReviewsCount !== null && unrepliedReviewsCount > 0 ? (
+                  <span className="inline-flex shrink-0 items-center rounded-full border border-warning-border bg-warning-surface px-3 py-1 text-xs font-semibold text-warning">
+                    {unrepliedReviewsCount} needs reply
+                  </span>
+                ) : null}
+              </div>
+
+              {hostReviewsError ? (
+                <p className="mt-2 text-sm leading-relaxed text-danger">
+                  {hostReviewsError}
+                </p>
+              ) : (
+                <p className="mt-2 text-sm leading-relaxed text-ink-muted">
+                  {hostReviewsCount === null || hostReviewsCount === 0
+                    ? "No guest reviews yet across your listings."
+                    : unrepliedReviewsCount !== null &&
+                        unrepliedReviewsCount > 0
+                      ? `${hostReviewsCount === 1 ? "1 guest review" : `${hostReviewsCount} guest reviews`} — ${unrepliedReviewsCount === 1 ? "1 awaiting your public reply." : `${unrepliedReviewsCount} awaiting your public reply.`}`
+                      : `${hostReviewsCount === 1 ? "1 guest review" : `${hostReviewsCount} guest reviews`} — all replied to.`}
+                </p>
+              )}
+
+              <div className="mt-4 flex flex-wrap items-center gap-3">
+                <Link
+                  href="/host/reviews"
+                  className="inline-flex min-h-11 items-center justify-center rounded-xl border border-border bg-surface px-4 py-2 text-sm font-semibold text-ink transition-colors hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                >
+                  Open guest reviews
                 </Link>
               </div>
             </section>

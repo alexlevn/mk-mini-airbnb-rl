@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { UserAvatar } from "@/components/user-avatar";
 import { MessageActionButton } from "@/features/inbox";
+import { ListingReviewsSection } from "@/features/reviews";
 import { FavoriteToggleButton } from "@/features/wishlist";
 import { extractZodFieldErrors } from "@/lib/api/auth";
 import {
@@ -40,18 +41,30 @@ import type {
   ListingQuote,
   PublicListingCalendarMonth,
   PublicListingDetail,
+  ReviewItem,
 } from "@/types/api";
 
 interface ListingDetailWorkspaceProps {
   apiBaseUrl: string;
   listing: PublicListingDetail;
   initialCalendar: PublicListingCalendarMonth;
+  initialReviews?: ReviewItem[];
   initialCheckIn: string;
   initialCheckOut: string;
   initialGuests: number;
   initialQuote: ListingQuote | null;
   initialQuoteError: string | null;
   currentUser?: AuthUser | null;
+}
+
+interface ReviewsOverride {
+  baseListingId: string;
+  baseReviews: ReviewItem[];
+  baseAvgRating: number | null;
+  baseReviewCount: number;
+  reviews: ReviewItem[];
+  avgRating: number | null;
+  reviewCount: number;
 }
 
 interface BookingSubmitErrorState {
@@ -174,10 +187,13 @@ function validateQuoteDraft(draft: QuoteDraft): {
   };
 }
 
+const EMPTY_REVIEWS: ReviewItem[] = [];
+
 export function ListingDetailWorkspace({
   apiBaseUrl,
   listing,
   initialCalendar,
+  initialReviews = EMPTY_REVIEWS,
   initialCheckIn,
   initialCheckOut,
   initialGuests,
@@ -223,6 +239,8 @@ export function ListingDetailWorkspace({
   // Calendar state derived from server prop unless navigated client-side.
   const [calendarOverride, setCalendarOverride] =
     useState<CalendarOverride | null>(null);
+  const [reviewsOverride, setReviewsOverride] =
+    useState<ReviewsOverride | null>(null);
   const [isLoadingCalendar, setIsLoadingCalendar] = useState(false);
 
   const hasMatchingCalendar =
@@ -235,6 +253,20 @@ export function ListingDetailWorkspace({
     ? calendarOverride.requestedMonth
     : initialCalendar.month;
   const calendarError = hasMatchingCalendar ? calendarOverride.error : null;
+
+  const hasMatchingReviews =
+    reviewsOverride !== null &&
+    reviewsOverride.baseListingId === listing.id &&
+    reviewsOverride.baseReviews === initialReviews &&
+    reviewsOverride.baseAvgRating === listing.avg_rating &&
+    reviewsOverride.baseReviewCount === listing.review_count;
+  const reviews = hasMatchingReviews ? reviewsOverride.reviews : initialReviews;
+  const avgRating = hasMatchingReviews
+    ? reviewsOverride.avgRating
+    : listing.avg_rating;
+  const reviewCount = hasMatchingReviews
+    ? reviewsOverride.reviewCount
+    : listing.review_count;
 
   const calendarAbortRef = useRef<AbortController | null>(null);
   const calendarSeqRef = useRef(0);
@@ -342,6 +374,15 @@ export function ListingDetailWorkspace({
           requestedMonth: result.data.calendar.month,
           error: null,
         });
+        setReviewsOverride({
+          baseListingId: listing.id,
+          baseReviews: initialReviews,
+          baseAvgRating: listing.avg_rating,
+          baseReviewCount: listing.review_count,
+          reviews: result.data.reviews,
+          avgRating: result.data.listing.avg_rating,
+          reviewCount: result.data.listing.review_count,
+        });
         return;
       }
 
@@ -400,6 +441,34 @@ export function ListingDetailWorkspace({
       return;
     }
     void loadCalendarMonth(displayedMonth, true);
+  }
+
+  function handleReviewUpdated(updatedReview: ReviewItem): void {
+    setReviewsOverride((prev) => {
+      const hasPrev =
+        prev !== null &&
+        prev.baseListingId === listing.id &&
+        prev.baseReviews === initialReviews &&
+        prev.baseAvgRating === listing.avg_rating &&
+        prev.baseReviewCount === listing.review_count;
+      const currentReviews = hasPrev ? prev.reviews : initialReviews;
+      const currentAvgRating = hasPrev ? prev.avgRating : listing.avg_rating;
+      const currentReviewCount = hasPrev
+        ? prev.reviewCount
+        : listing.review_count;
+
+      return {
+        baseListingId: listing.id,
+        baseReviews: initialReviews,
+        baseAvgRating: listing.avg_rating,
+        baseReviewCount: listing.review_count,
+        reviews: currentReviews.map((review) =>
+          review.id === updatedReview.id ? updatedReview : review,
+        ),
+        avgRating: currentAvgRating,
+        reviewCount: currentReviewCount,
+      };
+    });
   }
 
   async function requestQuote(
@@ -707,13 +776,13 @@ export function ListingDetailWorkspace({
             {PROPERTY_TYPE_LABELS[listing.property_type]}
           </span>
           <span className="inline-flex items-center rounded-full border border-border bg-surface-elevated px-3 py-1 text-xs font-semibold text-ink">
-            {listing.avg_rating !== null ? (
+            {avgRating !== null ? (
               <>
                 <span aria-hidden="true" className="mr-1 text-accent">
                   ★
                 </span>
-                {listing.avg_rating.toFixed(1)} (
-                {formatPlural(listing.review_count, "review", "reviews")})
+                {avgRating.toFixed(1)} (
+                {formatPlural(reviewCount, "review", "reviews")})
               </>
             ) : (
               "New stay"
@@ -1027,53 +1096,34 @@ export function ListingDetailWorkspace({
             </section>
           ) : null}
 
-          {/* Cancellation policy & reviews */}
+          {/* Cancellation policy */}
           <section
             aria-labelledby="policies-and-reviews-heading"
-            className="grid grid-cols-1 gap-4 rounded-2xl border border-border bg-surface-elevated p-5 sm:grid-cols-2"
+            className="space-y-1.5 rounded-2xl border border-border bg-surface-elevated p-5"
           >
-            <div className="min-w-0 space-y-1.5">
-              <h2
-                id="policies-and-reviews-heading"
-                className="text-base font-semibold text-ink"
-              >
-                Cancellation policy
-              </h2>
-              <p className="text-sm font-semibold text-ink">
-                {CANCELLATION_POLICY_LABELS[listing.cancellation_policy]}
-              </p>
-              <p className="text-xs leading-relaxed text-ink-muted">
-                {CANCELLATION_POLICY_DESCRIPTIONS[listing.cancellation_policy]}
-              </p>
-            </div>
-
-            <div className="min-w-0 space-y-1.5 border-t border-border pt-4 sm:border-l sm:border-t-0 sm:pl-4 sm:pt-0">
-              <h3 className="text-base font-semibold text-ink">
-                Guest rating
-              </h3>
-              {listing.avg_rating !== null ? (
-                <>
-                  <p className="text-sm font-semibold text-ink">
-                    <span aria-hidden="true" className="mr-1 text-accent">
-                      ★
-                    </span>
-                    {listing.avg_rating.toFixed(1)} out of 5
-                  </p>
-                  <p className="text-xs text-ink-muted">
-                    Based on{" "}
-                    {formatPlural(listing.review_count, "review", "reviews")}.
-                  </p>
-                </>
-              ) : (
-                <>
-                  <p className="text-sm font-semibold text-ink">New stay</p>
-                  <p className="text-xs text-ink-muted">
-                    No guest reviews yet.
-                  </p>
-                </>
-              )}
-            </div>
+            <h2
+              id="policies-and-reviews-heading"
+              className="text-base font-semibold text-ink"
+            >
+              Cancellation policy
+            </h2>
+            <p className="text-sm font-semibold text-ink">
+              {CANCELLATION_POLICY_LABELS[listing.cancellation_policy]}
+            </p>
+            <p className="text-xs leading-relaxed text-ink-muted">
+              {CANCELLATION_POLICY_DESCRIPTIONS[listing.cancellation_policy]}
+            </p>
           </section>
+
+          {/* Guest reviews & inline host reply */}
+          <ListingReviewsSection
+            apiBaseUrl={apiBaseUrl}
+            avgRating={avgRating}
+            reviewCount={reviewCount}
+            reviews={reviews}
+            canHostReply={isCurrentUserHost}
+            onReviewUpdated={handleReviewUpdated}
+          />
 
           {/* Monthly public availability calendar */}
           <section

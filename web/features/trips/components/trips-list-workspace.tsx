@@ -391,11 +391,26 @@ export function TripsListWorkspace({
                             </p>
                           </div>
 
-                          <span
-                            className={`inline-flex shrink-0 items-center rounded-full border px-3 py-1 text-xs font-semibold ${statusBadgeClass}`}
-                          >
-                            {statusLabel}
-                          </span>
+                          <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
+                            <span
+                              className={`inline-flex shrink-0 items-center rounded-full border px-3 py-1 text-xs font-semibold ${statusBadgeClass}`}
+                            >
+                              {statusLabel}
+                            </span>
+                            {trip.status === "completed" ? (
+                              <span
+                                className={
+                                  trip.has_review
+                                    ? "inline-flex shrink-0 items-center rounded-full border border-success-border bg-success-surface px-2.5 py-1 text-xs font-semibold text-success"
+                                    : "inline-flex shrink-0 items-center rounded-full border border-warning-border bg-warning-surface px-2.5 py-1 text-xs font-semibold text-warning"
+                                }
+                              >
+                                {trip.has_review
+                                  ? "Reviewed"
+                                  : "Leave a review"}
+                              </span>
+                            ) : null}
+                          </div>
                         </div>
 
                         <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-ink">

@@ -19,6 +19,7 @@ import type {
   ListingQuote,
   PublicListingCalendarMonth,
   PublicListingDetail,
+  ReviewItem,
 } from "@/types/api";
 
 // Read runtime API_BASE_URL, route params, query params, and session per request.
@@ -42,6 +43,7 @@ type DetailPageLoadState =
       status: "ready";
       listing: PublicListingDetail;
       calendar: PublicListingCalendarMonth;
+      reviews: ReviewItem[];
       initialQuote: ListingQuote | null;
       initialQuoteError: string | null;
     }
@@ -211,6 +213,7 @@ export default async function ListingDetailPage({
         status: "ready",
         listing: detailResult.data.listing,
         calendar: detailResult.data.calendar,
+        reviews: detailResult.data.reviews,
         initialQuote,
         initialQuoteError,
       };
@@ -314,6 +317,7 @@ export default async function ListingDetailPage({
             apiBaseUrl={apiBaseUrl}
             listing={loadState.listing}
             initialCalendar={loadState.calendar}
+            initialReviews={loadState.reviews}
             initialCheckIn={parsedQuery.checkIn}
             initialCheckOut={parsedQuery.checkOut}
             initialGuests={parsedQuery.guests}
