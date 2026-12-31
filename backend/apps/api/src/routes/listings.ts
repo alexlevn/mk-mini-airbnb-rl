@@ -30,7 +30,9 @@ import {
   findListingsByHostId,
   findPublishedListingDetailById,
   findPublishedListingQuoteContext,
+  getFavoriteListingIdsForUser,
   hasConfirmedOrCompletedBookingForListing,
+  listReviewsByListingId,
   reorderListingPhotos,
   searchPublishedListingsWithPhotos,
   setListingCoverPhoto,
@@ -50,6 +52,7 @@ import { parseBody, type ParseBodyResult } from "../lib/parse-body.js";
 import { requireUser, type AppEnv } from "../middleware/auth-guard.js";
 import { jsonError } from "../middleware/error-handler.js";
 import { assertResourceOwner } from "../middleware/ownership-guard.js";
+import { toReviewItemDto, type ReviewItemDto } from "./reviews.js";
 
 export interface ListingPhotoDto {
   readonly id: string;
@@ -109,6 +112,7 @@ export interface PublicListingSummaryDto {
   readonly avg_rating: number | null;
   readonly review_count: number;
   readonly photos: ListingPhotoDto[];
+  readonly is_favorited: boolean;
   readonly created_at: string;
   readonly updated_at: string;
 }
@@ -133,6 +137,7 @@ export interface PublicListingCalendarMonthDto {
 export interface PublicListingDetailResponseDto {
   readonly listing: PublicListingDetailDto;
   readonly calendar: PublicListingCalendarMonthDto;
+  readonly reviews: ReviewItemDto[];
 }
 
 export interface QuoteValidationReasonDto {
@@ -212,10 +217,10 @@ export function toHostListingDto({ listing, photos }: ListingWithPhotos): HostLi
 }
 
 // Explicitly project public fields so private full_address and check_in_instructions never leak.
-export function toPublicListingSummaryDto({
-  listing,
-  photos,
-}: ListingWithPhotos): PublicListingSummaryDto {
+export function toPublicListingSummaryDto(
+  { listing, photos }: ListingWithPhotos,
+  isFavorited = false,
+): PublicListingSummaryDto {
   return {
     id: listing.id,
     host_id: listing.hostId,
@@ -238,6 +243,7 @@ export function toPublicListingSummaryDto({
     avg_rating: listing.avgRating === null ? null : Number(listing.avgRating),
     review_count: listing.reviewCount,
     photos: photos.map(toListingPhotoDto),
+    is_favorited: isFavorited,
     created_at: listing.createdAt.toISOString(),
     updated_at: listing.updatedAt.toISOString(),
   };
@@ -255,12 +261,16 @@ export function toPublicListingHostDto(host: PublicListingHostSummary): PublicLi
 export function toPublicListingDetailDto(
   detail: PublicListingDetailRecord,
   includePrivateAccess = false,
+  isFavorited = false,
 ): PublicListingDetailDto {
   const base: PublicListingDetailDto = {
-    ...toPublicListingSummaryDto({
-      listing: detail.listing,
-      photos: detail.photos,
-    }),
+    ...toPublicListingSummaryDto(
+      {
+        listing: detail.listing,
+        photos: detail.photos,
+      },
+      isFavorited,
+    ),
     host: toPublicListingHostDto(detail.host),
   };
 
@@ -793,7 +803,23 @@ export function publicListingRoutes(deps: PublicListingRouteDeps): Hono<AppEnv> 
       },
       deps.confirmedDatesProvider,
     );
-    return c.json({ listings: rows.map(toPublicListingSummaryDto) }, 200);
+    const authUser = c.get("authUser");
+    const favoriteIds =
+      authUser !== null && rows.length > 0
+        ? await getFavoriteListingIdsForUser(
+            deps.db,
+            authUser.id,
+            rows.map((row) => row.listing.id),
+          )
+        : new Set<string>();
+    return c.json(
+      {
+        listings: rows.map((row) =>
+          toPublicListingSummaryDto(row, favoriteIds.has(row.listing.id)),
+        ),
+      },
+      200,
+    );
   });
 
   router.get("/:listingId/quote", async (c) => {
@@ -880,13 +906,23 @@ export function publicListingRoutes(deps: PublicListingRouteDeps): Hono<AppEnv> 
       authUser !== null &&
       (authUser.id === detail.listing.hostId ||
         (await hasConfirmedOrCompletedBookingForListing(deps.db, detail.listing.id, authUser.id)));
+    const favoriteIds =
+      authUser !== null
+        ? await getFavoriteListingIdsForUser(deps.db, authUser.id, [detail.listing.id])
+        : new Set<string>();
+    const reviewRecords = await listReviewsByListingId(deps.db, detail.listing.id);
 
     const response: PublicListingDetailResponseDto = {
-      listing: toPublicListingDetailDto(detail, includePrivateAccess),
+      listing: toPublicListingDetailDto(
+        detail,
+        includePrivateAccess,
+        favoriteIds.has(detail.listing.id),
+      ),
       calendar: {
         month: detail.month,
         unavailable_dates: [...detail.unavailableDates],
       },
+      reviews: reviewRecords.map(toReviewItemDto),
     };
     return c.json(response, 200);
   });

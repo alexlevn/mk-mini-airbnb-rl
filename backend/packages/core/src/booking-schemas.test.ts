@@ -896,11 +896,14 @@ describe("OpenAPI booking contract parity", () => {
     expect(guestSummaryKeys).not.toContain("phone");
 
     const summarySchema = spec.components.schemas.GuestBookingSummary;
-    expect(summarySchema?.required).toHaveLength(16);
+    expect(summarySchema?.required).toHaveLength(17);
+    expect(summarySchema?.required).toContain("has_review");
     expect(summarySchema?.properties?.total_price_cents?.format).toBe("int64");
 
     const detailSchema = spec.components.schemas.GuestBookingDetail;
-    expect(detailSchema?.required).toHaveLength(24);
+    expect(detailSchema?.required).toHaveLength(26);
+    expect(detailSchema?.required).toContain("has_review");
+    expect(detailSchema?.required).toContain("review");
     expect(detailSchema?.required).not.toContain("full_address");
     expect(detailSchema?.required).not.toContain("check_in_instructions");
     expect(detailSchema?.properties).toHaveProperty("full_address");
@@ -909,7 +912,8 @@ describe("OpenAPI booking contract parity", () => {
     expect(detailSchema?.properties?.cancel_penalty_cents?.format).toBe("int64");
 
     const publicListingDetail = spec.components.schemas.PublicListingDetail;
-    expect(publicListingDetail?.required).toHaveLength(24);
+    expect(publicListingDetail?.required).toHaveLength(25);
+    expect(publicListingDetail?.required).toContain("is_favorited");
     expect(publicListingDetail?.required).not.toContain("full_address");
     expect(publicListingDetail?.required).not.toContain("check_in_instructions");
     expect(publicListingDetail?.properties).toHaveProperty("full_address");

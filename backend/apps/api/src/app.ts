@@ -33,6 +33,7 @@ import {
 } from "./routes/bookings.js";
 import { hostCalendarRoutes } from "./routes/calendar.js";
 import { conversationRoutes, type SendNewMessageEmailFn } from "./routes/conversations.js";
+import { favoriteRoutes } from "./routes/favorites.js";
 import { healthRoutes } from "./routes/health.js";
 import {
   hostBookingRoutes,
@@ -47,6 +48,7 @@ import {
 import { hostListingRoutes, publicListingRoutes } from "./routes/listings.js";
 import { notificationRoutes } from "./routes/notifications.js";
 import { profileRoutes, userProfileRoutes } from "./routes/profile.js";
+import { bookingReviewRoutes, hostReviewRoutes, reviewReplyRoutes } from "./routes/reviews.js";
 import { uploadRoutes } from "./routes/uploads.js";
 
 export type SendNewReviewEmailFn = (params: NewReviewEmailParams) => Promise<void>;
@@ -283,6 +285,38 @@ export function createApp(deps: AppDeps): Hono<AppEnv> {
       notificationService,
       confirmedDatesProvider: deps.confirmedDatesProvider,
       now: deps.now,
+    }),
+  );
+
+  app.route(
+    "/api/v1/bookings",
+    bookingReviewRoutes({
+      db: deps.db,
+      notificationService,
+      now: deps.now,
+    }),
+  );
+
+  app.route(
+    "/api/v1/favorites",
+    favoriteRoutes({
+      db: deps.db,
+      now: deps.now,
+    }),
+  );
+
+  app.route(
+    "/api/v1/reviews",
+    reviewReplyRoutes({
+      db: deps.db,
+      now: deps.now,
+    }),
+  );
+
+  app.route(
+    "/api/v1/host/reviews",
+    hostReviewRoutes({
+      db: deps.db,
     }),
   );
 

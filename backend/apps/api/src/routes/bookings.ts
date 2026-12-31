@@ -18,6 +18,8 @@ import {
   cancelGuestBooking,
   createBookingRequest,
   findGuestBookingDetailById,
+  findReviewByBookingId,
+  findReviewedBookingIds,
   getGuestBookingCancelPreview,
   listGuestBookings,
   type BookingHostSummaryRecord,
@@ -32,6 +34,7 @@ import { parseBody, parseOptionalBody, type ParseBodyResult } from "../lib/parse
 import { requireUser, type AppEnv } from "../middleware/auth-guard.js";
 import { jsonError } from "../middleware/error-handler.js";
 import type { PublicListingHostDto } from "./listings.js";
+import { toReviewItemDto, type ReviewItemDto } from "./reviews.js";
 
 export type SendBookingRequestEmailFn = (params: BookingRequestEmailParams) => Promise<void>;
 export type SendBookingCancelledEmailFn = (params: BookingCancelledEmailParams) => Promise<void>;
@@ -63,6 +66,7 @@ export interface GuestBookingSummaryDto {
   readonly created_at: string;
   readonly listing: BookingListingSummaryDto;
   readonly host: PublicListingHostDto;
+  readonly has_review: boolean;
 }
 
 export interface GuestBookingDetailDto extends GuestBookingSummaryDto {
@@ -74,6 +78,7 @@ export interface GuestBookingDetailDto extends GuestBookingSummaryDto {
   readonly confirmed_at: string | null;
   readonly cancelled_at: string | null;
   readonly updated_at: string;
+  readonly review: ReviewItemDto | null;
   readonly full_address?: string;
   readonly check_in_instructions?: string | null;
 }
@@ -134,6 +139,7 @@ function toBookingHostDto(host: BookingHostSummaryRecord): PublicListingHostDto 
 
 export function toGuestBookingSummaryDto(
   record: GuestBookingSummaryRecord,
+  hasReview = false,
 ): GuestBookingSummaryDto {
   const { booking } = record;
   return {
@@ -153,13 +159,17 @@ export function toGuestBookingSummaryDto(
     created_at: booking.createdAt.toISOString(),
     listing: toBookingListingSummaryDto(record.listing),
     host: toBookingHostDto(record.host),
+    has_review: hasReview,
   };
 }
 
-export function toGuestBookingDetailDto(record: GuestBookingDetailRecord): GuestBookingDetailDto {
+export function toGuestBookingDetailDto(
+  record: GuestBookingDetailRecord,
+  review: ReviewItemDto | null = null,
+): GuestBookingDetailDto {
   const { booking } = record;
   const base: GuestBookingDetailDto = {
-    ...toGuestBookingSummaryDto(record),
+    ...toGuestBookingSummaryDto(record, review !== null),
     guest_note: booking.guestNote,
     host_decline_reason: booking.hostDeclineReason,
     cancel_reason: booking.cancelReason,
@@ -168,6 +178,7 @@ export function toGuestBookingDetailDto(record: GuestBookingDetailRecord): Guest
     confirmed_at: booking.confirmedAt ? booking.confirmedAt.toISOString() : null,
     cancelled_at: booking.cancelledAt ? booking.cancelledAt.toISOString() : null,
     updated_at: booking.updatedAt.toISOString(),
+    review,
   };
 
   // Omit private access keys entirely unless unlocked by confirmed/completed status.
@@ -365,8 +376,14 @@ export function bookingRoutes(deps: BookingRouteDeps): Hono<AppEnv> {
     }
 
     const rows = await listGuestBookings(deps.db, authUser.id, parsedQuery.data);
+    const reviewedBookingIds = await findReviewedBookingIds(
+      deps.db,
+      rows.map((row) => row.booking.id),
+    );
     const response: GuestTripsResponseDto = {
-      trips: rows.map(toGuestBookingSummaryDto),
+      trips: rows.map((row) =>
+        toGuestBookingSummaryDto(row, reviewedBookingIds.has(row.booking.id)),
+      ),
     };
     return c.json(response, 200);
   });
@@ -391,8 +408,12 @@ export function bookingRoutes(deps: BookingRouteDeps): Hono<AppEnv> {
       return jsonError(c, 403, "FORBIDDEN", "You do not have permission to view this booking.", {});
     }
 
+    const reviewRecord = await findReviewByBookingId(deps.db, record.booking.id);
     const response: BookingRequestResponseDto = {
-      booking: toGuestBookingDetailDto(record),
+      booking: toGuestBookingDetailDto(
+        record,
+        reviewRecord ? toReviewItemDto(reviewRecord) : null,
+      ),
     };
     return c.json(response, 200);
   });

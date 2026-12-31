@@ -2893,6 +2893,7 @@ components:
         - avg_rating
         - review_count
         - photos
+        - is_favorited
         - created_at
         - updated_at
       properties:
@@ -2977,6 +2978,9 @@ components:
           maxItems: 15
           items:
             $ref: "#/components/schemas/ListingPhoto"
+        is_favorited:
+          type: boolean
+          description: Whether the authenticated caller has saved this listing to their wishlist (false when signed out).
         created_at:
           type: string
           format: date-time
@@ -3393,6 +3397,7 @@ components:
         - avg_rating
         - review_count
         - photos
+        - is_favorited
         - created_at
         - updated_at
         - host
@@ -3478,6 +3483,9 @@ components:
           maxItems: 15
           items:
             $ref: "#/components/schemas/ListingPhoto"
+        is_favorited:
+          type: boolean
+          description: Whether the authenticated caller has saved this listing to their wishlist (false when signed out).
         created_at:
           type: string
           format: date-time
@@ -3521,11 +3529,16 @@ components:
       required:
         - listing
         - calendar
+        - reviews
       properties:
         listing:
           $ref: "#/components/schemas/PublicListingDetail"
         calendar:
           $ref: "#/components/schemas/PublicListingCalendarMonth"
+        reviews:
+          type: array
+          items:
+            $ref: "#/components/schemas/ReviewItem"
     QuoteReasonCode:
       type: string
       enum:
@@ -3800,6 +3813,7 @@ components:
         - created_at
         - listing
         - host
+        - has_review
       properties:
         id:
           type: string
@@ -3850,6 +3864,9 @@ components:
           $ref: "#/components/schemas/BookingListingSummary"
         host:
           $ref: "#/components/schemas/PublicListingHost"
+        has_review:
+          type: boolean
+          description: Whether the guest has already submitted a post-stay review for this booking.
     GuestBookingDetail:
       type: object
       additionalProperties: false
@@ -3871,6 +3888,7 @@ components:
         - created_at
         - listing
         - host
+        - has_review
         - guest_note
         - host_decline_reason
         - cancel_reason
@@ -3879,6 +3897,7 @@ components:
         - confirmed_at
         - cancelled_at
         - updated_at
+        - review
       properties:
         id:
           type: string
@@ -3929,6 +3948,9 @@ components:
           $ref: "#/components/schemas/BookingListingSummary"
         host:
           $ref: "#/components/schemas/PublicListingHost"
+        has_review:
+          type: boolean
+          description: Whether the guest has already submitted a post-stay review for this booking.
         guest_note:
           type:
             - string
@@ -3967,6 +3989,11 @@ components:
         updated_at:
           type: string
           format: date-time
+        review:
+          oneOf:
+            - $ref: "#/components/schemas/ReviewItem"
+            - type: "null"
+          description: Submitted post-stay review for this booking, or null if not yet reviewed.
         full_address:
           type: string
           minLength: 1

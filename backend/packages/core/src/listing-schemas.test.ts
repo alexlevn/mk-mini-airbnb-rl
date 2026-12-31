@@ -390,7 +390,8 @@ describe("contracts/openapi.yaml listing paths and schemas", () => {
     const hostListingRequired = spec.components.schemas.HostListing?.required ?? [];
     const publicListingRequired = spec.components.schemas.PublicListingSummary?.required ?? [];
     expect(hostListingRequired).toHaveLength(25);
-    expect(publicListingRequired).toHaveLength(23);
+    expect(publicListingRequired).toHaveLength(24);
+    expect(publicListingRequired).toContain("is_favorited");
     expect(publicListingRequired).not.toContain("full_address");
     expect(publicListingRequired).not.toContain("check_in_instructions");
     expect(spec.components.schemas.PublicListingSummary?.properties?.full_address).toBeUndefined();
