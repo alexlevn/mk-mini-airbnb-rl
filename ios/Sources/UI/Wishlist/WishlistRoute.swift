@@ -32,8 +32,8 @@ struct WishlistRoute<Header: View>: View {
             },
             onExploreStays: onExploreStays,
             onRefresh: {
-                // Skip pull-to-refresh while a favorite toggle is in flight to avoid stale overwrites.
-                guard viewModel.togglingListingIDs.isEmpty else {
+                // Skip pull-to-refresh while a favorite action is queued or in flight.
+                guard pendingAction == nil, viewModel.togglingListingIDs.isEmpty else {
                     return
                 }
                 await viewModel.refresh()
@@ -45,7 +45,7 @@ struct WishlistRoute<Header: View>: View {
         )
         .task {
             if viewModel.hasLoaded {
-                guard viewModel.togglingListingIDs.isEmpty else {
+                guard pendingAction == nil, viewModel.togglingListingIDs.isEmpty else {
                     return
                 }
                 await viewModel.refresh()

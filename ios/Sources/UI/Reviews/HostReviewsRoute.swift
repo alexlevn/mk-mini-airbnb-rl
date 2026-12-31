@@ -40,8 +40,8 @@ struct HostReviewsRoute<Header: View>: View {
                 enqueue(.submitReply(reviewID: reviewID))
             },
             onRefresh: {
-                // Skip pull-to-refresh while a reply mutation is in flight to avoid stale overwrites.
-                guard viewModel.submittingReviewIDs.isEmpty else {
+                // Skip pull-to-refresh while a review action is queued or in flight.
+                guard pendingAction == nil, viewModel.submittingReviewIDs.isEmpty else {
                     return
                 }
                 await viewModel.refresh()
@@ -56,7 +56,7 @@ struct HostReviewsRoute<Header: View>: View {
         )
         .task {
             if viewModel.hasLoaded {
-                guard viewModel.submittingReviewIDs.isEmpty else {
+                guard pendingAction == nil, viewModel.submittingReviewIDs.isEmpty else {
                     return
                 }
                 await viewModel.refresh()
