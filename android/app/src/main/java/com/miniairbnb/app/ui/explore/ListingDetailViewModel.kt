@@ -10,6 +10,7 @@ import com.miniairbnb.app.domain.ExploreResult
 import com.miniairbnb.app.domain.MAX_SEARCH_GUESTS
 import com.miniairbnb.app.domain.MAX_STAY_NIGHTS
 import com.miniairbnb.app.domain.MIN_SEARCH_GUESTS
+import com.miniairbnb.app.domain.ReviewItem
 import com.miniairbnb.app.domain.calculateStayNights
 import com.miniairbnb.app.domain.currentUtcMonth
 import com.miniairbnb.app.domain.isValidCalendarMonth
@@ -17,6 +18,9 @@ import com.miniairbnb.app.domain.isValidIsoCalendarDate
 import com.miniairbnb.app.domain.monthFromIsoDate
 import com.miniairbnb.app.domain.shiftCalendarMonth
 import java.time.Clock
+import java.time.Instant
+import java.time.OffsetDateTime
+import java.time.format.DateTimeParseException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -150,6 +154,16 @@ class ListingDetailViewModel(
         fetchDetail(month = targetMonth, triggerQuoteIfPrefilled = !current.hasLoadedDetail)
     }
 
+    fun upsertReview(review: ReviewItem) {
+        if (review.listingId != listingId) {
+            return
+        }
+        _uiState.update { state ->
+            val updated = state.reviews.filterNot { it.id == review.id } + review
+            state.copy(reviews = sortReviews(updated))
+        }
+    }
+
     fun onCheckInChanged(value: String) {
         if (_uiState.value.checkInInput == value) {
             return
@@ -281,6 +295,10 @@ class ListingDetailViewModel(
                     _uiState.update { state ->
                         state.copy(
                             listing = result.data.listing,
+                            reviews = mergeReviews(
+                                fetched = result.data.reviews,
+                                existing = state.reviews
+                            ),
                             currentMonth = result.data.calendar.month,
                             unavailableDates = result.data.calendar.unavailableDates,
                             isLoadingDetail = false,
@@ -564,6 +582,61 @@ class ListingDetailViewModel(
                     initialGuests = initialGuests
                 )
             }
+        }
+    }
+}
+
+// Preserve a locally confirmed one-time host reply if an older month fetch completes afterward.
+private fun mergeReviews(fetched: List<ReviewItem>, existing: List<ReviewItem>): List<ReviewItem> {
+    val repliedById = existing
+        .filter { it.hasHostReply }
+        .associateBy { it.id }
+    val merged = fetched.map { item ->
+        if (!item.hasHostReply) {
+            repliedById[item.id] ?: item
+        } else {
+            item
+        }
+    }
+    return sortReviews(merged)
+}
+
+// Match backend ordering: created_at DESC, id DESC.
+private fun sortReviews(items: List<ReviewItem>): List<ReviewItem> {
+    val uniqueById = LinkedHashMap<String, ReviewItem>(items.size)
+    for (item in items) {
+        uniqueById[item.id] = item
+    }
+    return uniqueById.values.sortedWith { lhs, rhs ->
+        val createdOrder = compareReviewTimestampsAscending(rhs.createdAt, lhs.createdAt)
+        if (createdOrder != 0) {
+            return@sortedWith createdOrder
+        }
+        rhs.id.compareTo(lhs.id)
+    }
+}
+
+private fun compareReviewTimestampsAscending(lhs: String, rhs: String): Int {
+    val lhsInstant = parseReviewTimestampOrNull(lhs)
+    val rhsInstant = parseReviewTimestampOrNull(rhs)
+    if (lhsInstant != null && rhsInstant != null) {
+        return lhsInstant.compareTo(rhsInstant)
+    }
+    return lhs.compareTo(rhs)
+}
+
+private fun parseReviewTimestampOrNull(raw: String): Instant? {
+    val trimmed = raw.trim()
+    if (trimmed.isEmpty()) {
+        return null
+    }
+    return try {
+        Instant.parse(trimmed)
+    } catch (_: DateTimeParseException) {
+        try {
+            OffsetDateTime.parse(trimmed).toInstant()
+        } catch (_: DateTimeParseException) {
+            null
         }
     }
 }

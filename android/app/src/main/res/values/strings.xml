@@ -779,4 +779,25 @@
     </plurals>
     <string name="host_reviews_action_post_reply">Post public reply</string>
     <string name="host_reviews_action_posting_reply">Posting reply…</string>
+
+    <string name="listing_reviews_heading">Guest reviews</string>
+    <plurals name="listing_reviews_rating_summary">
+        <item quantity="one">%1$s · %2$d review</item>
+        <item quantity="other">%1$s · %2$d reviews</item>
+    </plurals>
+    <plurals name="listing_reviews_count_only">
+        <item quantity="one">%1$d review</item>
+        <item quantity="other">%1$d reviews</item>
+    </plurals>
+    <plurals name="listing_reviews_completed_stays_subtitle">
+        <item quantity="one">Based on %1$d completed stay</item>
+        <item quantity="other">Based on %1$d completed stays</item>
+    </plurals>
+    <string name="listing_reviews_empty_description">No guest reviews yet. Guests can leave a rating and review after completing a stay.</string>
+    <string name="listing_reviews_action_reply">Reply to review</string>
+    <string name="listing_reviews_action_cancel_reply">Cancel</string>
+    <string name="listing_reviews_reply_conflict_fallback">A host reply has already been published for this review.</string>
+    <string name="listing_reviews_reply_forbidden_fallback">You do not have permission to reply to this review.</string>
+    <string name="listing_reviews_reply_not_found_fallback">This review could not be found.</string>
+    <string name="listing_reviews_reply_error_fallback">Unable to publish your reply right now.</string>
 </resources>

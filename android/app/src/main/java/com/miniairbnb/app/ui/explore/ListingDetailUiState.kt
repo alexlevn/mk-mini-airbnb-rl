@@ -4,6 +4,7 @@ import com.miniairbnb.app.domain.ListingQuote
 import com.miniairbnb.app.domain.MIN_SEARCH_GUESTS
 import com.miniairbnb.app.domain.PublicCalendarDay
 import com.miniairbnb.app.domain.PublicListingDetail
+import com.miniairbnb.app.domain.ReviewItem
 import com.miniairbnb.app.domain.buildPublicCalendarMonthCells
 import com.miniairbnb.app.domain.currentUtcMonth
 import com.miniairbnb.app.domain.formatCalendarMonthHeading
@@ -11,6 +12,7 @@ import com.miniairbnb.app.domain.formatCalendarMonthHeading
 data class ListingDetailUiState(
     val listingId: String = "",
     val listing: PublicListingDetail? = null,
+    val reviews: List<ReviewItem> = emptyList(),
     val currentMonth: String = currentUtcMonth(),
     val unavailableDates: List<String> = emptyList(),
     val isLoadingDetail: Boolean = false,

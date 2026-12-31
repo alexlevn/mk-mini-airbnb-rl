@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -123,7 +124,10 @@ fun ListingDetailScreen(
     messageHostError: String? = null,
     isMessageHostNetworkError: Boolean = false,
     canRetryMessageHost: Boolean = false,
-    onMessageHost: () -> Unit = {}
+    onMessageHost: () -> Unit = {},
+    headerAction: @Composable () -> Unit = {},
+    headerBanner: @Composable () -> Unit = {},
+    reviewsSection: @Composable () -> Unit = {}
 ) {
     val focusManager = LocalFocusManager.current
     val listing = uiState.listing
@@ -140,7 +144,9 @@ fun ListingDetailScreen(
     }
 
     Box(
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier
+            .fillMaxSize()
+            .imePadding(),
         contentAlignment = Alignment.TopCenter
     ) {
         LazyColumn(
@@ -151,7 +157,11 @@ fun ListingDetailScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             item(key = "top_bar", contentType = "top_bar") {
-                ListingDetailTopBar(onNavigateBack = onNavigateBack)
+                ListingDetailTopBar(
+                    onNavigateBack = onNavigateBack,
+                    headerAction = headerAction,
+                    headerBanner = headerBanner
+                )
             }
 
             if (uiState.isNotFound) {
@@ -249,6 +259,10 @@ fun ListingDetailScreen(
                         }
                     )
                 }
+
+                item(key = "reviews", contentType = "reviews") {
+                    reviewsSection()
+                }
             } else if (uiState.isLoadingDetail) {
                 item(key = "loading", contentType = "loading") {
                     ListingDetailLoadingCard()
@@ -272,25 +286,38 @@ fun ListingDetailScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ListingDetailTopBar(onNavigateBack: () -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        TextButton(
-            onClick = onNavigateBack,
-            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
-            modifier = Modifier.heightIn(min = 48.dp)
+private fun ListingDetailTopBar(
+    onNavigateBack: () -> Unit,
+    headerAction: @Composable () -> Unit = {},
+    headerBanner: @Composable () -> Unit = {}
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Icon(
-                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                contentDescription = null,
-                modifier = Modifier.size(18.dp)
-            )
-            Spacer(modifier = Modifier.width(6.dp))
-            Text(
-                text = stringResource(R.string.listing_detail_action_back),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            TextButton(
+                onClick = onNavigateBack,
+                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
+                modifier = Modifier.heightIn(min = 48.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = stringResource(R.string.listing_detail_action_back),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            headerAction()
         }
 
         Text(
@@ -298,6 +325,8 @@ private fun ListingDetailTopBar(onNavigateBack: () -> Unit) {
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+
+        headerBanner()
     }
 }
 
@@ -2082,7 +2111,7 @@ private fun QuoteLineItem(label: String, amount: String) {
 }
 
 @Composable
-private fun ListingDetailErrorBanner(
+internal fun ListingDetailErrorBanner(
     message: String,
     isNetworkError: Boolean,
     showRetry: Boolean,

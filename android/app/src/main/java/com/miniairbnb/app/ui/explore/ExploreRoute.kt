@@ -17,6 +17,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.miniairbnb.app.data.BookingRepository
 import com.miniairbnb.app.data.ConversationRepository
 import com.miniairbnb.app.data.ExploreRepository
+import com.miniairbnb.app.data.ReviewRepository
 import com.miniairbnb.app.domain.ConversationSummary
 import com.miniairbnb.app.domain.GuestBookingDetail
 import com.miniairbnb.app.ui.wishlist.WishlistViewModel
@@ -31,10 +32,12 @@ fun ExploreRoute(
     exploreRepository: ExploreRepository,
     bookingRepository: BookingRepository,
     conversationRepository: ConversationRepository,
+    reviewRepository: ReviewRepository,
     onBookingCreated: (GuestBookingDetail) -> Unit,
     onOpenConversation: (ConversationSummary) -> Unit,
     onOpenHealthStatus: () -> Unit,
     modifier: Modifier = Modifier,
+    onHostReviewReplied: () -> Unit = {},
     pendingOpenListingId: String? = null,
     onConsumePendingOpenListingId: () -> Unit = {}
 ) {
@@ -135,9 +138,11 @@ fun ExploreRoute(
         ListingDetailRoute(
             detailKey = activeDetailKey,
             listingId = activeListingId,
+            wishlistViewModel = wishlistViewModel,
             exploreRepository = exploreRepository,
             bookingRepository = bookingRepository,
             conversationRepository = conversationRepository,
+            reviewRepository = reviewRepository,
             currentUserId = userId,
             initialCheckIn = selectedCheckIn,
             initialCheckOut = selectedCheckOut,
@@ -145,7 +150,8 @@ fun ExploreRoute(
             onNavigateBack = clearSelection,
             onBookingCreated = handleBookingCreated,
             onOpenConversation = handleOpenConversation,
-            modifier = modifier
+            modifier = modifier,
+            onHostReviewReplied = onHostReviewReplied
         )
     } else if (pendingOpenListingId != null) {
         // Hold one frame while pending listing navigation transitions directly into ListingDetailRoute.

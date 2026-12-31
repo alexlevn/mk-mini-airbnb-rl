@@ -410,6 +410,7 @@ fun AuthRoute(
                                 exploreRepository = exploreRepository,
                                 bookingRepository = bookingRepository,
                                 conversationRepository = conversationRepository,
+                                reviewRepository = reviewRepository,
                                 onBookingCreated = { createdBooking ->
                                     tripsViewModel.prependOrUpdate(createdBooking)
                                     pendingOpenBookingId = null
@@ -418,6 +419,7 @@ fun AuthRoute(
                                 },
                                 onOpenConversation = openConversation,
                                 onOpenHealthStatus = { isHealthStatusVisible = true },
+                                onHostReviewReplied = hostReviewsViewModel::refresh,
                                 pendingOpenListingId = pendingOpenListingId,
                                 onConsumePendingOpenListingId = { pendingOpenListingId = null }
                             )
