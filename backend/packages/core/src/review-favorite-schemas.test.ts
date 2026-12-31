@@ -123,6 +123,22 @@ describe("createBookingReviewSchema", () => {
       extra: true,
     });
     expect(withExtraKey.success).toBe(false);
+
+    // 5 emoji = 10 UTF-16 code units but only 5 Unicode code points (PostgreSQL length() = 5 < 10).
+    const fiveEmoji = createBookingReviewSchema.safeParse({
+      rating: 5,
+      comment: "🌟🌟🌟🌟🌟",
+    });
+    expect(fiveEmoji.success).toBe(false);
+    if (!fiveEmoji.success) {
+      expect(fiveEmoji.error.issues[0]?.path).toEqual(["comment"]);
+    }
+
+    const tenEmoji = createBookingReviewSchema.safeParse({
+      rating: 5,
+      comment: "🌟".repeat(MIN_REVIEW_COMMENT_LENGTH),
+    });
+    expect(tenEmoji.success).toBe(true);
   });
 });
 
