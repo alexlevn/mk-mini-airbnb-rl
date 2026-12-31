@@ -344,7 +344,7 @@ describe("seedDatabase (idempotent local demo seed)", () => {
     }
   });
 
-  it("serves every seeded avatar and listing photo via GET /uploads/... as valid PNG bytes", async () => {
+  it("serves every seeded avatar and listing photo via GET /uploads/... as valid JPEG bytes", async () => {
     const app = buildTestApp();
 
     const photoRows = await db
@@ -379,13 +379,13 @@ describe("seedDatabase (idempotent local demo seed)", () => {
     for (const url of allUploadUrls) {
       const response = await app.request(url);
       expect(response.status).toBe(200);
-      expect(response.headers.get("content-type")).toBe("image/png");
+      expect(response.headers.get("content-type")).toBe("image/jpeg");
       expect(response.headers.get("x-content-type-options")).toBe("nosniff");
 
       const bytes = new Uint8Array(await response.arrayBuffer());
       expect(detectImageFormat(bytes)).toEqual({
-        ext: ".png",
-        mimeType: "image/png",
+        ext: ".jpg",
+        mimeType: "image/jpeg",
       });
     }
   });
@@ -434,7 +434,7 @@ describe("seedDatabase (idempotent local demo seed)", () => {
     expect(unlistedDetailRes.status).toBe(404);
 
     // Confirmed booking for Marcus unlocks full_address + check_in_instructions; pending hides them.
-    const marcusLogin = await loginSeedAccount(app, "marcus.guest@mini-airbnb.local");
+    const marcusLogin = await loginSeedAccount(app, "guest1@demo.com");
     const confirmedBookingRes = await app.request(
       `/api/v1/bookings/${SEED_IDS.bookings.confirmedMarcusPortland}`,
       {
@@ -467,7 +467,7 @@ describe("seedDatabase (idempotent local demo seed)", () => {
     expect(pendingBody.booking).not.toHaveProperty("check_in_instructions");
 
     // Verify Host Reviews screens have both a replied review (Elena) and a Needs-reply review (Liam).
-    const elenaLogin = await loginSeedAccount(app, "elena.host@mini-airbnb.local");
+    const elenaLogin = await loginSeedAccount(app, "host1@demo.com");
     const elenaReviewsRes = await app.request("/api/v1/host/reviews", {
       headers: { Authorization: `Bearer ${elenaLogin.token}` },
     });
@@ -481,7 +481,7 @@ describe("seedDatabase (idempotent local demo seed)", () => {
     expect(marcusReview).toBeDefined();
     expect(marcusReview?.host_reply).not.toBeNull();
 
-    const liamLogin = await loginSeedAccount(app, "liam.host@mini-airbnb.local");
+    const liamLogin = await loginSeedAccount(app, "host2@demo.com");
     const liamReviewsRes = await app.request("/api/v1/host/reviews", {
       headers: { Authorization: `Bearer ${liamLogin.token}` },
     });

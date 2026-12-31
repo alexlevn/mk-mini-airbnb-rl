@@ -9,6 +9,7 @@ import {
 } from "@/lib/api/auth";
 import { isAbortError } from "@/lib/api/health";
 import type { FieldErrors } from "@/types/api";
+import { PasswordInput } from "./password-input";
 
 interface ResetPasswordFormProps {
   apiBaseUrl: string;
@@ -338,10 +339,9 @@ export function ResetPasswordForm({
         >
           New password
         </label>
-        <input
+        <PasswordInput
           id="reset-new-password"
           name="new_password"
-          type="password"
           autoComplete="new-password"
           required
           minLength={8}
@@ -357,7 +357,6 @@ export function ResetPasswordForm({
               : "reset-new-password-hint"
           }
           placeholder="At least 8 characters"
-          className="block min-h-11 w-full rounded-xl border border-border bg-surface px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
         />
         <p id="reset-new-password-hint" className="text-xs text-ink-muted">
           Use at least 8 characters.
@@ -380,10 +379,9 @@ export function ResetPasswordForm({
         >
           Confirm new password
         </label>
-        <input
+        <PasswordInput
           id="reset-confirm-password"
           name="confirm_password"
-          type="password"
           autoComplete="new-password"
           required
           minLength={8}
@@ -399,7 +397,6 @@ export function ResetPasswordForm({
               : undefined
           }
           placeholder="Re-enter your new password"
-          className="block min-h-11 w-full rounded-xl border border-border bg-surface px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
         />
         {fieldErrors.confirm_password ? (
           <p

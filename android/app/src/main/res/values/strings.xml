@@ -54,6 +54,8 @@
     <string name="login_action_submitting">Signing in…</string>
     <string name="login_link_forgot_password">Forgot password?</string>
     <string name="login_link_register">Need an account? Create account</string>
+    <string name="login_demo_autofill_heading">Auto-fill demo account</string>
+    <string name="login_demo_password_hint">pw: %1$s</string>
 
     <string name="register_title">Create account</string>
     <string name="register_subtitle">Create your account to book stays and manage your trips.</string>

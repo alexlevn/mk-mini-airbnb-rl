@@ -458,6 +458,44 @@ struct AuthFieldBlock<Field: View>: View {
     }
 }
 
+struct AuthPasswordInput: View {
+    let placeholder: LocalizedStringKey
+    @Binding var text: String
+    let contentType: UITextContentType
+    let submitLabel: SubmitLabel
+    let onSubmit: () -> Void
+
+    @State private var isVisible = false
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Group {
+                if isVisible {
+                    TextField(placeholder, text: $text)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                } else {
+                    SecureField(placeholder, text: $text)
+                }
+            }
+            .textContentType(contentType)
+            .submitLabel(submitLabel)
+            .onSubmit(onSubmit)
+
+            Button {
+                isVisible.toggle()
+            } label: {
+                Image(systemName: isVisible ? "eye.slash" : "eye")
+                    .font(.body)
+                    .foregroundStyle(AppTheme.Colors.secondaryText)
+                    .frame(minWidth: 32, minHeight: 32)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(isVisible ? "Hide password" : "Show password")
+        }
+    }
+}
+
 struct AuthPrimaryButton: View {
     let title: LocalizedStringKey
     let loadingTitle: LocalizedStringKey

@@ -107,14 +107,17 @@ struct RegisterScreen: View {
             helperText: "Use at least 8 characters.",
             errorMessage: state.fieldError(for: AuthFieldKey.password)
         ) {
-            SecureField("Create a password", text: $password)
-                .textContentType(.newPassword)
-                .submitLabel(.done)
-                .focused($focusedField, equals: .password)
-                .onSubmit(submitForm)
-                .onChange(of: password) { _, _ in
-                    onFieldChange(AuthFieldKey.password)
-                }
+            AuthPasswordInput(
+                placeholder: "Create a password",
+                text: $password,
+                contentType: .newPassword,
+                submitLabel: .done,
+                onSubmit: submitForm
+            )
+            .focused($focusedField, equals: .password)
+            .onChange(of: password) { _, _ in
+                onFieldChange(AuthFieldKey.password)
+            }
         }
     }
 

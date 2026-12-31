@@ -91,16 +91,19 @@ struct ResetPasswordScreen: View {
             helperText: "Use at least 8 characters.",
             errorMessage: state.fieldError(for: AuthFieldKey.newPassword)
         ) {
-            SecureField("Enter new password", text: $newPassword)
-                .textContentType(.newPassword)
-                .submitLabel(.next)
-                .focused($focusedField, equals: .newPassword)
-                .onSubmit { focusedField = .confirmPassword }
-                .onChange(of: newPassword) { _, _ in
-                    onFieldChange(AuthFieldKey.newPassword)
-                    // Clear stale mismatch errors as soon as the primary password changes.
-                    onFieldChange(AuthFieldKey.confirmPassword)
-                }
+            AuthPasswordInput(
+                placeholder: "Enter new password",
+                text: $newPassword,
+                contentType: .newPassword,
+                submitLabel: .next,
+                onSubmit: { focusedField = .confirmPassword }
+            )
+            .focused($focusedField, equals: .newPassword)
+            .onChange(of: newPassword) { _, _ in
+                onFieldChange(AuthFieldKey.newPassword)
+                // Clear stale mismatch errors as soon as the primary password changes.
+                onFieldChange(AuthFieldKey.confirmPassword)
+            }
         }
     }
 
@@ -109,14 +112,17 @@ struct ResetPasswordScreen: View {
             label: "Confirm new password",
             errorMessage: state.fieldError(for: AuthFieldKey.confirmPassword)
         ) {
-            SecureField("Re-enter new password", text: $confirmPassword)
-                .textContentType(.newPassword)
-                .submitLabel(.done)
-                .focused($focusedField, equals: .confirmPassword)
-                .onSubmit(submitForm)
-                .onChange(of: confirmPassword) { _, _ in
-                    onFieldChange(AuthFieldKey.confirmPassword)
-                }
+            AuthPasswordInput(
+                placeholder: "Re-enter new password",
+                text: $confirmPassword,
+                contentType: .newPassword,
+                submitLabel: .done,
+                onSubmit: submitForm
+            )
+            .focused($focusedField, equals: .confirmPassword)
+            .onChange(of: confirmPassword) { _, _ in
+                onFieldChange(AuthFieldKey.confirmPassword)
+            }
         }
     }
 

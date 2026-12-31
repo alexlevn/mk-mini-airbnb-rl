@@ -9,6 +9,7 @@ import {
 } from "@/lib/api/auth";
 import { isAbortError } from "@/lib/api/health";
 import type { FieldErrors } from "@/types/api";
+import { PasswordInput } from "./password-input";
 
 interface RegisterFormProps {
   apiBaseUrl: string;
@@ -249,10 +250,9 @@ export function RegisterForm({ apiBaseUrl }: RegisterFormProps) {
         >
           Password
         </label>
-        <input
+        <PasswordInput
           id="register-password"
           name="password"
-          type="password"
           autoComplete="new-password"
           required
           minLength={8}
@@ -268,7 +268,6 @@ export function RegisterForm({ apiBaseUrl }: RegisterFormProps) {
               : "register-password-hint"
           }
           placeholder="At least 8 characters"
-          className="block min-h-11 w-full rounded-xl border border-border bg-surface px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
         />
         <p id="register-password-hint" className="text-xs text-ink-muted">
           Use at least 8 characters.

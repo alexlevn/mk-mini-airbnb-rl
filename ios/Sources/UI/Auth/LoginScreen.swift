@@ -7,6 +7,20 @@ struct LoginScreen: View {
         case password
     }
 
+    private struct DemoAccount: Identifiable {
+        let label: String
+        let email: String
+        var id: String { email }
+    }
+
+    private static let demoPassword = "12345678"
+    private static let demoAccounts: [DemoAccount] = [
+        DemoAccount(label: "Host 1 · Elena", email: "host1@demo.com"),
+        DemoAccount(label: "Host 2 · Liam", email: "host2@demo.com"),
+        DemoAccount(label: "Guest 1 · Marcus", email: "guest1@demo.com"),
+        DemoAccount(label: "Guest 2 · Sofia", email: "guest2@demo.com"),
+    ]
+
     let state: AuthFormState
     let onFieldChange: (String) -> Void
     let onSubmit: (String, String) -> Void
@@ -48,6 +62,8 @@ struct LoginScreen: View {
                     isLoading: state.isSubmitting,
                     action: submitForm
                 )
+
+                demoAutofillSection
 
                 Divider()
 
@@ -96,15 +112,76 @@ struct LoginScreen: View {
             label: "Password",
             errorMessage: state.fieldError(for: AuthFieldKey.password)
         ) {
-            SecureField("Enter your password", text: $password)
-                .textContentType(.password)
-                .submitLabel(.done)
-                .focused($focusedField, equals: .password)
-                .onSubmit(submitForm)
-                .onChange(of: password) { _, _ in
-                    onFieldChange(AuthFieldKey.password)
-                }
+            AuthPasswordInput(
+                placeholder: "Enter your password",
+                text: $password,
+                contentType: .password,
+                submitLabel: .done,
+                onSubmit: submitForm
+            )
+            .focused($focusedField, equals: .password)
+            .onChange(of: password) { _, _ in
+                onFieldChange(AuthFieldKey.password)
+            }
         }
+    }
+
+    private var demoAutofillSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Auto-fill demo account")
+                    .font(AppTheme.Fonts.metricLabel)
+                    .foregroundStyle(AppTheme.Colors.secondaryText)
+                Spacer()
+                Text("pw: \(Self.demoPassword)")
+                    .font(AppTheme.Fonts.monoFootnote)
+                    .foregroundStyle(AppTheme.Colors.secondaryText)
+            }
+
+            LazyVGrid(
+                columns: [
+                    GridItem(.flexible(), spacing: 8),
+                    GridItem(.flexible(), spacing: 8),
+                ],
+                spacing: 8
+            ) {
+                ForEach(Self.demoAccounts) { account in
+                    Button {
+                        email = account.email
+                        password = Self.demoPassword
+                        onFieldChange(AuthFieldKey.email)
+                        onFieldChange(AuthFieldKey.password)
+                    } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(account.label)
+                                .font(AppTheme.Fonts.metricLabel)
+                                .foregroundStyle(AppTheme.Colors.primaryText)
+                                .lineLimit(1)
+                            Text(account.email)
+                                .font(.caption2)
+                                .foregroundStyle(AppTheme.Colors.secondaryText)
+                                .lineLimit(1)
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(
+                            AppTheme.Colors.subtleSurface,
+                            in: AppTheme.Shapes.subtlePanel
+                        )
+                        .overlay(
+                            AppTheme.Shapes.subtlePanel.stroke(
+                                AppTheme.Colors.border,
+                                lineWidth: 0.5
+                            )
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(state.isSubmitting)
+                }
+            }
+        }
+        .padding(.top, 4)
     }
 
     private func submitForm() {

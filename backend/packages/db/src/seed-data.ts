@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { deflateSync } from "node:zlib";
+import { fileURLToPath } from "node:url";
 import {
   formatUtcDate,
   hashPassword,
@@ -35,7 +35,7 @@ import {
   type UserRole,
 } from "./schema.js";
 
-export const SEED_DEMO_PASSWORD = "Password123!";
+export const SEED_DEMO_PASSWORD = "12345678";
 
 // Deterministic RFC 4122 v4 UUIDs keep repeated seed runs strictly idempotent.
 export const SEED_IDS = {
@@ -121,43 +121,43 @@ export interface SeedAccountDefinition {
 export const SEED_ACCOUNTS: readonly SeedAccountDefinition[] = [
   {
     id: SEED_IDS.users.elena,
-    email: "elena.host@mini-airbnb.local",
+    email: "host1@demo.com",
     fullName: "Elena Vance",
     phone: "+1-512-555-0141",
     bio: "Architectural designer hosting sunlit homes in Austin and Portland with thoughtful self check-in.",
     activeMode: "host",
     role: "user",
-    avatarUrl: "/uploads/avatars/seed-elena.png",
+    avatarUrl: "/uploads/avatars/seed-elena.jpg",
   },
   {
     id: SEED_IDS.users.liam,
-    email: "liam.host@mini-airbnb.local",
+    email: "host2@demo.com",
     fullName: "Liam Patel",
     phone: "+1-858-555-0182",
     bio: "Coastal property host in San Diego and Seattle focused on quiet workspaces and effortless stays.",
     activeMode: "host",
     role: "user",
-    avatarUrl: "/uploads/avatars/seed-liam.png",
+    avatarUrl: "/uploads/avatars/seed-liam.jpg",
   },
   {
     id: SEED_IDS.users.marcus,
-    email: "marcus.guest@mini-airbnb.local",
+    email: "guest1@demo.com",
     fullName: "Marcus Chen",
     phone: "+1-415-555-0193",
     bio: "Product engineer who travels frequently for design sprints, coffee shops, and trail runs.",
     activeMode: "guest",
     role: "user",
-    avatarUrl: "/uploads/avatars/seed-marcus.png",
+    avatarUrl: "/uploads/avatars/seed-marcus.jpg",
   },
   {
     id: SEED_IDS.users.sofia,
-    email: "sofia.guest@mini-airbnb.local",
+    email: "guest2@demo.com",
     fullName: "Sofia Nguyen",
     phone: "+1-206-555-0164",
     bio: "Photographer planning coastal weekend escapes and quiet remote-work retreats.",
     activeMode: "guest",
     role: "user",
-    avatarUrl: "/uploads/avatars/seed-sofia.png",
+    avatarUrl: "/uploads/avatars/seed-sofia.jpg",
   },
 ] as const;
 
@@ -181,370 +181,91 @@ export interface SeedDatabaseSummary {
   readonly imageFilesWritten: number;
 }
 
-type RgbColor = readonly [number, number, number];
-
-interface SeedImageSpec {
+interface SeedImageAsset {
   readonly relativePath: string;
-  readonly width: number;
-  readonly height: number;
-  readonly kind: "avatar" | "exterior" | "interior" | "terrace";
-  readonly primary: RgbColor;
-  readonly secondary: RgbColor;
-  readonly accent: RgbColor;
-  readonly highlight: RgbColor;
+  readonly assetSubpath: string;
 }
 
-const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const MS_PER_HOUR = 3_600_000;
 const MS_PER_DAY = 86_400_000;
 
-const CRC32_TABLE = buildCrc32Table();
+// Both src/ and dist/ sit one directory under packages/db/, so ../seed-assets works in dev and built runs.
+const SEED_ASSETS_DIR = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "..",
+  "seed-assets",
+);
 
-function buildCrc32Table(): Uint32Array {
-  const table = new Uint32Array(256);
-  for (let i = 0; i < 256; i += 1) {
-    let c = i;
-    for (let k = 0; k < 8; k += 1) {
-      c = (c & 1) !== 0 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
-    }
-    table[i] = c >>> 0;
-  }
-  return table;
-}
-
-function computeCrc32(bytes: Uint8Array): number {
-  let crc = 0xffffffff;
-  for (let i = 0; i < bytes.length; i += 1) {
-    const byte = bytes[i] ?? 0;
-    const lookup = CRC32_TABLE[(crc ^ byte) & 0xff] ?? 0;
-    crc = lookup ^ (crc >>> 8);
-  }
-  return (crc ^ 0xffffffff) >>> 0;
-}
-
-function encodePngChunk(type: string, data: Buffer): Buffer {
-  const typeBytes = Buffer.from(type, "ascii");
-  const lengthBuf = Buffer.alloc(4);
-  lengthBuf.writeUInt32BE(data.length, 0);
-
-  const crcInput = Buffer.concat([typeBytes, data]);
-  const crcBuf = Buffer.alloc(4);
-  crcBuf.writeUInt32BE(computeCrc32(crcInput), 0);
-
-  return Buffer.concat([lengthBuf, typeBytes, data, crcBuf]);
-}
-
-function sampleSeedImagePixel(spec: SeedImageSpec, x: number, y: number): RgbColor {
-  const { width, height, primary, secondary, accent, highlight } = spec;
-
-  if (spec.kind === "avatar") {
-    const cx = width / 2;
-    const headDx = x - cx;
-    const headDy = y - height * 0.37;
-    const headRadius = width * 0.19;
-    if (headDx * headDx + headDy * headDy <= headRadius * headRadius) {
-      return highlight;
-    }
-
-    const shoulderDx = (x - cx) / (width * 0.34);
-    const shoulderDy = (y - height * 0.86) / (height * 0.27);
-    if (shoulderDx * shoulderDx + shoulderDy * shoulderDy <= 1 && y >= height * 0.57) {
-      return highlight;
-    }
-
-    const stripeBand = Math.floor((x + y) / 24) % 4 === 0;
-    if (y >= height * 0.82) {
-      return accent;
-    }
-    return stripeBand ? secondary : primary;
-  }
-
-  if (spec.kind === "exterior") {
-    // Upper sky band with sunlit block, geometric facade, and lit window grid.
-    if (y < height * 0.38) {
-      const sunDx = x - width * 0.82;
-      const sunDy = y - height * 0.18;
-      if (sunDx * sunDx + sunDy * sunDy <= 34 * 34) {
-        return highlight;
-      }
-      return y < height * 0.19 ? primary : secondary;
-    }
-
-    const inBuilding =
-      x >= width * 0.14 && x <= width * 0.86 && y >= height * 0.3 && y <= height * 0.86;
-    if (inBuilding) {
-      if (y < height * 0.38) {
-        return accent;
-      }
-      const inWindowRow1 = y >= height * 0.45 && y <= height * 0.58;
-      const inWindowRow2 = y >= height * 0.65 && y <= height * 0.78;
-      const inWindowCol =
-        (x >= width * 0.22 && x <= width * 0.34) ||
-        (x >= width * 0.44 && x <= width * 0.56) ||
-        (x >= width * 0.66 && x <= width * 0.78);
-      if ((inWindowRow1 || inWindowRow2) && inWindowCol) {
-        return highlight;
-      }
-      return primary;
-    }
-
-    return y >= height * 0.82 ? accent : secondary;
-  }
-
-  if (spec.kind === "interior") {
-    // Wall backdrop, framed wall art, sofa/desk silhouette, and hardwood floor stripe.
-    if (y >= height * 0.72) {
-      return (y - Math.floor(height * 0.72)) % 18 < 3 ? accent : secondary;
-    }
-
-    const inFrameOuter =
-      x >= width * 0.3 && x <= width * 0.7 && y >= height * 0.16 && y <= height * 0.46;
-    const inFrameInner =
-      x >= width * 0.33 && x <= width * 0.67 && y >= height * 0.2 && y <= height * 0.42;
-    if (inFrameInner) {
-      return x < width * 0.5 ? accent : highlight;
-    }
-    if (inFrameOuter) {
-      return secondary;
-    }
-
-    const inFurniture =
-      x >= width * 0.18 && x <= width * 0.82 && y >= height * 0.55 && y <= height * 0.75;
-    if (inFurniture) {
-      return y < height * 0.62 ? accent : highlight;
-    }
-
-    return primary;
-  }
-
-  // Terrace: horizon bands with architectural pergola slats and sunlit deck.
-  if (y < height * 0.18) {
-    return Math.floor(x / 36) % 2 === 0 ? accent : primary;
-  }
-  if (y < height * 0.52) {
-    const sunDx = x - width * 0.24;
-    const sunDy = y - height * 0.34;
-    if (sunDx * sunDx + sunDy * sunDy <= 42 * 42) {
-      return highlight;
-    }
-    return y < height * 0.35 ? primary : secondary;
-  }
-  if (y >= height * 0.58 && y <= height * 0.62) {
-    return highlight;
-  }
-  if (y > height * 0.62 && y < height * 0.8 && x % 44 < 6) {
-    return highlight;
-  }
-  return y >= height * 0.78 ? accent : secondary;
-}
-
-function generateGeometricPng(spec: SeedImageSpec): Buffer {
-  const { width, height } = spec;
-  const ihdr = Buffer.alloc(13);
-  ihdr.writeUInt32BE(width, 0);
-  ihdr.writeUInt32BE(height, 4);
-  ihdr[8] = 8; // 8 bits per channel
-  ihdr[9] = 2; // Truecolor RGB
-  ihdr[10] = 0; // Deflate compression
-  ihdr[11] = 0; // Adaptive filtering
-  ihdr[12] = 0; // No interlace
-
-  const stride = 1 + width * 3;
-  const rawScanlines = Buffer.alloc(stride * height);
-
-  for (let y = 0; y < height; y += 1) {
-    const rowOffset = y * stride;
-    rawScanlines[rowOffset] = 0; // Filter type 0 (None)
-    for (let x = 0; x < width; x += 1) {
-      const [r, g, b] = sampleSeedImagePixel(spec, x, y);
-      const pixelOffset = rowOffset + 1 + x * 3;
-      rawScanlines[pixelOffset] = r;
-      rawScanlines[pixelOffset + 1] = g;
-      rawScanlines[pixelOffset + 2] = b;
-    }
-  }
-
-  const idatData = deflateSync(rawScanlines, { level: 6 });
-
-  return Buffer.concat([
-    PNG_SIGNATURE,
-    encodePngChunk("IHDR", ihdr),
-    encodePngChunk("IDAT", idatData),
-    encodePngChunk("IEND", Buffer.alloc(0)),
-  ]);
-}
-
-const SEED_IMAGE_SPECS: readonly SeedImageSpec[] = [
-  // Avatars (160x160)
-  {
-    relativePath: "/uploads/avatars/seed-elena.png",
-    width: 160,
-    height: 160,
-    kind: "avatar",
-    primary: [196, 86, 62],
-    secondary: [176, 70, 48],
-    accent: [122, 46, 33],
-    highlight: [250, 244, 238],
-  },
-  {
-    relativePath: "/uploads/avatars/seed-liam.png",
-    width: 160,
-    height: 160,
-    kind: "avatar",
-    primary: [34, 116, 124],
-    secondary: [26, 98, 106],
-    accent: [18, 68, 76],
-    highlight: [238, 248, 248],
-  },
-  {
-    relativePath: "/uploads/avatars/seed-marcus.png",
-    width: 160,
-    height: 160,
-    kind: "avatar",
-    primary: [58, 86, 146],
-    secondary: [46, 72, 128],
-    accent: [31, 50, 94],
-    highlight: [240, 244, 252],
-  },
-  {
-    relativePath: "/uploads/avatars/seed-sofia.png",
-    width: 160,
-    height: 160,
-    kind: "avatar",
-    primary: [72, 128, 92],
-    secondary: [58, 108, 76],
-    accent: [39, 78, 54],
-    highlight: [242, 249, 244],
-  },
+const SEED_IMAGE_ASSETS: readonly SeedImageAsset[] = [
+  // Avatars
+  { relativePath: "/uploads/avatars/seed-elena.jpg", assetSubpath: "avatars/seed-elena.jpg" },
+  { relativePath: "/uploads/avatars/seed-liam.jpg", assetSubpath: "avatars/seed-liam.jpg" },
+  { relativePath: "/uploads/avatars/seed-marcus.jpg", assetSubpath: "avatars/seed-marcus.jpg" },
+  { relativePath: "/uploads/avatars/seed-sofia.jpg", assetSubpath: "avatars/seed-sofia.jpg" },
   // Austin Loft (3 photos)
   {
-    relativePath: "/uploads/listings/seed-austin-loft-1.png",
-    width: 640,
-    height: 400,
-    kind: "exterior",
-    primary: [222, 142, 86],
-    secondary: [242, 198, 148],
-    accent: [132, 62, 44],
-    highlight: [255, 245, 224],
+    relativePath: "/uploads/listings/seed-austin-loft-1.jpg",
+    assetSubpath: "listings/seed-austin-loft-1.jpg",
   },
   {
-    relativePath: "/uploads/listings/seed-austin-loft-2.png",
-    width: 640,
-    height: 400,
-    kind: "interior",
-    primary: [246, 236, 222],
-    secondary: [184, 128, 84],
-    accent: [198, 92, 62],
-    highlight: [255, 250, 242],
+    relativePath: "/uploads/listings/seed-austin-loft-2.jpg",
+    assetSubpath: "listings/seed-austin-loft-2.jpg",
   },
   {
-    relativePath: "/uploads/listings/seed-austin-loft-3.png",
-    width: 640,
-    height: 400,
-    kind: "terrace",
-    primary: [232, 168, 114],
-    secondary: [245, 212, 168],
-    accent: [118, 66, 48],
-    highlight: [255, 246, 224],
+    relativePath: "/uploads/listings/seed-austin-loft-3.jpg",
+    assetSubpath: "listings/seed-austin-loft-3.jpg",
   },
   // Portland House (3 photos)
   {
-    relativePath: "/uploads/listings/seed-portland-house-1.png",
-    width: 640,
-    height: 400,
-    kind: "exterior",
-    primary: [76, 114, 96],
-    secondary: [148, 178, 162],
-    accent: [82, 56, 40],
-    highlight: [244, 238, 220],
+    relativePath: "/uploads/listings/seed-portland-house-1.jpg",
+    assetSubpath: "listings/seed-portland-house-1.jpg",
   },
   {
-    relativePath: "/uploads/listings/seed-portland-house-2.png",
-    width: 640,
-    height: 400,
-    kind: "interior",
-    primary: [236, 240, 232],
-    secondary: [136, 98, 68],
-    accent: [62, 102, 82],
-    highlight: [248, 246, 238],
+    relativePath: "/uploads/listings/seed-portland-house-2.jpg",
+    assetSubpath: "listings/seed-portland-house-2.jpg",
   },
   {
-    relativePath: "/uploads/listings/seed-portland-house-3.png",
-    width: 640,
-    height: 400,
-    kind: "terrace",
-    primary: [108, 146, 126],
-    secondary: [164, 192, 174],
-    accent: [94, 66, 46],
-    highlight: [246, 242, 228],
+    relativePath: "/uploads/listings/seed-portland-house-3.jpg",
+    assetSubpath: "listings/seed-portland-house-3.jpg",
   },
   // San Diego Villa (2 photos)
   {
-    relativePath: "/uploads/listings/seed-sandiego-villa-1.png",
-    width: 640,
-    height: 400,
-    kind: "exterior",
-    primary: [48, 134, 184],
-    secondary: [132, 196, 228],
-    accent: [28, 86, 132],
-    highlight: [252, 246, 224],
+    relativePath: "/uploads/listings/seed-sandiego-villa-1.jpg",
+    assetSubpath: "listings/seed-sandiego-villa-1.jpg",
   },
   {
-    relativePath: "/uploads/listings/seed-sandiego-villa-2.png",
-    width: 640,
-    height: 400,
-    kind: "terrace",
-    primary: [64, 152, 202],
-    secondary: [142, 206, 232],
-    accent: [34, 96, 142],
-    highlight: [255, 248, 226],
+    relativePath: "/uploads/listings/seed-sandiego-villa-2.jpg",
+    assetSubpath: "listings/seed-sandiego-villa-2.jpg",
   },
   // Seattle Studio (2 photos)
   {
-    relativePath: "/uploads/listings/seed-seattle-studio-1.png",
-    width: 640,
-    height: 400,
-    kind: "interior",
-    primary: [228, 236, 242],
-    secondary: [98, 118, 134],
-    accent: [52, 92, 118],
-    highlight: [246, 250, 252],
+    relativePath: "/uploads/listings/seed-seattle-studio-1.jpg",
+    assetSubpath: "listings/seed-seattle-studio-1.jpg",
   },
   {
-    relativePath: "/uploads/listings/seed-seattle-studio-2.png",
-    width: 640,
-    height: 400,
-    kind: "exterior",
-    primary: [76, 108, 128],
-    secondary: [146, 174, 190],
-    accent: [44, 68, 86],
-    highlight: [242, 248, 250],
+    relativePath: "/uploads/listings/seed-seattle-studio-2.jpg",
+    assetSubpath: "listings/seed-seattle-studio-2.jpg",
   },
   // Seattle Unlisted Penthouse (1 photo)
   {
-    relativePath: "/uploads/listings/seed-seattle-penthouse-1.png",
-    width: 640,
-    height: 400,
-    kind: "terrace",
-    primary: [68, 78, 116],
-    secondary: [128, 142, 180],
-    accent: [42, 48, 78],
-    highlight: [244, 240, 226],
+    relativePath: "/uploads/listings/seed-seattle-penthouse-1.jpg",
+    assetSubpath: "listings/seed-seattle-penthouse-1.jpg",
   },
 ] as const;
 
 async function writeSeedImagesAtomically(uploadsDir: string): Promise<number> {
   let filesWritten = 0;
 
-  for (const spec of SEED_IMAGE_SPECS) {
-    const resolved = resolveSafeUploadFilePath(uploadsDir, spec.relativePath);
+  for (const asset of SEED_IMAGE_ASSETS) {
+    const resolved = resolveSafeUploadFilePath(uploadsDir, asset.relativePath);
     if (!resolved) {
-      throw new Error(`Invalid seed upload path: ${spec.relativePath}`);
+      throw new Error(`Invalid seed upload path: ${asset.relativePath}`);
     }
 
-    const pngBytes = generateGeometricPng(spec);
+    const sourcePath = path.resolve(SEED_ASSETS_DIR, asset.assetSubpath);
+    const imageBytes = await fs.readFile(sourcePath);
     // Validate magic bytes and size limit against the same guard used by user uploads.
-    validateAvatarBytes(pngBytes);
+    validateAvatarBytes(imageBytes);
 
     const parentDir = path.dirname(resolved.absolutePath);
     await fs.mkdir(parentDir, { recursive: true });
@@ -555,12 +276,18 @@ async function writeSeedImagesAtomically(uploadsDir: string): Promise<number> {
     );
 
     try {
-      await fs.writeFile(tempPath, pngBytes, { mode: 0o644 });
+      await fs.writeFile(tempPath, imageBytes, { mode: 0o644 });
       await fs.rename(tempPath, resolved.absolutePath);
       filesWritten += 1;
     } catch (err) {
       await fs.unlink(tempPath).catch(() => {});
       throw err;
+    }
+
+    // Remove legacy placeholder PNGs if re-seeding an older local workspace.
+    const legacyPngPath = resolved.absolutePath.replace(/\.jpg$/i, ".png");
+    if (legacyPngPath !== resolved.absolutePath) {
+      await fs.unlink(legacyPngPath).catch(() => {});
     }
   }
 
@@ -745,77 +472,77 @@ function buildSeedPhotos(now: Date): readonly NewListingPhotoRow[] {
     {
       id: SEED_IDS.photos.austinLoft1,
       listingId: SEED_IDS.listings.austinLoft,
-      url: "/uploads/listings/seed-austin-loft-1.png",
+      url: "/uploads/listings/seed-austin-loft-1.jpg",
       sortOrder: 0,
       createdAt,
     },
     {
       id: SEED_IDS.photos.austinLoft2,
       listingId: SEED_IDS.listings.austinLoft,
-      url: "/uploads/listings/seed-austin-loft-2.png",
+      url: "/uploads/listings/seed-austin-loft-2.jpg",
       sortOrder: 1,
       createdAt,
     },
     {
       id: SEED_IDS.photos.austinLoft3,
       listingId: SEED_IDS.listings.austinLoft,
-      url: "/uploads/listings/seed-austin-loft-3.png",
+      url: "/uploads/listings/seed-austin-loft-3.jpg",
       sortOrder: 2,
       createdAt,
     },
     {
       id: SEED_IDS.photos.portlandHouse1,
       listingId: SEED_IDS.listings.portlandHouse,
-      url: "/uploads/listings/seed-portland-house-1.png",
+      url: "/uploads/listings/seed-portland-house-1.jpg",
       sortOrder: 0,
       createdAt,
     },
     {
       id: SEED_IDS.photos.portlandHouse2,
       listingId: SEED_IDS.listings.portlandHouse,
-      url: "/uploads/listings/seed-portland-house-2.png",
+      url: "/uploads/listings/seed-portland-house-2.jpg",
       sortOrder: 1,
       createdAt,
     },
     {
       id: SEED_IDS.photos.portlandHouse3,
       listingId: SEED_IDS.listings.portlandHouse,
-      url: "/uploads/listings/seed-portland-house-3.png",
+      url: "/uploads/listings/seed-portland-house-3.jpg",
       sortOrder: 2,
       createdAt,
     },
     {
       id: SEED_IDS.photos.sanDiegoVilla1,
       listingId: SEED_IDS.listings.sanDiegoVilla,
-      url: "/uploads/listings/seed-sandiego-villa-1.png",
+      url: "/uploads/listings/seed-sandiego-villa-1.jpg",
       sortOrder: 0,
       createdAt,
     },
     {
       id: SEED_IDS.photos.sanDiegoVilla2,
       listingId: SEED_IDS.listings.sanDiegoVilla,
-      url: "/uploads/listings/seed-sandiego-villa-2.png",
+      url: "/uploads/listings/seed-sandiego-villa-2.jpg",
       sortOrder: 1,
       createdAt,
     },
     {
       id: SEED_IDS.photos.seattleStudio1,
       listingId: SEED_IDS.listings.seattleStudio,
-      url: "/uploads/listings/seed-seattle-studio-1.png",
+      url: "/uploads/listings/seed-seattle-studio-1.jpg",
       sortOrder: 0,
       createdAt,
     },
     {
       id: SEED_IDS.photos.seattleStudio2,
       listingId: SEED_IDS.listings.seattleStudio,
-      url: "/uploads/listings/seed-seattle-studio-2.png",
+      url: "/uploads/listings/seed-seattle-studio-2.jpg",
       sortOrder: 1,
       createdAt,
     },
     {
       id: SEED_IDS.photos.seattleUnlisted1,
       listingId: SEED_IDS.listings.seattleUnlisted,
-      url: "/uploads/listings/seed-seattle-penthouse-1.png",
+      url: "/uploads/listings/seed-seattle-penthouse-1.jpg",
       sortOrder: 0,
       createdAt,
     },
@@ -1271,19 +998,12 @@ export async function seedDatabase(
   const seedReviewIds = Object.values(SEED_IDS.reviews);
 
   // Hash demo password once outside the transaction so scrypt CPU work never holds DB locks.
-  const existingUsers = await db
-    .select({ id: users.id })
-    .from(users)
-    .where(inArray(users.id, seedUserIds));
-  const sharedPasswordHash =
-    existingUsers.length < SEED_ACCOUNTS.length
-      ? await hashPassword(SEED_DEMO_PASSWORD)
-      : null;
+  const sharedPasswordHash = await hashPassword(SEED_DEMO_PASSWORD);
 
   const userRows: readonly NewUserRow[] = SEED_ACCOUNTS.map((account) => ({
     id: account.id,
     email: account.email,
-    passwordHash: sharedPasswordHash ?? "",
+    passwordHash: sharedPasswordHash,
     fullName: account.fullName,
     phone: account.phone,
     avatarUrl: account.avatarUrl,
@@ -1305,12 +1025,30 @@ export async function seedDatabase(
   const reviewRows = buildSeedReviews(now);
 
   const counts = await db.transaction(async (tx) => {
-    if (sharedPasswordHash !== null) {
-      await tx.insert(users).values([...userRows]).onConflictDoNothing();
-    }
+    // Upsert credentials and avatar URLs so re-seeding refreshes updated demo logins and photo paths.
+    await tx
+      .insert(users)
+      .values([...userRows])
+      .onConflictDoUpdate({
+        target: users.id,
+        set: {
+          email: sql`excluded.email`,
+          passwordHash: sql`excluded.password_hash`,
+          avatarUrl: sql`excluded.avatar_url`,
+          updatedAt: sql`excluded.updated_at`,
+        },
+      });
 
     await tx.insert(listings).values([...listingRows]).onConflictDoNothing();
-    await tx.insert(listingPhotos).values([...photoRows]).onConflictDoNothing();
+    await tx
+      .insert(listingPhotos)
+      .values([...photoRows])
+      .onConflictDoUpdate({
+        target: listingPhotos.id,
+        set: {
+          url: sql`excluded.url`,
+        },
+      });
 
     // Skip already-seeded blocked dates and bookings by PK so re-seeding on a later day
     // never inserts shifted dates or triggers the confirmed-booking exclusion constraint.

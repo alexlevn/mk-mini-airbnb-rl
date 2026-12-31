@@ -2,8 +2,14 @@ package com.miniairbnb.app.ui.auth
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -16,11 +22,26 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.miniairbnb.app.R
 import com.miniairbnb.app.domain.AuthFieldKey
 import com.miniairbnb.app.ui.theme.MiniAirbnbTheme
+
+private data class DemoLoginAccount(
+    val label: String,
+    val email: String
+)
+
+private const val DEMO_LOGIN_PASSWORD = "12345678"
+
+private val DEMO_LOGIN_ACCOUNTS = listOf(
+    DemoLoginAccount(label = "Host 1 · Elena", email = "host1@demo.com"),
+    DemoLoginAccount(label = "Host 2 · Liam", email = "host2@demo.com"),
+    DemoLoginAccount(label = "Guest 1 · Marcus", email = "guest1@demo.com"),
+    DemoLoginAccount(label = "Guest 2 · Sofia", email = "guest2@demo.com")
+)
 
 @Composable
 fun LoginScreen(
@@ -101,6 +122,16 @@ fun LoginScreen(
                 onClick = submitForm
             )
 
+            DemoAccountAutofillSection(
+                enabled = !uiState.isSubmitting,
+                onSelectAccount = { account ->
+                    email = account.email
+                    password = DEMO_LOGIN_PASSWORD
+                    onFieldChange(AuthFieldKey.EMAIL)
+                    onFieldChange(AuthFieldKey.PASSWORD)
+                }
+            )
+
             HorizontalDivider(color = MaterialTheme.colorScheme.outline)
 
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -119,6 +150,68 @@ fun LoginScreen(
                     enabled = !uiState.isSubmitting,
                     onClick = onOpenHealthStatus
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DemoAccountAutofillSection(
+    enabled: Boolean,
+    onSelectAccount: (DemoLoginAccount) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = stringResource(R.string.login_demo_autofill_heading),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                text = stringResource(R.string.login_demo_password_hint, DEMO_LOGIN_PASSWORD),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
+        DEMO_LOGIN_ACCOUNTS.chunked(2).forEach { rowAccounts ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                rowAccounts.forEach { account ->
+                    OutlinedButton(
+                        onClick = { onSelectAccount(account) },
+                        enabled = enabled,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                    ) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            Text(
+                                text = account.label,
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = account.email,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
             }
         }
     }

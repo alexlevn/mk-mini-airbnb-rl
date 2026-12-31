@@ -26,7 +26,7 @@ async function main(): Promise<void> {
         `notifications=${summary.notifications}`,
         `favorites=${summary.favorites}`,
         `reviews=${summary.reviews}`,
-        `png_files=${summary.imageFilesWritten}`,
+        `image_files=${summary.imageFilesWritten}`,
       ].join(" | "),
     );
     console.log(`[db:seed] Local demo accounts (password: ${SEED_DEMO_PASSWORD}):`);

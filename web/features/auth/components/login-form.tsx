@@ -10,6 +10,16 @@ import {
 } from "@/lib/api/auth";
 import { isAbortError } from "@/lib/api/health";
 import type { FieldErrors } from "@/types/api";
+import { PasswordInput } from "./password-input";
+
+const DEMO_ACCOUNTS = [
+  { label: "Host 1 · Elena", email: "host1@demo.com", role: "Host" },
+  { label: "Host 2 · Liam", email: "host2@demo.com", role: "Host" },
+  { label: "Guest 1 · Marcus", email: "guest1@demo.com", role: "Guest" },
+  { label: "Guest 2 · Sofia", email: "guest2@demo.com", role: "Guest" },
+] as const;
+
+const DEMO_PASSWORD = "12345678";
 
 interface LoginFormProps {
   apiBaseUrl: string;
@@ -211,10 +221,9 @@ export function LoginForm({ apiBaseUrl }: LoginFormProps) {
             Forgot password?
           </Link>
         </div>
-        <input
+        <PasswordInput
           id="login-password"
           name="password"
-          type="password"
           autoComplete="current-password"
           required
           value={password}
@@ -227,7 +236,6 @@ export function LoginForm({ apiBaseUrl }: LoginFormProps) {
             fieldErrors.password ? "login-password-error" : undefined
           }
           placeholder="Enter your password"
-          className="block min-h-11 w-full rounded-xl border border-border bg-surface px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
         />
         {fieldErrors.password ? (
           <p
@@ -247,6 +255,38 @@ export function LoginForm({ apiBaseUrl }: LoginFormProps) {
       >
         {isSubmitting ? "Signing in..." : "Sign in"}
       </button>
+
+      <div className="space-y-2.5 rounded-xl border border-border bg-surface p-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-xs font-semibold uppercase tracking-wide text-ink-muted">
+            Auto-fill demo account
+          </p>
+          <span className="font-mono text-xs text-ink-muted">
+            pw: {DEMO_PASSWORD}
+          </span>
+        </div>
+        <div className="grid grid-cols-2 gap-2">
+          {DEMO_ACCOUNTS.map((account) => (
+            <button
+              key={account.email}
+              type="button"
+              disabled={isSubmitting}
+              onClick={() => {
+                setEmail(account.email);
+                setPassword(DEMO_PASSWORD);
+                setFieldErrors({});
+                setFormAlert(null);
+              }}
+              className="flex min-h-11 cursor-pointer flex-col items-start justify-center rounded-xl border border-border bg-surface-elevated px-3 py-2 text-left transition-colors hover:border-accent hover:bg-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              <span className="text-xs font-semibold text-ink">
+                {account.label}
+              </span>
+              <span className="text-xs text-ink-muted">{account.email}</span>
+            </button>
+          ))}
+        </div>
+      </div>
     </form>
   );
 }
