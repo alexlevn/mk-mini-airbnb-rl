@@ -1,9 +1,9 @@
 "use client";
 
+import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
 import { FavoriteToggleButton } from "@/features/wishlist/components/favorite-toggle-button";
 import {
   FAVORITES_UPDATED_EVENT,
@@ -113,6 +113,13 @@ export function WishlistWorkspace({
         return;
       }
 
+      // Drop any older in-flight refresh so it cannot resurrect a removed favorite.
+      refreshSeqRef.current += 1;
+      refreshAbortRef.current?.abort();
+      refreshAbortRef.current = null;
+      refreshLockRef.current = false;
+      setIsRefreshing(false);
+
       setOverride((prev) => {
         const hasPrev =
           prev !== null &&
@@ -215,6 +222,13 @@ export function WishlistWorkspace({
   }
 
   function handleUnfavorited(listingId: string): void {
+    // Drop any older in-flight refresh so it cannot resurrect the removed card.
+    refreshSeqRef.current += 1;
+    refreshAbortRef.current?.abort();
+    refreshAbortRef.current = null;
+    refreshLockRef.current = false;
+    setIsRefreshing(false);
+
     setOverride((prev) => {
       const hasPrev =
         prev !== null &&

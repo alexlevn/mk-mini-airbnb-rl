@@ -1,8 +1,8 @@
 "use client";
 
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
 import {
   FAVORITES_UPDATED_EVENT,
   addFavorite,
@@ -30,6 +30,7 @@ interface FavoriteOverride {
 }
 
 interface ToggleErrorState {
+  listingId: string;
   message: string;
   targetFavorited: boolean;
 }
@@ -81,6 +82,11 @@ export function FavoriteToggleButton({
       ? override.isFavorited
       : initialIsFavorited;
 
+  const activeToggleError =
+    toggleError !== null && toggleError.listingId === listingId
+      ? toggleError
+      : null;
+
   useEffect(() => {
     return () => {
       seqRef.current += 1;
@@ -107,6 +113,7 @@ export function FavoriteToggleButton({
         baseFavorited: initialIsFavorited,
         isFavorited: detail.isFavorited,
       });
+      setToggleError(null);
     }
 
     window.addEventListener(FAVORITES_UPDATED_EVENT, handleFavoritesUpdated);
@@ -162,6 +169,7 @@ export function FavoriteToggleButton({
 
       if (result.kind === "api" && result.status === 401) {
         setToggleError({
+          listingId,
           message: "Your session expired. Sign in to save stays.",
           targetFavorited,
         });
@@ -170,12 +178,14 @@ export function FavoriteToggleButton({
       }
 
       setToggleError({
+        listingId,
         message: result.message,
         targetFavorited,
       });
     } catch (error) {
       if (!isAbortError(error, controller.signal) && seq === seqRef.current) {
         setToggleError({
+          listingId,
           message: TOGGLE_NETWORK_ERROR_MESSAGE,
           targetFavorited,
         });
@@ -244,19 +254,19 @@ export function FavoriteToggleButton({
         ) : null}
       </button>
 
-      {toggleError ? (
+      {activeToggleError ? (
         <div
           role="alert"
           className="flex max-w-64 items-center justify-between gap-2 rounded-xl border border-danger-border bg-danger-surface px-2.5 py-1.5 text-xs text-danger shadow-xs"
         >
           <span className="min-w-0 flex-1 break-words leading-snug">
-            {toggleError.message}
+            {activeToggleError.message}
           </span>
           <button
             type="button"
             disabled={!isHydrated || isSubmitting}
             onClick={() => {
-              void executeToggle(toggleError.targetFavorited);
+              void executeToggle(activeToggleError.targetFavorited);
             }}
             className={`inline-flex min-h-10 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-danger-border bg-surface-elevated px-2.5 py-1 text-xs font-semibold text-danger transition-colors hover:bg-danger-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${isSubmitting ? "cursor-not-allowed opacity-60" : ""}`}
           >
