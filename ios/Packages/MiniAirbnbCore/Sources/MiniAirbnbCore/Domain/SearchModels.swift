@@ -85,6 +85,7 @@ public struct PublicListingDetail: Codable, Equatable, Sendable, Identifiable {
     public let host: PublicListingHost
     public let fullAddress: String?
     public let checkInInstructions: String?
+    public let isFavorited: Bool
 
     enum CodingKeys: String, CodingKey {
         case id
@@ -113,6 +114,7 @@ public struct PublicListingDetail: Codable, Equatable, Sendable, Identifiable {
         case host
         case fullAddress = "full_address"
         case checkInInstructions = "check_in_instructions"
+        case isFavorited = "is_favorited"
     }
 
     public var hasUnlockedAddress: Bool {
@@ -159,7 +161,8 @@ public struct PublicListingDetail: Codable, Equatable, Sendable, Identifiable {
         updatedAt: String,
         host: PublicListingHost,
         fullAddress: String? = nil,
-        checkInInstructions: String? = nil
+        checkInInstructions: String? = nil,
+        isFavorited: Bool = false
     ) {
         self.id = id
         self.hostID = hostID
@@ -187,6 +190,45 @@ public struct PublicListingDetail: Codable, Equatable, Sendable, Identifiable {
         self.host = host
         self.fullAddress = fullAddress
         self.checkInInstructions = checkInInstructions
+        self.isFavorited = isFavorited
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        hostID = try container.decode(String.self, forKey: .hostID)
+        title = try container.decode(String.self, forKey: .title)
+        description = try container.decode(String.self, forKey: .description)
+        propertyType = try container.decode(PropertyType.self, forKey: .propertyType)
+        city = try container.decode(String.self, forKey: .city)
+        neighborhood = try container.decode(String.self, forKey: .neighborhood)
+        houseRules = try container.decodeIfPresent(String.self, forKey: .houseRules)
+        maxGuests = try container.decode(Int.self, forKey: .maxGuests)
+        bedrooms = try container.decode(Int.self, forKey: .bedrooms)
+        beds = try container.decode(Int.self, forKey: .beds)
+        bathrooms = try container.decode(Double.self, forKey: .bathrooms)
+        amenities = try container.decode([ListingAmenity].self, forKey: .amenities)
+        nightlyPriceCents = try container.decode(Int.self, forKey: .nightlyPriceCents)
+        cleaningFeeCents = try container.decode(Int.self, forKey: .cleaningFeeCents)
+        minNights = try container.decode(Int.self, forKey: .minNights)
+        cancellationPolicy = try container.decode(
+            CancellationPolicy.self,
+            forKey: .cancellationPolicy
+        )
+        status = try container.decode(ListingStatus.self, forKey: .status)
+        avgRating = try container.decodeIfPresent(Double.self, forKey: .avgRating)
+        reviewCount = try container.decode(Int.self, forKey: .reviewCount)
+        photos = try container.decode([ListingPhoto].self, forKey: .photos)
+        createdAt = try container.decode(String.self, forKey: .createdAt)
+        updatedAt = try container.decode(String.self, forKey: .updatedAt)
+        host = try container.decode(PublicListingHost.self, forKey: .host)
+        fullAddress = try container.decodeIfPresent(String.self, forKey: .fullAddress)
+        checkInInstructions = try container.decodeIfPresent(
+            String.self,
+            forKey: .checkInInstructions
+        )
+        // Fallback keeps legacy payloads and older fixtures decodable.
+        isFavorited = try container.decodeIfPresent(Bool.self, forKey: .isFavorited) ?? false
     }
 }
 
@@ -209,10 +251,30 @@ public struct PublicListingCalendarMonth: Codable, Equatable, Hashable, Sendable
 public struct PublicListingDetailResponse: Codable, Equatable, Sendable {
     public let listing: PublicListingDetail
     public let calendar: PublicListingCalendarMonth
+    public let reviews: [ReviewItem]
 
-    public init(listing: PublicListingDetail, calendar: PublicListingCalendarMonth) {
+    enum CodingKeys: String, CodingKey {
+        case listing
+        case calendar
+        case reviews
+    }
+
+    public init(
+        listing: PublicListingDetail,
+        calendar: PublicListingCalendarMonth,
+        reviews: [ReviewItem] = []
+    ) {
         self.listing = listing
         self.calendar = calendar
+        self.reviews = reviews
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        listing = try container.decode(PublicListingDetail.self, forKey: .listing)
+        calendar = try container.decode(PublicListingCalendarMonth.self, forKey: .calendar)
+        // Fallback keeps legacy payloads and older fixtures decodable.
+        reviews = try container.decodeIfPresent([ReviewItem].self, forKey: .reviews) ?? []
     }
 }
 

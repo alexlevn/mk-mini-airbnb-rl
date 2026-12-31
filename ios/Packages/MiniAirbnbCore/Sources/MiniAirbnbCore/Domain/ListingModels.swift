@@ -169,7 +169,7 @@ public enum PhotoMoveDirection: Equatable, Sendable {
 
 // MARK: - DTOs
 
-public struct ListingPhoto: Codable, Equatable, Sendable, Identifiable {
+public struct ListingPhoto: Codable, Equatable, Hashable, Sendable, Identifiable {
     public let id: String
     public let listingID: String
     public let url: String
@@ -321,7 +321,7 @@ public struct HostListing: Codable, Equatable, Sendable, Identifiable {
 }
 
 // Public projection intentionally omits full_address and check_in_instructions.
-public struct PublicListingSummary: Codable, Equatable, Sendable, Identifiable {
+public struct PublicListingSummary: Codable, Equatable, Hashable, Sendable, Identifiable {
     public let id: String
     public let hostID: String
     public let title: String
@@ -345,6 +345,7 @@ public struct PublicListingSummary: Codable, Equatable, Sendable, Identifiable {
     public let photos: [ListingPhoto]
     public let createdAt: String
     public let updatedAt: String
+    public let isFavorited: Bool
 
     enum CodingKeys: String, CodingKey {
         case id
@@ -370,6 +371,7 @@ public struct PublicListingSummary: Codable, Equatable, Sendable, Identifiable {
         case photos
         case createdAt = "created_at"
         case updatedAt = "updated_at"
+        case isFavorited = "is_favorited"
     }
 
     public var sortedPhotos: [ListingPhoto] {
@@ -406,7 +408,8 @@ public struct PublicListingSummary: Codable, Equatable, Sendable, Identifiable {
         reviewCount: Int,
         photos: [ListingPhoto],
         createdAt: String,
-        updatedAt: String
+        updatedAt: String,
+        isFavorited: Bool = false
     ) {
         self.id = id
         self.hostID = hostID
@@ -431,6 +434,39 @@ public struct PublicListingSummary: Codable, Equatable, Sendable, Identifiable {
         self.photos = photos
         self.createdAt = createdAt
         self.updatedAt = updatedAt
+        self.isFavorited = isFavorited
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        hostID = try container.decode(String.self, forKey: .hostID)
+        title = try container.decode(String.self, forKey: .title)
+        description = try container.decode(String.self, forKey: .description)
+        propertyType = try container.decode(PropertyType.self, forKey: .propertyType)
+        city = try container.decode(String.self, forKey: .city)
+        neighborhood = try container.decode(String.self, forKey: .neighborhood)
+        houseRules = try container.decodeIfPresent(String.self, forKey: .houseRules)
+        maxGuests = try container.decode(Int.self, forKey: .maxGuests)
+        bedrooms = try container.decode(Int.self, forKey: .bedrooms)
+        beds = try container.decode(Int.self, forKey: .beds)
+        bathrooms = try container.decode(Double.self, forKey: .bathrooms)
+        amenities = try container.decode([ListingAmenity].self, forKey: .amenities)
+        nightlyPriceCents = try container.decode(Int.self, forKey: .nightlyPriceCents)
+        cleaningFeeCents = try container.decode(Int.self, forKey: .cleaningFeeCents)
+        minNights = try container.decode(Int.self, forKey: .minNights)
+        cancellationPolicy = try container.decode(
+            CancellationPolicy.self,
+            forKey: .cancellationPolicy
+        )
+        status = try container.decode(ListingStatus.self, forKey: .status)
+        avgRating = try container.decodeIfPresent(Double.self, forKey: .avgRating)
+        reviewCount = try container.decode(Int.self, forKey: .reviewCount)
+        photos = try container.decode([ListingPhoto].self, forKey: .photos)
+        createdAt = try container.decode(String.self, forKey: .createdAt)
+        updatedAt = try container.decode(String.self, forKey: .updatedAt)
+        // Fallback keeps legacy payloads and older fixtures decodable.
+        isFavorited = try container.decodeIfPresent(Bool.self, forKey: .isFavorited) ?? false
     }
 }
 

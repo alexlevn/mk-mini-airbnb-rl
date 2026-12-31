@@ -433,7 +433,8 @@ public final class APIClient: Sendable {
     // MARK: - Public Explore, Detail & Quote
 
     public func searchPublicListings(
-        query: ListingSearchQuery = ListingSearchQuery()
+        query: ListingSearchQuery = ListingSearchQuery(),
+        bearerToken: String? = nil
     ) async throws -> PublicListingsResponse {
         var queryItems: [URLQueryItem] = []
 
@@ -491,6 +492,7 @@ public final class APIClient: Sendable {
         return try await sendExploreRequest(
             path: "/api/v1/listings",
             queryItems: queryItems,
+            bearerToken: bearerToken,
             expectedStatusCodes: [200]
         )
     }
@@ -566,7 +568,7 @@ public final class APIClient: Sendable {
         // Public explore endpoints never rely on URLSession cookies.
         request.httpShouldHandleCookies = false
 
-        // Attach optional Bearer token so listing detail can unlock address for host/confirmed guest.
+        // Attach optional Bearer token so explore marks is_favorited and detail unlocks address.
         if let bearerToken {
             let trimmedToken = bearerToken.trimmingCharacters(in: .whitespacesAndNewlines)
             if !trimmedToken.isEmpty,
@@ -1347,6 +1349,330 @@ public final class APIClient: Sendable {
                 )
             }
             throw NotificationError.invalidResponse
+        }
+    }
+
+    // MARK: - Favorites
+
+    public func fetchFavorites(token: String) async throws -> FavoritesListResponse {
+        try await sendFavoriteRequest(
+            path: "/api/v1/favorites",
+            method: "GET",
+            token: token,
+            expectedStatusCodes: [200]
+        )
+    }
+
+    public func addFavorite(
+        token: String,
+        listingID: String
+    ) async throws -> AddFavoriteResponse {
+        guard let safeListingID = Self.sanitizePathIdentifier(listingID) else {
+            throw FavoriteError.unexpected("Invalid listing identifier.")
+        }
+
+        return try await sendFavoriteRequest(
+            path: "/api/v1/favorites/\(safeListingID)",
+            method: "PUT",
+            token: token,
+            expectedStatusCodes: [200]
+        )
+    }
+
+    public func removeFavorite(
+        token: String,
+        listingID: String
+    ) async throws -> RemoveFavoriteResponse {
+        guard let safeListingID = Self.sanitizePathIdentifier(listingID) else {
+            throw FavoriteError.unexpected("Invalid listing identifier.")
+        }
+
+        return try await sendFavoriteRequest(
+            path: "/api/v1/favorites/\(safeListingID)",
+            method: "DELETE",
+            token: token,
+            expectedStatusCodes: [200]
+        )
+    }
+
+    private func sendFavoriteRequest<Response: Decodable>(
+        path: String,
+        method: String,
+        token: String,
+        expectedStatusCodes: Set<Int>
+    ) async throws -> Response {
+        guard let endpointURL = makeEndpointURL(path: path) else {
+            throw FavoriteError.unexpected()
+        }
+
+        var request = URLRequest(url: endpointURL)
+        request.httpMethod = method
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        // Native clients authenticate strictly via Bearer tokens, never URLSession cookies.
+        request.httpShouldHandleCookies = false
+
+        let trimmedToken = token.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedToken.isEmpty else {
+            throw FavoriteError.unauthorized
+        }
+        guard !trimmedToken.contains("\r"), !trimmedToken.contains("\n") else {
+            throw FavoriteError.unexpected()
+        }
+        request.setValue("Bearer \(trimmedToken)", forHTTPHeaderField: "Authorization")
+
+        try Task.checkCancellation()
+
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await dataLoader(request)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch let urlError as URLError where urlError.code == .cancelled {
+            throw CancellationError()
+        } catch {
+            throw FavoriteError.network(FavoriteError.defaultNetworkMessage)
+        }
+
+        guard let httpResponse = response as? HTTPURLResponse else {
+            throw FavoriteError.unexpected()
+        }
+
+        let decoder = JSONDecoder()
+
+        if expectedStatusCodes.contains(httpResponse.statusCode) {
+            guard let decoded = try? decoder.decode(Response.self, from: data) else {
+                throw FavoriteError.unexpected()
+            }
+            return decoded
+        }
+
+        let envelope = try? decoder.decode(AuthErrorEnvelope.self, from: data)
+        let validEnvelope = envelope.flatMap { decoded -> AuthErrorEnvelope? in
+            decoded.error.code.isEmpty || decoded.error.message.isEmpty ? nil : decoded
+        }
+
+        switch httpResponse.statusCode {
+        case 401:
+            throw FavoriteError.unauthorized
+        case 403:
+            throw FavoriteError.forbidden(validEnvelope?.error.message ?? "")
+        case 404:
+            throw FavoriteError.notFound(validEnvelope?.error.message ?? "")
+        case 409:
+            throw FavoriteError.conflict(
+                code: validEnvelope?.error.code ?? "CONFLICT",
+                message: validEnvelope?.error.message ?? ""
+            )
+        case 400:
+            guard let validEnvelope else {
+                throw FavoriteError.unexpected()
+            }
+            let fieldErrors = Self.extractFieldErrors(
+                details: validEnvelope.error.details,
+                fallbackMessage: validEnvelope.error.message
+            )
+            throw FavoriteError.validation(
+                fieldErrors: fieldErrors,
+                message: validEnvelope.error.message
+            )
+        default:
+            if let validEnvelope {
+                throw FavoriteError.unexpected(validEnvelope.error.message)
+            }
+            if (500...599).contains(httpResponse.statusCode) {
+                throw FavoriteError.unexpected(
+                    "The server encountered an error (HTTP \(httpResponse.statusCode)). Tap Retry to try again."
+                )
+            }
+            throw FavoriteError.unexpected()
+        }
+    }
+
+    // MARK: - Reviews
+
+    public func createBookingReview(
+        token: String,
+        bookingID: String,
+        payload: CreateBookingReviewPayload
+    ) async throws -> CreateBookingReviewResponse {
+        guard let safeBookingID = Self.sanitizePathIdentifier(bookingID) else {
+            throw ReviewError.unexpected("Invalid booking identifier.")
+        }
+
+        return try await sendReviewRequest(
+            path: "/api/v1/bookings/\(safeBookingID)/review",
+            method: "POST",
+            body: payload,
+            token: token,
+            expectedStatusCodes: [201]
+        )
+    }
+
+    public func replyToReview(
+        token: String,
+        reviewID: String,
+        payload: ReplyToReviewPayload
+    ) async throws -> ReplyToReviewResponse {
+        guard let safeReviewID = Self.sanitizePathIdentifier(reviewID) else {
+            throw ReviewError.unexpected("Invalid review identifier.")
+        }
+
+        return try await sendReviewRequest(
+            path: "/api/v1/reviews/\(safeReviewID)/reply",
+            method: "POST",
+            body: payload,
+            token: token,
+            expectedStatusCodes: [200]
+        )
+    }
+
+    public func fetchHostReviews(
+        token: String,
+        listingID: String? = nil
+    ) async throws -> HostReviewsResponse {
+        var queryItems: [URLQueryItem] = []
+        if let listingID {
+            let trimmed = listingID.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty {
+                queryItems.append(URLQueryItem(name: "listing_id", value: trimmed))
+            }
+        }
+
+        return try await sendReviewRequest(
+            path: "/api/v1/host/reviews",
+            queryItems: queryItems,
+            method: "GET",
+            token: token,
+            expectedStatusCodes: [200]
+        )
+    }
+
+    private func sendReviewRequest<Body: Encodable, Response: Decodable>(
+        path: String,
+        queryItems: [URLQueryItem] = [],
+        method: String,
+        body: Body,
+        token: String,
+        expectedStatusCodes: Set<Int>
+    ) async throws -> Response {
+        let encodedBody: Data
+        do {
+            encodedBody = try JSONEncoder().encode(body)
+        } catch {
+            throw ReviewError.unexpected()
+        }
+
+        return try await sendReviewRequest(
+            path: path,
+            queryItems: queryItems,
+            method: method,
+            bodyData: encodedBody,
+            token: token,
+            expectedStatusCodes: expectedStatusCodes
+        )
+    }
+
+    private func sendReviewRequest<Response: Decodable>(
+        path: String,
+        queryItems: [URLQueryItem] = [],
+        method: String,
+        bodyData: Data? = nil,
+        token: String,
+        expectedStatusCodes: Set<Int>
+    ) async throws -> Response {
+        guard let endpointURL = makeEndpointURL(path: path, queryItems: queryItems) else {
+            throw ReviewError.unexpected()
+        }
+
+        var request = URLRequest(url: endpointURL)
+        request.httpMethod = method
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        // Native clients authenticate strictly via Bearer tokens, never URLSession cookies.
+        request.httpShouldHandleCookies = false
+
+        if let bodyData {
+            request.httpBody = bodyData
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
+
+        let trimmedToken = token.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedToken.isEmpty else {
+            throw ReviewError.unauthorized
+        }
+        guard !trimmedToken.contains("\r"), !trimmedToken.contains("\n") else {
+            throw ReviewError.unexpected()
+        }
+        request.setValue("Bearer \(trimmedToken)", forHTTPHeaderField: "Authorization")
+
+        try Task.checkCancellation()
+
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await dataLoader(request)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch let urlError as URLError where urlError.code == .cancelled {
+            throw CancellationError()
+        } catch {
+            throw ReviewError.network(ReviewError.defaultNetworkMessage)
+        }
+
+        guard let httpResponse = response as? HTTPURLResponse else {
+            throw ReviewError.unexpected()
+        }
+
+        let decoder = JSONDecoder()
+
+        if expectedStatusCodes.contains(httpResponse.statusCode) {
+            guard let decoded = try? decoder.decode(Response.self, from: data) else {
+                throw ReviewError.unexpected()
+            }
+            return decoded
+        }
+
+        let envelope = try? decoder.decode(AuthErrorEnvelope.self, from: data)
+        let validEnvelope = envelope.flatMap { decoded -> AuthErrorEnvelope? in
+            decoded.error.code.isEmpty || decoded.error.message.isEmpty ? nil : decoded
+        }
+
+        switch httpResponse.statusCode {
+        case 401:
+            throw ReviewError.unauthorized
+        case 403:
+            throw ReviewError.forbidden(validEnvelope?.error.message ?? "")
+        case 404:
+            throw ReviewError.notFound(validEnvelope?.error.message ?? "")
+        case 409:
+            throw ReviewError.conflict(
+                code: validEnvelope?.error.code ?? "CONFLICT",
+                message: validEnvelope?.error.message ?? ""
+            )
+        case 400:
+            guard let validEnvelope else {
+                throw ReviewError.unexpected()
+            }
+            let fieldErrors = Self.extractFieldErrors(
+                details: validEnvelope.error.details,
+                fallbackMessage: validEnvelope.error.message
+            )
+            throw ReviewError.validation(
+                fieldErrors: fieldErrors,
+                message: validEnvelope.error.message
+            )
+        default:
+            if let validEnvelope {
+                throw ReviewError.unexpected(validEnvelope.error.message)
+            }
+            if (500...599).contains(httpResponse.statusCode) {
+                throw ReviewError.unexpected(
+                    "The server encountered an error (HTTP \(httpResponse.statusCode)). Tap Retry to try again."
+                )
+            }
+            throw ReviewError.unexpected()
         }
     }
 

@@ -35,7 +35,10 @@ public final class RemoteExploreRepository: ExploreRepository, Sendable {
     }
 
     public func searchListings(query: ListingSearchQuery) async throws -> [PublicListingSummary] {
-        let response = try await apiClient.searchPublicListings(query: query)
+        let response = try await apiClient.searchPublicListings(
+            query: query,
+            bearerToken: tokenStore?.readToken()
+        )
         return response.listings
     }
 

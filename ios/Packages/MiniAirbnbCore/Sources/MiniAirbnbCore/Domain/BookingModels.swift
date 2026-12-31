@@ -149,6 +149,7 @@ public struct GuestBookingSummary: Codable, Equatable, Hashable, Sendable, Ident
     public let createdAt: String
     public let listing: BookingListingSummary
     public let host: PublicListingHost
+    public let hasReview: Bool
 
     enum CodingKeys: String, CodingKey {
         case id
@@ -167,6 +168,7 @@ public struct GuestBookingSummary: Codable, Equatable, Hashable, Sendable, Ident
         case createdAt = "created_at"
         case listing
         case host
+        case hasReview = "has_review"
     }
 
     public var subtotalCents: Int {
@@ -190,7 +192,8 @@ public struct GuestBookingSummary: Codable, Equatable, Hashable, Sendable, Ident
         expiresAt: String,
         createdAt: String,
         listing: BookingListingSummary,
-        host: PublicListingHost
+        host: PublicListingHost,
+        hasReview: Bool = false
     ) {
         self.id = id
         self.listingID = listingID
@@ -208,6 +211,38 @@ public struct GuestBookingSummary: Codable, Equatable, Hashable, Sendable, Ident
         self.createdAt = createdAt
         self.listing = listing
         self.host = host
+        self.hasReview = hasReview
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        listingID = try container.decode(String.self, forKey: .listingID)
+        guestID = try container.decode(String.self, forKey: .guestID)
+        checkIn = try container.decode(String.self, forKey: .checkIn)
+        checkOut = try container.decode(String.self, forKey: .checkOut)
+        nights = try container.decode(Int.self, forKey: .nights)
+        guestsCount = try container.decode(Int.self, forKey: .guestsCount)
+        nightlyPriceSnapshotCents = try container.decode(
+            Int.self,
+            forKey: .nightlyPriceSnapshotCents
+        )
+        cleaningFeeSnapshotCents = try container.decode(
+            Int.self,
+            forKey: .cleaningFeeSnapshotCents
+        )
+        totalPriceCents = try container.decode(Int.self, forKey: .totalPriceCents)
+        cancellationPolicySnapshot = try container.decode(
+            CancellationPolicy.self,
+            forKey: .cancellationPolicySnapshot
+        )
+        status = try container.decode(BookingStatus.self, forKey: .status)
+        expiresAt = try container.decode(String.self, forKey: .expiresAt)
+        createdAt = try container.decode(String.self, forKey: .createdAt)
+        listing = try container.decode(BookingListingSummary.self, forKey: .listing)
+        host = try container.decode(PublicListingHost.self, forKey: .host)
+        // Fallback keeps legacy payloads and older fixtures decodable.
+        hasReview = try container.decodeIfPresent(Bool.self, forKey: .hasReview) ?? false
     }
 }
 
@@ -228,6 +263,7 @@ public struct GuestBookingDetail: Codable, Equatable, Hashable, Sendable, Identi
     public let createdAt: String
     public let listing: BookingListingSummary
     public let host: PublicListingHost
+    public let hasReview: Bool
     public let guestNote: String?
     public let hostDeclineReason: String?
     public let cancelReason: String?
@@ -238,6 +274,7 @@ public struct GuestBookingDetail: Codable, Equatable, Hashable, Sendable, Identi
     public let updatedAt: String
     public let fullAddress: String?
     public let checkInInstructions: String?
+    public let review: ReviewItem?
 
     enum CodingKeys: String, CodingKey {
         case id
@@ -256,6 +293,7 @@ public struct GuestBookingDetail: Codable, Equatable, Hashable, Sendable, Identi
         case createdAt = "created_at"
         case listing
         case host
+        case hasReview = "has_review"
         case guestNote = "guest_note"
         case hostDeclineReason = "host_decline_reason"
         case cancelReason = "cancel_reason"
@@ -266,6 +304,7 @@ public struct GuestBookingDetail: Codable, Equatable, Hashable, Sendable, Identi
         case updatedAt = "updated_at"
         case fullAddress = "full_address"
         case checkInInstructions = "check_in_instructions"
+        case review
     }
 
     public var subtotalCents: Int {
@@ -296,7 +335,8 @@ public struct GuestBookingDetail: Codable, Equatable, Hashable, Sendable, Identi
             expiresAt: expiresAt,
             createdAt: createdAt,
             listing: listing,
-            host: host
+            host: host,
+            hasReview: hasReview || review != nil
         )
     }
 
@@ -326,7 +366,9 @@ public struct GuestBookingDetail: Codable, Equatable, Hashable, Sendable, Identi
         cancelledAt: String? = nil,
         updatedAt: String,
         fullAddress: String? = nil,
-        checkInInstructions: String? = nil
+        checkInInstructions: String? = nil,
+        hasReview: Bool = false,
+        review: ReviewItem? = nil
     ) {
         self.id = id
         self.listingID = listingID
@@ -344,6 +386,7 @@ public struct GuestBookingDetail: Codable, Equatable, Hashable, Sendable, Identi
         self.createdAt = createdAt
         self.listing = listing
         self.host = host
+        self.hasReview = hasReview
         self.guestNote = guestNote
         self.hostDeclineReason = hostDeclineReason
         self.cancelReason = cancelReason
@@ -354,6 +397,57 @@ public struct GuestBookingDetail: Codable, Equatable, Hashable, Sendable, Identi
         self.updatedAt = updatedAt
         self.fullAddress = fullAddress
         self.checkInInstructions = checkInInstructions
+        self.review = review
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        listingID = try container.decode(String.self, forKey: .listingID)
+        guestID = try container.decode(String.self, forKey: .guestID)
+        checkIn = try container.decode(String.self, forKey: .checkIn)
+        checkOut = try container.decode(String.self, forKey: .checkOut)
+        nights = try container.decode(Int.self, forKey: .nights)
+        guestsCount = try container.decode(Int.self, forKey: .guestsCount)
+        nightlyPriceSnapshotCents = try container.decode(
+            Int.self,
+            forKey: .nightlyPriceSnapshotCents
+        )
+        cleaningFeeSnapshotCents = try container.decode(
+            Int.self,
+            forKey: .cleaningFeeSnapshotCents
+        )
+        totalPriceCents = try container.decode(Int.self, forKey: .totalPriceCents)
+        cancellationPolicySnapshot = try container.decode(
+            CancellationPolicy.self,
+            forKey: .cancellationPolicySnapshot
+        )
+        status = try container.decode(BookingStatus.self, forKey: .status)
+        expiresAt = try container.decode(String.self, forKey: .expiresAt)
+        createdAt = try container.decode(String.self, forKey: .createdAt)
+        listing = try container.decode(BookingListingSummary.self, forKey: .listing)
+        host = try container.decode(PublicListingHost.self, forKey: .host)
+        guestNote = try container.decodeIfPresent(String.self, forKey: .guestNote)
+        hostDeclineReason = try container.decodeIfPresent(String.self, forKey: .hostDeclineReason)
+        cancelReason = try container.decodeIfPresent(String.self, forKey: .cancelReason)
+        cancelPenaltyType = try container.decodeIfPresent(
+            CancelPenaltyType.self,
+            forKey: .cancelPenaltyType
+        )
+        cancelPenaltyCents = try container.decodeIfPresent(Int.self, forKey: .cancelPenaltyCents)
+        confirmedAt = try container.decodeIfPresent(String.self, forKey: .confirmedAt)
+        cancelledAt = try container.decodeIfPresent(String.self, forKey: .cancelledAt)
+        updatedAt = try container.decode(String.self, forKey: .updatedAt)
+        fullAddress = try container.decodeIfPresent(String.self, forKey: .fullAddress)
+        checkInInstructions = try container.decodeIfPresent(
+            String.self,
+            forKey: .checkInInstructions
+        )
+        let decodedReview = try container.decodeIfPresent(ReviewItem.self, forKey: .review)
+        review = decodedReview
+        // Fallback keeps legacy payloads and older fixtures decodable.
+        hasReview =
+            try container.decodeIfPresent(Bool.self, forKey: .hasReview) ?? (decodedReview != nil)
     }
 }
 
