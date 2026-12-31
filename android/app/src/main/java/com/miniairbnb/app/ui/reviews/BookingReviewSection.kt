@@ -317,10 +317,10 @@ private fun BookingReviewStarPicker(
             )
         }
 
-        Row(
+        FlowRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalAlignment = Alignment.CenterVertically
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             for (star in MIN_REVIEW_RATING..MAX_REVIEW_RATING) {
                 val isFilled = star <= selectedRating

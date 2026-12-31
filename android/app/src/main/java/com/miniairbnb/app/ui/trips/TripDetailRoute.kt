@@ -91,7 +91,7 @@ fun TripDetailRoute(
             completedReviewViewModel.syncSubmittedReview(booking.review)
         }
 
-        // Fallback sync after configuration changes so a newly submitted review still updates Trips immediately.
+        // Sync a newly submitted review back to TripDetailViewModel and TripsViewModel safely across rotations.
         LaunchedEffect(reviewUiState.submittedReview) {
             val submitted = reviewUiState.submittedReview ?: return@LaunchedEffect
             if (booking.review == null) {
@@ -252,14 +252,7 @@ fun TripDetailRoute(
                     onCommentChange = completedReviewViewModel::onCommentChanged,
                     onSubmitReview = {
                         reviewSubmitAttempt += 1
-                        completedReviewViewModel.submitReview { created ->
-                            justSubmittedReview = true
-                            val updated = viewModel.applySubmittedReview(created.review)
-                            if (updated != null && updated != lastReportedBooking) {
-                                lastReportedBooking = updated
-                                currentOnBookingUpdated(updated)
-                            }
-                        }
+                        completedReviewViewModel.submitReview()
                     },
                     onRetry = {
                         reviewSubmitAttempt += 1
