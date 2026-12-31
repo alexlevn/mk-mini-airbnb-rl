@@ -761,11 +761,39 @@ describe("Favorites & Post-Stay Reviews (/api/v1/favorites*, /api/v1/reviews*, /
       "2028-03-23",
     );
 
+    const hostCancelledBooking = await createBooking(
+      app,
+      guest.token,
+      listing.id,
+      "2028-03-25",
+      "2028-03-27",
+    );
+    expect(
+      (
+        await app.request(`/api/v1/host/bookings/${hostCancelledBooking.id}/confirm`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${host.token}` },
+        })
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await sendJson(
+          app,
+          "POST",
+          `/api/v1/host/bookings/${hostCancelledBooking.id}/cancel`,
+          { cancel_reason: "Emergency plumbing maintenance." },
+          { Authorization: `Bearer ${host.token}` },
+        )
+      ).status,
+    ).toBe(200);
+
     const nonCompletedBookings = [
       { label: "pending", id: freshPendingBooking.id },
       { label: "confirmed", id: confirmedBooking.id },
       { label: "declined", id: declinedBooking.id },
       { label: "cancelled_by_guest", id: cancelledBooking.id },
+      { label: "cancelled_by_host", id: hostCancelledBooking.id },
       { label: "expired", id: expiredBooking.id },
       { label: "expired_first", id: pendingBooking.id },
     ];
@@ -825,6 +853,7 @@ describe("Favorites & Post-Stay Reviews (/api/v1/favorites*, /api/v1/reviews*, /
       { rating: 6, comment: "Valid length comment for rating six." },
       { rating: 4.5, comment: "Valid length comment for decimal rating." },
       { rating: 5, comment: "Too short" },
+      { rating: 5, comment: "😀".repeat(9) },
       { rating: 5, comment: "               " },
       { rating: 5, comment: "a".repeat(1501) },
       { rating: 5, comment: "Great stay!\u0000 Very clean and cozy." },
@@ -914,12 +943,22 @@ describe("Favorites & Post-Stay Reviews (/api/v1/favorites*, /api/v1/reviews*, /
     const sortedStatuses = [raceResA.status, raceResB.status].sort((a, b) => a - b);
     expect(sortedStatuses).toEqual([201, 409]);
 
+    const winnerRes = raceResA.status === 201 ? raceResA : raceResB;
     const loserRes = raceResA.status === 409 ? raceResA : raceResB;
+    const winnerBody = (await winnerRes.json()) as CreateBookingReviewResponseDto;
     expect(((await loserRes.json()) as ErrorResponseBody).error.code).toBe("REVIEW_ALREADY_EXISTS");
+
+    const expectedAvgAfterRace = Number(((5 + winnerBody.review.rating) / 2).toFixed(2));
+    expect(winnerBody.listing_rating).toEqual({
+      listing_id: listing.id,
+      avg_rating: expectedAvgAfterRace,
+      review_count: 2,
+    });
 
     const detailAfterRace = (await (
       await app.request(`/api/v1/listings/${listing.id}`)
     ).json()) as PublicListingDetailResponseDto;
+    expect(detailAfterRace.listing.avg_rating).toBe(expectedAvgAfterRace);
     expect(detailAfterRace.listing.review_count).toBe(2);
     expect(detailAfterRace.reviews).toHaveLength(2);
   });
@@ -1693,8 +1732,10 @@ describe("Favorites & Post-Stay Reviews (/api/v1/favorites*, /api/v1/reviews*, /
     expectKeysMatchSchema(firstHostReview.listing, schemas.HostReviewListingSummary);
     expectKeysMatchSchema(addFavBody, schemas.AddFavoriteResponse);
     expectKeysMatchSchema(addFavBody.favorite, schemas.FavoriteItem);
+    expectKeysMatchSchema(addFavBody.favorite.listing, schemas.PublicListingSummary);
     expectKeysMatchSchema(listFavBody, schemas.FavoritesListResponse);
     expectKeysMatchSchema(firstFav, schemas.FavoriteItem);
+    expectKeysMatchSchema(firstFav.listing, schemas.PublicListingSummary);
     expectKeysMatchSchema(removeFavBody, schemas.RemoveFavoriteResponse);
 
     // Extended existing schemas (PublicListingSummary, PublicListingDetail, PublicListingDetailResponse, GuestBookingSummary, GuestBookingDetail).
