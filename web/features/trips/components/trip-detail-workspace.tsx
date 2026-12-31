@@ -919,11 +919,15 @@ export function TripDetailWorkspace({
       ) : null}
 
       <BookingReviewCard
+        key={booking.id}
         apiBaseUrl={apiBaseUrl}
         bookingId={booking.id}
         bookingStatus={booking.status}
         initialReview={booking.review}
         onReviewSubmitted={handleReviewSubmitted}
+        onReviewConflict={() => {
+          void syncBookingDetail({ clearCancelFeedback: false });
+        }}
       />
 
       {booking.cancel_penalty_type ? (

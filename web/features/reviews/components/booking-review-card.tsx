@@ -1,7 +1,7 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { extractZodFieldErrors } from "@/lib/api/auth";
 import { isAbortError } from "@/lib/api/health";
 import {
@@ -21,6 +21,7 @@ export interface BookingReviewCardProps {
   bookingStatus: BookingStatus;
   initialReview: ReviewItem | null;
   onReviewSubmitted?: (review: ReviewItem) => void;
+  onReviewConflict?: () => void;
 }
 
 interface SubmittedReviewOverride {
@@ -69,6 +70,7 @@ export function BookingReviewCard({
   bookingStatus,
   initialReview,
   onReviewSubmitted,
+  onReviewConflict,
 }: BookingReviewCardProps) {
   const router = useRouter();
   const isHydrated = useHydrated();
@@ -233,6 +235,13 @@ export function BookingReviewCard({
           apiFieldErrors.comment = result.fieldErrors.comment;
         }
         setFieldErrors(apiFieldErrors);
+      }
+
+      if (result.kind === "api" && result.status === 409) {
+        setSubmitError(result.message);
+        // Re-sync booking state when another tab or device already reviewed or changed status.
+        onReviewConflict?.();
+        return;
       }
 
       setSubmitError(result.message);

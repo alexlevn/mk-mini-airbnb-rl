@@ -1,7 +1,7 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { UserAvatar } from "@/components/user-avatar";
 import { extractZodFieldErrors } from "@/lib/api/auth";
 import { isAbortError } from "@/lib/api/health";
@@ -21,6 +21,7 @@ export interface ListingReviewsSectionProps {
   reviews: ReviewItem[];
   canHostReply: boolean;
   onReviewUpdated?: (updatedReview: ReviewItem) => void;
+  onReplyConflict?: () => void;
 }
 
 const NETWORK_ERROR_MESSAGE =
@@ -57,6 +58,7 @@ export function ListingReviewsSection({
   reviews,
   canHostReply,
   onReviewUpdated,
+  onReplyConflict,
 }: ListingReviewsSectionProps) {
   const router = useRouter();
   const isHydrated = useHydrated();
@@ -248,6 +250,13 @@ export function ListingReviewsSection({
             [reviewId]: hostReplyFieldError,
           }));
         }
+      }
+
+      if (result.kind === "api" && result.status === 409) {
+        setSubmitErrors((prev) => ({ ...prev, [reviewId]: result.message }));
+        // Re-sync listing reviews when another tab or device already posted the public reply.
+        onReplyConflict?.();
+        return;
       }
 
       setSubmitErrors((prev) => ({ ...prev, [reviewId]: result.message }));

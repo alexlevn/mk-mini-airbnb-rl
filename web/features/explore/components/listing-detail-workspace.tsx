@@ -374,14 +374,34 @@ export function ListingDetailWorkspace({
           requestedMonth: result.data.calendar.month,
           error: null,
         });
-        setReviewsOverride({
-          baseListingId: listing.id,
-          baseReviews: initialReviews,
-          baseAvgRating: listing.avg_rating,
-          baseReviewCount: listing.review_count,
-          reviews: result.data.reviews,
-          avgRating: result.data.listing.avg_rating,
-          reviewCount: result.data.listing.review_count,
+        setReviewsOverride((prev) => {
+          // Preserve any one-time host reply posted while an earlier calendar request was in flight.
+          const existingReplies = new Map<string, ReviewItem>();
+          if (
+            prev !== null &&
+            prev.baseListingId === listing.id &&
+            prev.baseReviews === initialReviews
+          ) {
+            for (const item of prev.reviews) {
+              if (item.host_reply !== null) {
+                existingReplies.set(item.id, item);
+              }
+            }
+          }
+          const mergedReviews = result.data.reviews.map((item) =>
+            item.host_reply === null
+              ? (existingReplies.get(item.id) ?? item)
+              : item,
+          );
+          return {
+            baseListingId: listing.id,
+            baseReviews: initialReviews,
+            baseAvgRating: listing.avg_rating,
+            baseReviewCount: listing.review_count,
+            reviews: mergedReviews,
+            avgRating: result.data.listing.avg_rating,
+            reviewCount: result.data.listing.review_count,
+          };
         });
         return;
       }
@@ -1123,6 +1143,9 @@ export function ListingDetailWorkspace({
             reviews={reviews}
             canHostReply={isCurrentUserHost}
             onReviewUpdated={handleReviewUpdated}
+            onReplyConflict={() => {
+              void loadCalendarMonth(displayedMonth);
+            }}
           />
 
           {/* Monthly public availability calendar */}

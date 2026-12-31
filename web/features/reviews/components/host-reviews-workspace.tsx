@@ -1,9 +1,9 @@
 "use client";
 
+import { useEffect, useMemo, useRef, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
 import { UserAvatar } from "@/components/user-avatar";
 import { extractZodFieldErrors } from "@/lib/api/auth";
 import { isAbortError } from "@/lib/api/health";
@@ -223,11 +223,17 @@ export function HostReviewsWorkspace({
         return;
       }
 
-      setOverride({
-        baseReviews: initialReviews,
-        baseError: initialError,
-        reviews,
-        error: result.message,
+      setOverride((prev) => {
+        const hasPrev =
+          prev !== null &&
+          prev.baseReviews === initialReviews &&
+          prev.baseError === initialError;
+        return {
+          baseReviews: initialReviews,
+          baseError: initialError,
+          reviews: hasPrev ? prev.reviews : initialReviews,
+          error: result.message,
+        };
       });
     } catch (error) {
       if (
@@ -237,11 +243,17 @@ export function HostReviewsWorkspace({
         return;
       }
 
-      setOverride({
-        baseReviews: initialReviews,
-        baseError: initialError,
-        reviews,
-        error: LOAD_ERROR_MESSAGE,
+      setOverride((prev) => {
+        const hasPrev =
+          prev !== null &&
+          prev.baseReviews === initialReviews &&
+          prev.baseError === initialError;
+        return {
+          baseReviews: initialReviews,
+          baseError: initialError,
+          reviews: hasPrev ? prev.reviews : initialReviews,
+          error: LOAD_ERROR_MESSAGE,
+        };
       });
     } finally {
       if (refreshAbortRef.current === controller) {
@@ -372,6 +384,13 @@ export function HostReviewsWorkspace({
             [reviewId]: hostReplyFieldError,
           }));
         }
+      }
+
+      if (result.kind === "api" && result.status === 409) {
+        setSubmitErrors((prev) => ({ ...prev, [reviewId]: result.message }));
+        // Re-sync reviews when another tab or device already posted the public reply.
+        void handleRefresh();
+        return;
       }
 
       setSubmitErrors((prev) => ({ ...prev, [reviewId]: result.message }));

@@ -22,6 +22,8 @@ export const metadata: Metadata = {
     "Manage your Mini-airbnb host profile, listings, and booking requests.",
 };
 
+const SERVER_FETCH_TIMEOUT_MS = 5_000;
+
 export default async function HostPage() {
   const apiBaseUrl = resolveApiBaseUrl(
     process.env.API_BASE_URL,
@@ -51,20 +53,20 @@ export default async function HostPage() {
           fetchHostListings({
             baseUrl: apiBaseUrl,
             headers: requestHeaders,
-            signal: AbortSignal.timeout(5_000),
+            signal: AbortSignal.timeout(SERVER_FETCH_TIMEOUT_MS),
           }),
           fetchHostBookings(
             { status: "pending" },
             {
               baseUrl: apiBaseUrl,
               headers: requestHeaders,
-              signal: AbortSignal.timeout(5_000),
+              signal: AbortSignal.timeout(SERVER_FETCH_TIMEOUT_MS),
             },
           ),
           fetchHostReviews({
             baseUrl: apiBaseUrl,
             headers: requestHeaders,
-            signal: AbortSignal.timeout(5_000),
+            signal: AbortSignal.timeout(SERVER_FETCH_TIMEOUT_MS),
           }),
         ]);
 
