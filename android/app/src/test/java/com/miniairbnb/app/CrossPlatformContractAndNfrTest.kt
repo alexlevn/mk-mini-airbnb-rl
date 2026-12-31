@@ -54,7 +54,7 @@ import com.miniairbnb.app.domain.SendMessageResult
 import com.miniairbnb.app.domain.formatIsoDate
 import com.miniairbnb.app.domain.formatNightlyRate
 import com.miniairbnb.app.domain.formatUsdCents
-import com.miniairbnb.app.domain.resolveMediaUrl
+import com.miniairbnb.app.domain.resolveMediaUrl as resolveDomainMediaUrl
 import com.miniairbnb.app.ui.explore.SearchViewModel
 import com.miniairbnb.app.ui.inbox.InboxViewModel
 import com.miniairbnb.app.ui.trips.TripsViewModel
@@ -360,10 +360,92 @@ class CrossPlatformContractAndNfrTest {
         assertEquals(29_000L, quote.quote.subtotalCents)
         assertEquals(32_500L, quote.quote.totalPriceCents)
         assertTrue(quote.quote.available)
+
+        val unavailableQuoteJson = """
+            {
+              "quote": {
+                "listing_id": "$listingId",
+                "check_in": "2027-05-10",
+                "check_out": "2027-05-12",
+                "guests": 6,
+                "nights": 2,
+                "nightly_price_cents": 14500,
+                "subtotal_cents": 29000,
+                "cleaning_fee_cents": 3500,
+                "total_price_cents": 32500,
+                "available": false,
+                "unavailable_dates": ["2027-05-11"],
+                "reasons": [
+                  {
+                    "code": "DATES_UNAVAILABLE",
+                    "message": "One or more selected dates are unavailable."
+                  },
+                  {
+                    "code": "EXCEEDS_MAX_GUESTS",
+                    "message": "Maximum guests allowed is 4."
+                  }
+                ]
+              }
+            }
+        """.trimIndent()
+        val unavailableQuote = json.decodeFromString<ListingQuoteResponseDto>(unavailableQuoteJson)
+        assertFalse(unavailableQuote.quote.available)
+        assertEquals(listOf("2027-05-11"), unavailableQuote.quote.unavailableDates)
+        assertEquals(2, unavailableQuote.quote.reasons.size)
+        assertEquals("DATES_UNAVAILABLE", unavailableQuote.quote.reasons[0].code)
+        assertEquals("EXCEEDS_MAX_GUESTS", unavailableQuote.quote.reasons[1].code)
     }
 
     @Test
     fun `decodes bookings, trips, cancel preview, and booking conflict error OpenAPI payloads`() {
+        val pendingBookingJson = """
+            {
+              "booking": {
+                "id": "$bookingId",
+                "listing_id": "$listingId",
+                "guest_id": "$guestId",
+                "check_in": "2027-05-10",
+                "check_out": "2027-05-12",
+                "nights": 2,
+                "guests_count": 2,
+                "nightly_price_snapshot_cents": 14500,
+                "cleaning_fee_snapshot_cents": 3500,
+                "total_price_cents": 32500,
+                "cancellation_policy_snapshot": "moderate",
+                "status": "pending",
+                "expires_at": "2027-05-02T10:00:00.000Z",
+                "created_at": "2027-05-01T10:00:00.000Z",
+                "listing": {
+                  "id": "$listingId",
+                  "title": "Sunlit South Congress Loft",
+                  "property_type": "apartment",
+                  "city": "Austin",
+                  "neighborhood": "South Congress",
+                  "cover_photo_url": "/uploads/listings/seed-austin-loft-1.png"
+                },
+                "host": {
+                  "id": "$hostId",
+                  "full_name": "Elena Vance",
+                  "avatar_url": "/uploads/avatars/seed-host-elena.png"
+                },
+                "guest_note": "Arriving around 4 PM.",
+                "host_decline_reason": null,
+                "cancel_reason": null,
+                "cancel_penalty_type": null,
+                "cancel_penalty_cents": null,
+                "confirmed_at": null,
+                "cancelled_at": null,
+                "updated_at": "2027-05-01T10:00:00.000Z",
+                "has_review": false,
+                "review": null
+              }
+            }
+        """.trimIndent()
+        val pendingBooking = json.decodeFromString<BookingRequestResponseDto>(pendingBookingJson)
+        assertEquals("pending", pendingBooking.booking.status)
+        assertNull(pendingBooking.booking.fullAddress)
+        assertNull(pendingBooking.booking.checkInInstructions)
+
         val bookingDetailJson = """
             {
               "booking": {
@@ -700,14 +782,15 @@ class CrossPlatformContractAndNfrTest {
     @Test
     fun `resolves seeded media paths on emulator host and formats USD cents and ISO dates per NFR`() {
         assertEquals(emulatorApiBaseUrl, BuildConfig.API_BASE_URL)
+        assertEquals(emulatorApiBaseUrl, AppContainer().apiBaseUrl)
 
         assertEquals(
             "http://10.0.2.2:23313/uploads/avatars/seed-host-elena.png",
-            resolveMediaUrl("/uploads/avatars/seed-host-elena.png", emulatorApiBaseUrl)
+            resolveDomainMediaUrl("/uploads/avatars/seed-host-elena.png", emulatorApiBaseUrl)
         )
         assertEquals(
             "http://10.0.2.2:23313/uploads/listings/seed-austin-loft-1.png",
-            resolveMediaUrl("/uploads/listings/seed-austin-loft-1.png", "$emulatorApiBaseUrl/")
+            resolveDomainMediaUrl("/uploads/listings/seed-austin-loft-1.png", "$emulatorApiBaseUrl/")
         )
 
         // Reject path traversal, external URLs, non-upload paths, and malformed inputs.
@@ -723,7 +806,7 @@ class CrossPlatformContractAndNfrTest {
             "",
             "   "
         ).forEach { invalidPath ->
-            assertNull("Expected null for $invalidPath", resolveMediaUrl(invalidPath, emulatorApiBaseUrl))
+            assertNull("Expected null for $invalidPath", resolveDomainMediaUrl(invalidPath, emulatorApiBaseUrl))
         }
 
         // USD integer cents formatting (no floating-point calculations).
@@ -802,6 +885,10 @@ class CrossPlatformContractAndNfrTest {
         assertNull(tripsRecovered.bannerError)
         assertEquals(1, tripsRecovered.trips.size)
         assertEquals(2, bookingRepo.fetchTripsCallCount)
+        assertEquals(
+            "http://10.0.2.2:23313/uploads/listings/seed-austin-loft-1.png",
+            tripsViewModel.resolveMediaUrl(tripsRecovered.trips.first().listing.coverPhotoUrl)
+        )
 
         // 3. InboxViewModel: NetworkError -> retry() -> Success
         val conversationRepo = FakeRetryConversationRepository(
@@ -829,6 +916,10 @@ class CrossPlatformContractAndNfrTest {
         assertNull(inboxRecovered.bannerError)
         assertEquals(1, inboxRecovered.conversations.size)
         assertEquals(2, conversationRepo.fetchConversationsCallCount)
+        assertEquals(
+            "http://10.0.2.2:23313/uploads/avatars/seed-host-elena.png",
+            inboxViewModel.resolveMediaUrl(inboxRecovered.conversations.first().counterpart.avatarUrl)
+        )
 
         // 4. WishlistViewModel: NetworkError -> retry() -> Success
         val favoriteRepo = FakeRetryFavoriteRepository(
@@ -862,6 +953,10 @@ class CrossPlatformContractAndNfrTest {
         assertEquals(1, wishlistRecovered.favorites.size)
         assertTrue(wishlistViewModel.isFavorited(listingId))
         assertEquals(2, favoriteRepo.fetchFavoritesCallCount)
+        assertEquals(
+            "http://10.0.2.2:23313/uploads/listings/seed-austin-loft-1.png",
+            wishlistViewModel.resolveMediaUrl(wishlistRecovered.favorites.first().listing.coverPhoto?.url)
+        )
     }
 
     private fun sampleSeededPublicListing(): PublicListingSummary = PublicListingSummary(
@@ -992,7 +1087,7 @@ class CrossPlatformContractAndNfrTest {
         ): ExploreResult<ListingQuote> = ExploreResult.NetworkError
 
         override fun resolveMediaUrl(path: String?): String? =
-            path?.let { resolveMediaUrl(relativePath = it, apiBaseUrl = apiBaseUrl) }
+            path?.let { resolveDomainMediaUrl(relativePath = it, apiBaseUrl = apiBaseUrl) }
     }
 
     private class FakeRetryBookingRepository(
@@ -1004,7 +1099,7 @@ class CrossPlatformContractAndNfrTest {
             private set
 
         override fun resolveMediaUrl(path: String?): String? =
-            path?.let { resolveMediaUrl(relativePath = it, apiBaseUrl = apiBaseUrl) }
+            path?.let { resolveDomainMediaUrl(relativePath = it, apiBaseUrl = apiBaseUrl) }
 
         override suspend fun createBookingRequest(request: CreateBookingRequest): BookingResult<GuestBookingDetail> =
             BookingResult.NetworkError()
@@ -1037,7 +1132,7 @@ class CrossPlatformContractAndNfrTest {
             private set
 
         override fun resolveMediaUrl(path: String?): String? =
-            path?.let { resolveMediaUrl(relativePath = it, apiBaseUrl = apiBaseUrl) }
+            path?.let { resolveDomainMediaUrl(relativePath = it, apiBaseUrl = apiBaseUrl) }
 
         override suspend fun createOrOpenConversation(
             listingId: String?,
@@ -1087,6 +1182,6 @@ class CrossPlatformContractAndNfrTest {
         override suspend fun removeFavorite(listingId: String): FavoriteResult<String> = FavoriteResult.NetworkError()
 
         override fun resolveMediaUrl(path: String?): String? =
-            path?.let { resolveMediaUrl(relativePath = it, apiBaseUrl = apiBaseUrl) }
+            path?.let { resolveDomainMediaUrl(relativePath = it, apiBaseUrl = apiBaseUrl) }
     }
 }
