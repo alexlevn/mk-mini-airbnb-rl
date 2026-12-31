@@ -29,6 +29,8 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -46,6 +48,7 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -166,8 +169,9 @@ fun AuthRoute(
 
         is AuthSessionStatus.Authenticated -> {
             val user = status.user
+            // Namespace ViewModelStore keys per ViewModel type; identical keys overwrite and clear prior ViewModels.
             val profileViewModel: ProfileViewModel = viewModel(
-                key = user.id,
+                key = "${user.id}:profile",
                 factory = ProfileViewModel.factory(
                     initialUser = user,
                     apiBaseUrl = apiBaseUrl,
@@ -176,53 +180,53 @@ fun AuthRoute(
                 )
             )
             val hostListingsViewModel: HostListingsViewModel = viewModel(
-                key = user.id,
+                key = "${user.id}:host-listings",
                 factory = HostListingsViewModel.factory(
                     repository = listingRepository
                 )
             )
             val searchViewModel: SearchViewModel = viewModel(
-                key = user.id,
+                key = "${user.id}:search",
                 factory = SearchViewModel.factory(
                     repository = exploreRepository
                 )
             )
             val tripsViewModel: TripsViewModel = viewModel(
-                key = user.id,
+                key = "${user.id}:trips",
                 factory = TripsViewModel.factory(
                     repository = bookingRepository
                 )
             )
             val hostBookingsViewModel: HostBookingsViewModel = viewModel(
-                key = user.id,
+                key = "${user.id}:host-bookings",
                 factory = HostBookingsViewModel.factory(
                     repository = hostBookingRepository
                 )
             )
-            // Key InboxViewModel only by user.id so switching Guest <-> Host keeps threads and chat state intact.
+            // Keep InboxViewModel scoped by user.id so switching Guest <-> Host keeps threads and chat state intact.
             val inboxViewModel: InboxViewModel = viewModel(
-                key = user.id,
+                key = "${user.id}:inbox",
                 factory = InboxViewModel.factory(
                     repository = conversationRepository
                 )
             )
-            // Key NotificationsViewModel only by user.id so switching Guest <-> Host preserves badge and list state.
+            // Keep NotificationsViewModel scoped by user.id so switching Guest <-> Host preserves badge and list state.
             val notificationsViewModel: NotificationsViewModel = viewModel(
-                key = user.id,
+                key = "${user.id}:notifications",
                 factory = NotificationsViewModel.factory(
                     repository = notificationRepository
                 )
             )
-            // Key WishlistViewModel only by user.id so saved stays stay synchronized across tabs and mode switches.
+            // Keep WishlistViewModel scoped by user.id so saved stays stay synchronized across tabs and mode switches.
             val wishlistViewModel: WishlistViewModel = viewModel(
-                key = user.id,
+                key = "${user.id}:wishlist",
                 factory = WishlistViewModel.factory(
                     repository = favoriteRepository
                 )
             )
-            // Key HostReviewsViewModel only by user.id so review filters and reply drafts survive mode switches.
+            // Keep HostReviewsViewModel scoped by user.id so review filters and reply drafts survive mode switches.
             val hostReviewsViewModel: HostReviewsViewModel = viewModel(
-                key = user.id,
+                key = "${user.id}:host-reviews",
                 factory = HostReviewsViewModel.factory(
                     repository = reviewRepository
                 )
@@ -964,21 +968,20 @@ internal fun AuthPasswordField(
                     R.string.auth_content_desc_show_password
                 }
             )
-            TextButton(
+            IconButton(
                 onClick = { isPasswordVisible = !isPasswordVisible },
                 enabled = !isSubmitting,
-                modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .semantics { contentDescription = toggleDescription }
+                modifier = Modifier.semantics { contentDescription = toggleDescription }
             ) {
-                Text(
-                    text = stringResource(
-                        if (isPasswordVisible) {
-                            R.string.auth_action_hide_password
+                Icon(
+                    painter = painterResource(
+                        id = if (isPasswordVisible) {
+                            R.drawable.ic_visibility_off
                         } else {
-                            R.string.auth_action_show_password
+                            R.drawable.ic_visibility
                         }
-                    )
+                    ),
+                    contentDescription = null
                 )
             }
         },

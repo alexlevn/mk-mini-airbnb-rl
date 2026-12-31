@@ -38,9 +38,10 @@ enum AppTheme {
             dark: UIColor(red: 0.29, green: 0.10, blue: 0.11, alpha: 1)
         )
 
-        private static func adaptiveColor(light: UIColor, dark: UIColor) -> Color {
+        // SwiftUI's AsyncRenderer invokes dynamic UIColor providers off the main actor.
+        nonisolated private static func adaptiveColor(light: UIColor, dark: UIColor) -> Color {
             Color(
-                uiColor: UIColor { traits in
+                uiColor: UIColor { @Sendable traits in
                     traits.userInterfaceStyle == .dark ? dark : light
                 }
             )
