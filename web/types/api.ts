@@ -159,6 +159,7 @@ export interface PublicListingSummary {
   status: ListingStatus;
   avg_rating: number | null;
   review_count: number;
+  is_favorited: boolean;
   photos: ListingPhoto[];
   created_at: string;
   updated_at: string;
@@ -285,6 +286,7 @@ export interface PublicListingCalendarMonth {
 export interface PublicListingDetailResponse {
   listing: PublicListingDetail;
   calendar: PublicListingCalendarMonth;
+  reviews: ReviewItem[];
 }
 
 export type QuoteReasonCode =
@@ -393,6 +395,7 @@ export interface GuestBookingSummary {
   status: BookingStatus;
   expires_at: string;
   created_at: string;
+  has_review: boolean;
   listing: BookingListingSummary;
   host: PublicListingHost;
 }
@@ -406,6 +409,7 @@ export interface GuestBookingDetail extends GuestBookingSummary {
   confirmed_at: string | null;
   cancelled_at: string | null;
   updated_at: string;
+  review: ReviewItem | null;
   full_address?: string;
   check_in_instructions?: string | null;
 }
@@ -601,4 +605,82 @@ export interface MarkAllNotificationsReadResponse {
   marked_count: number;
   unread_count: number;
   read_at: string;
+}
+
+export interface ReviewAuthor {
+  id: string;
+  full_name: string;
+  avatar_url: string | null;
+}
+
+export interface ReviewItem {
+  id: string;
+  booking_id: string;
+  listing_id: string;
+  guest_id: string;
+  rating: number;
+  comment: string;
+  host_reply: string | null;
+  host_replied_at: string | null;
+  created_at: string;
+  guest: ReviewAuthor;
+}
+
+export interface HostReviewListingSummary {
+  id: string;
+  title: string;
+  city: string;
+  neighborhood: string;
+  cover_photo_url: string | null;
+}
+
+export interface HostReviewItem extends ReviewItem {
+  listing: HostReviewListingSummary;
+}
+
+export interface ListingRatingSummary {
+  listing_id: string;
+  avg_rating: number | null;
+  review_count: number;
+}
+
+export interface CreateBookingReviewInput {
+  rating: number;
+  comment: string;
+}
+
+export interface CreateBookingReviewResponse {
+  review: ReviewItem;
+  listing_rating: ListingRatingSummary;
+}
+
+export interface ReplyToReviewInput {
+  host_reply: string;
+}
+
+export interface ReplyToReviewResponse {
+  review: ReviewItem;
+}
+
+export interface HostReviewsResponse {
+  reviews: HostReviewItem[];
+}
+
+export interface FavoriteItem {
+  listing: PublicListingSummary;
+  favorited_at: string;
+}
+
+export interface FavoritesListResponse {
+  favorites: FavoriteItem[];
+}
+
+export interface AddFavoriteResponse {
+  favorite: FavoriteItem;
+  is_favorited: true;
+}
+
+export interface RemoveFavoriteResponse {
+  listing_id: string;
+  is_favorited: false;
 }

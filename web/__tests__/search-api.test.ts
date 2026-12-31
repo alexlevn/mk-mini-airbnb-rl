@@ -70,6 +70,7 @@ function makePublicListingSummary(
     status: "published",
     avg_rating: 4.8,
     review_count: 14,
+    is_favorited: false,
     photos: [
       {
         id: PHOTO_ID,
@@ -294,6 +295,7 @@ describe("public listing detail privacy schema guards", () => {
         month: "2027-06",
         unavailable_dates: ["2027-06-15", "2027-06-16"],
       },
+      reviews: [],
     };
     expect(
       publicListingDetailResponseSchema.safeParse(publicPayload).success,
@@ -308,6 +310,7 @@ describe("public listing detail privacy schema guards", () => {
         month: "2027-06",
         unavailable_dates: ["2027-06-15"],
       },
+      reviews: [],
     };
     expect(
       publicListingDetailResponseSchema.safeParse(unlockedPayload).success,
@@ -322,6 +325,7 @@ describe("public listing detail privacy schema guards", () => {
         month: "2027-06",
         unavailable_dates: [],
       },
+      reviews: [],
     };
     expect(
       publicListingDetailResponseSchema.safeParse(unlockedNullInstructions)
@@ -336,6 +340,7 @@ describe("public listing detail privacy schema guards", () => {
         month: "2027-06",
         unavailable_dates: ["2027-06-15"],
       },
+      reviews: [],
     };
 
     expect(
@@ -500,6 +505,7 @@ describe("public search, detail, and quote API functions", () => {
         month: "2027-06",
         unavailable_dates: ["2027-06-15"],
       },
+      reviews: [],
     };
 
     const { calls, mockFetch } = createMockFetch(
@@ -628,6 +634,7 @@ describe("public search, detail, and quote API functions", () => {
         month: "2027-06",
         unavailable_dates: [],
       },
+      reviews: [],
     };
 
     const { calls, mockFetch: unlockedFetch } = createMockFetch(
@@ -667,6 +674,7 @@ describe("public search, detail, and quote API functions", () => {
               month: "2027-06",
               unavailable_dates: [],
             },
+            reviews: [],
           }),
           {
             status: 200,

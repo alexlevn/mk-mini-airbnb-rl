@@ -22,6 +22,7 @@ import {
   isValidIsoDate,
   publicListingHostSchema,
 } from "@/lib/api/search";
+import { reviewItemSchema } from "@/lib/api/reviews";
 import type {
   BookingGuestSummary,
   BookingListingSummary,
@@ -256,6 +257,7 @@ const guestBookingSummaryObjectSchema = z
     status: bookingStatusSchema,
     expires_at: z.string().datetime(),
     created_at: z.string().datetime(),
+    has_review: z.boolean(),
     listing: bookingListingSummarySchema,
     host: publicListingHostSchema,
   })
@@ -278,6 +280,7 @@ export const guestBookingDetailSchema: z.ZodType<GuestBookingDetail> =
       confirmed_at: z.string().datetime().nullable(),
       cancelled_at: z.string().datetime().nullable(),
       updated_at: z.string().datetime(),
+      review: reviewItemSchema.nullable(),
       full_address: z.string().min(1).max(300).optional(),
       check_in_instructions: z.string().max(1000).nullable().optional(),
     })

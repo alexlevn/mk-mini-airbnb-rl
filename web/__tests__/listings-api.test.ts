@@ -108,6 +108,7 @@ const SAMPLE_PUBLIC_LISTING: PublicListingSummary = {
   status: "published",
   avg_rating: 4.9,
   review_count: 12,
+  is_favorited: false,
   photos: [SAMPLE_PHOTO_1, SAMPLE_PHOTO_2],
   created_at: "2026-12-30T07:50:00.000Z",
   updated_at: "2026-12-30T08:05:00.000Z",

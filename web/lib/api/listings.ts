@@ -346,6 +346,7 @@ export const publicListingSummarySchema: z.ZodType<PublicListingSummary> = z
     status: listingStatusSchema,
     avg_rating: z.number().min(1).max(5).nullable(),
     review_count: z.number().int().min(0),
+    is_favorited: z.boolean(),
     photos: z.array(listingPhotoSchema).min(1).max(MAX_LISTING_PHOTOS),
     created_at: z.string().datetime(),
     updated_at: z.string().datetime(),

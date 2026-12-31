@@ -89,6 +89,7 @@ function makeGuestBookingSummary(
     status: "pending",
     expires_at: "2027-06-09T14:05:00.000Z",
     created_at: "2027-06-08T14:05:00.000Z",
+    has_review: false,
     listing: {
       id: LISTING_ID,
       title: "Harbor View Loft",
@@ -119,6 +120,7 @@ function makeGuestBookingDetail(
     confirmed_at: null,
     cancelled_at: null,
     updated_at: "2027-06-08T14:05:00.000Z",
+    review: null,
     ...overrides,
   };
 }
