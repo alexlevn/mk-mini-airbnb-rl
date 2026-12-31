@@ -2105,6 +2105,263 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /api/v1/favorites:
+    get:
+      operationId: listFavorites
+      summary: List published stays saved in the authenticated user's wishlist
+      description: "Returns published listings saved by the authenticated user ordered by `favorites.created_at DESC, listings.id DESC`. Always responds with `Cache-Control: no-store`."
+      tags:
+        - Favorites
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      responses:
+        "200":
+          description: Authenticated user's saved published listings.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FavoritesListResponse"
+        "401":
+          description: Missing or invalid session (`UNAUTHORIZED`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /api/v1/favorites/{listingId}:
+    put:
+      operationId: addFavorite
+      summary: Save a published listing to the authenticated user's wishlist
+      description: "Idempotently saves a published listing to the authenticated user's favorites (`ON CONFLICT (user_id, listing_id) DO NOTHING`). Returns `404` if the listing does not exist or is not published. Always responds with `Cache-Control: no-store`."
+      tags:
+        - Favorites
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      parameters:
+        - name: listingId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Listing saved in favorites (idempotent).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AddFavoriteResponse"
+        "400":
+          description: Invalid listing UUID (`VALIDATION_ERROR`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Missing or invalid session (`UNAUTHORIZED`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Listing not found or not published (`NOT_FOUND`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      operationId: removeFavorite
+      summary: Remove a listing from the authenticated user's wishlist
+      description: "Idempotently removes a listing from the authenticated user's favorites. Always responds with `Cache-Control: no-store`."
+      tags:
+        - Favorites
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      parameters:
+        - name: listingId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Listing removed from favorites (idempotent).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RemoveFavoriteResponse"
+        "400":
+          description: Invalid listing UUID (`VALIDATION_ERROR`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Missing or invalid session (`UNAUTHORIZED`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /api/v1/bookings/{bookingId}/review:
+    post:
+      operationId: createBookingReview
+      summary: Create a post-stay review for a completed booking
+      description: "Allows the booking's guest to submit a single 1–5 star review once the booking is `completed`. Atomically recalculates listing `avg_rating` and `review_count` under a listing row lock and dispatches a `new_review` notification and Mailpit email to the host. Always responds with `Cache-Control: no-store`."
+      tags:
+        - Reviews
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      parameters:
+        - name: bookingId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateBookingReviewRequest"
+      responses:
+        "201":
+          description: Review created and listing rating summary updated.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreateBookingReviewResponse"
+        "400":
+          description: Invalid booking UUID or review payload (`VALIDATION_ERROR`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Missing or invalid session (`UNAUTHORIZED`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Caller is not the guest of this booking (`FORBIDDEN`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Booking not found (`NOT_FOUND`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Booking is not completed (`BOOKING_NOT_COMPLETED`) or already reviewed (`REVIEW_ALREADY_EXISTS`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /api/v1/reviews/{reviewId}/reply:
+    post:
+      operationId: replyToReview
+      summary: Publish a one-time public host reply to a guest review
+      description: "Allows the reviewed listing's host to post a single public reply (`host_reply`). Returns `403` for non-hosts and `409` if already replied. Always responds with `Cache-Control: no-store`."
+      tags:
+        - Reviews
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      parameters:
+        - name: reviewId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReplyToReviewRequest"
+      responses:
+        "200":
+          description: Public host reply published on the review.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReplyToReviewResponse"
+        "400":
+          description: Invalid review UUID or reply payload (`VALIDATION_ERROR`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Missing or invalid session (`UNAUTHORIZED`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Caller is not the host of the reviewed listing (`FORBIDDEN`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Review not found (`NOT_FOUND`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Host has already replied to this review (`HOST_REPLY_ALREADY_EXISTS`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /api/v1/host/reviews:
+    get:
+      operationId: listHostReviews
+      summary: List guest reviews across the authenticated host's listings
+      description: "Returns reviews left on listings owned by the authenticated host ordered by `created_at DESC, id DESC`, optionally filtered by `listing_id`. Always responds with `Cache-Control: no-store`."
+      tags:
+        - Reviews
+      security:
+        - bearerAuth: []
+        - cookieAuth: []
+      parameters:
+        - name: listing_id
+          in: query
+          required: false
+          description: Optional listing UUID to filter reviews to a single listing owned by the host.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Guest reviews for the host's listings.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HostReviewsResponse"
+        "400":
+          description: Invalid listing_id UUID query parameter (`VALIDATION_ERROR`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Missing or invalid session (`UNAUTHORIZED`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /api/v1/internal/run-maintenance:
     post:
       operationId: runInternalMaintenance
@@ -4319,3 +4576,287 @@ components:
         read_at:
           type: string
           format: date-time
+    ReviewAuthor:
+      type: object
+      additionalProperties: false
+      description: Privacy-safe guest author summary embedded in reviews; omits email and phone.
+      required:
+        - id
+        - full_name
+        - avatar_url
+      properties:
+        id:
+          type: string
+          format: uuid
+        full_name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        avatar_url:
+          type:
+            - string
+            - "null"
+          description: Relative local upload path (/uploads/avatars/...) or null.
+    ReviewItem:
+      type: object
+      additionalProperties: false
+      description: Post-stay guest review with optional public host reply; omits private contact details.
+      required:
+        - id
+        - booking_id
+        - listing_id
+        - guest_id
+        - rating
+        - comment
+        - host_reply
+        - host_replied_at
+        - created_at
+        - guest
+      properties:
+        id:
+          type: string
+          format: uuid
+        booking_id:
+          type: string
+          format: uuid
+        listing_id:
+          type: string
+          format: uuid
+        guest_id:
+          type: string
+          format: uuid
+        rating:
+          type: integer
+          minimum: 1
+          maximum: 5
+        comment:
+          type: string
+          minLength: 10
+          maxLength: 1500
+        host_reply:
+          type:
+            - string
+            - "null"
+          minLength: 1
+          maxLength: 1000
+        host_replied_at:
+          type:
+            - string
+            - "null"
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+        guest:
+          $ref: "#/components/schemas/ReviewAuthor"
+    HostReviewListingSummary:
+      type: object
+      additionalProperties: false
+      description: Privacy-safe listing summary embedded in host review items; omits full_address and check_in_instructions.
+      required:
+        - id
+        - title
+        - city
+        - neighborhood
+        - cover_photo_url
+      properties:
+        id:
+          type: string
+          format: uuid
+        title:
+          type: string
+          minLength: 1
+          maxLength: 120
+        city:
+          type: string
+          minLength: 1
+          maxLength: 100
+        neighborhood:
+          type: string
+          minLength: 1
+          maxLength: 100
+        cover_photo_url:
+          type:
+            - string
+            - "null"
+          description: Relative local upload path (/uploads/listings/...) or null.
+    HostReviewItem:
+      type: object
+      additionalProperties: false
+      description: Review item with embedded privacy-safe listing summary for the host Reviews dashboard.
+      required:
+        - id
+        - booking_id
+        - listing_id
+        - guest_id
+        - rating
+        - comment
+        - host_reply
+        - host_replied_at
+        - created_at
+        - guest
+        - listing
+      properties:
+        id:
+          type: string
+          format: uuid
+        booking_id:
+          type: string
+          format: uuid
+        listing_id:
+          type: string
+          format: uuid
+        guest_id:
+          type: string
+          format: uuid
+        rating:
+          type: integer
+          minimum: 1
+          maximum: 5
+        comment:
+          type: string
+          minLength: 10
+          maxLength: 1500
+        host_reply:
+          type:
+            - string
+            - "null"
+          minLength: 1
+          maxLength: 1000
+        host_replied_at:
+          type:
+            - string
+            - "null"
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+        guest:
+          $ref: "#/components/schemas/ReviewAuthor"
+        listing:
+          $ref: "#/components/schemas/HostReviewListingSummary"
+    ListingRatingSummary:
+      type: object
+      additionalProperties: false
+      description: Listing rating aggregate recalculated atomically when a review is created.
+      required:
+        - listing_id
+        - avg_rating
+        - review_count
+      properties:
+        listing_id:
+          type: string
+          format: uuid
+        avg_rating:
+          type:
+            - number
+            - "null"
+          minimum: 1
+          maximum: 5
+        review_count:
+          type: integer
+          minimum: 0
+    CreateBookingReviewRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - rating
+        - comment
+      properties:
+        rating:
+          type: integer
+          minimum: 1
+          maximum: 5
+        comment:
+          type: string
+          minLength: 10
+          maxLength: 1500
+          description: Trimmed post-stay review comment (10–1500 characters, no NUL bytes).
+    CreateBookingReviewResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - review
+        - listing_rating
+      properties:
+        review:
+          $ref: "#/components/schemas/ReviewItem"
+        listing_rating:
+          $ref: "#/components/schemas/ListingRatingSummary"
+    ReplyToReviewRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - host_reply
+      properties:
+        host_reply:
+          type: string
+          minLength: 1
+          maxLength: 1000
+          description: Trimmed public host reply (1–1000 characters, no NUL bytes).
+    ReplyToReviewResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - review
+      properties:
+        review:
+          $ref: "#/components/schemas/ReviewItem"
+    HostReviewsResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - reviews
+      properties:
+        reviews:
+          type: array
+          items:
+            $ref: "#/components/schemas/HostReviewItem"
+    FavoriteItem:
+      type: object
+      additionalProperties: false
+      description: Published stay saved in a user's wishlist along with the saved timestamp.
+      required:
+        - listing
+        - favorited_at
+      properties:
+        listing:
+          $ref: "#/components/schemas/PublicListingSummary"
+        favorited_at:
+          type: string
+          format: date-time
+    FavoritesListResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - favorites
+      properties:
+        favorites:
+          type: array
+          items:
+            $ref: "#/components/schemas/FavoriteItem"
+    AddFavoriteResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - favorite
+        - is_favorited
+      properties:
+        favorite:
+          $ref: "#/components/schemas/FavoriteItem"
+        is_favorited:
+          type: boolean
+          const: true
+    RemoveFavoriteResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - listing_id
+        - is_favorited
+      properties:
+        listing_id:
+          type: string
+          format: uuid
+        is_favorited:
+          type: boolean
+          const: false
