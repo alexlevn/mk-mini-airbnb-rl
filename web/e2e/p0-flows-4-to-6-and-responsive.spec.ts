@@ -15,6 +15,10 @@ const MAILPIT_POLL_TIMEOUT_MS = 5_000;
 const POLL_SYNC_TIMEOUT_MS = 8_000;
 const TAG_UUID_LENGTH = 8;
 const STAY_MONTH_OFFSET = 6;
+const DEFAULT_NIGHTLY_PRICE_CENTS = 16_000;
+const DEFAULT_CLEANING_FEE_CENTS = 3_000;
+const DEFAULT_MIN_NIGHTS = 2;
+const DEFAULT_MAX_GUESTS = 4;
 const DESKTOP_VIEWPORT = { width: 1280, height: 800 } as const;
 const MOBILE_VIEWPORT = { width: 375, height: 812 } as const;
 const TEST_PASSWORD = "Password123!";
@@ -133,14 +137,14 @@ async function seedPublishedListing(
       full_address: params.fullAddress,
       check_in_instructions: params.checkInInstructions,
       house_rules: "Quiet hours after 10 PM.",
-      max_guests: 4,
+      max_guests: DEFAULT_MAX_GUESTS,
       bedrooms: 2,
       beds: 2,
       bathrooms: 1.5,
       amenities: ["wifi", "kitchen", "workspace"],
-      nightly_price_cents: 16_000,
-      cleaning_fee_cents: 3_000,
-      min_nights: 2,
+      nightly_price_cents: DEFAULT_NIGHTLY_PRICE_CENTS,
+      cleaning_fee_cents: DEFAULT_CLEANING_FEE_CENTS,
+      min_nights: DEFAULT_MIN_NIGHTS,
       cancellation_policy: params.cancellationPolicy ?? "moderate",
     },
   });
@@ -365,11 +369,17 @@ async function auditRouteResponsiveAndNfr(
   routePath: string,
   pageErrors: string[],
 ): Promise<void> {
-  const response = await page.goto(routePath, { waitUntil: "domcontentloaded" });
+  // Wait for full load so stylesheets and images settle before measuring scrollWidth.
+  const response = await page.goto(routePath, { waitUntil: "load" });
   expect(
     response?.status(),
     `Expected 200 status for ${routePath}`,
   ).toBe(200);
+  // Confirm no silent auth/mode redirect masked the target route with another 200 page.
+  expect(
+    new URL(page.url()).pathname,
+    `Expected ${routePath} to stay on target pathname`,
+  ).toBe(routePath);
   await expect(page.getByRole("main")).toBeVisible();
 
   const metrics = await page.evaluate(() => ({
@@ -394,6 +404,77 @@ async function auditRouteResponsiveAndNfr(
     pageErrors,
     `Runtime pageerror encountered on ${routePath}`,
   ).toEqual([]);
+}
+
+async function runFullRouteResponsiveAudit(params: {
+  page: Page;
+  browser: {
+    newContext: (options: {
+      viewport: { width: number; height: number };
+    }) => Promise<BrowserContext>;
+  };
+  apiRequest: APIRequest;
+  request: APIRequestContext;
+  trackedApiContexts: APIRequestContext[];
+  trackedBrowserContexts: BrowserContext[];
+  viewport: { width: number; height: number };
+  prefix: string;
+}): Promise<void> {
+  const fixtures = await seedResponsiveAuditFixtures(
+    params.apiRequest,
+    params.request,
+    params.trackedApiContexts,
+    params.prefix,
+  );
+
+  const guestErrors: string[] = [];
+  params.page.on("pageerror", (error) => {
+    guestErrors.push(error.message);
+  });
+  await params.page.setViewportSize(params.viewport);
+
+  for (const publicRoute of [
+    "/",
+    "/auth/login",
+    `/listings/${fixtures.listingId}`,
+  ]) {
+    await auditRouteResponsiveAndNfr(params.page, publicRoute, guestErrors);
+  }
+
+  const hostBrowserCtx = await params.browser.newContext({
+    viewport: params.viewport,
+  });
+  params.trackedBrowserContexts.push(hostBrowserCtx);
+  const hostPage = await hostBrowserCtx.newPage();
+  const hostErrors: string[] = [];
+  hostPage.on("pageerror", (error) => {
+    hostErrors.push(error.message);
+  });
+
+  await Promise.all([
+    signInViaUi(params.page, fixtures.guestEmail, TEST_PASSWORD),
+    signInViaUi(hostPage, fixtures.hostEmail, TEST_PASSWORD),
+  ]);
+
+  for (const guestRoute of [
+    "/trips",
+    `/trips/${fixtures.bookingId}`,
+    "/wishlist",
+    "/inbox",
+    "/notifications",
+    "/profile",
+  ]) {
+    await auditRouteResponsiveAndNfr(params.page, guestRoute, guestErrors);
+  }
+
+  for (const hostRoute of [
+    "/host",
+    "/host/bookings",
+    "/host/reviews",
+    `/host/listings/${fixtures.listingId}/calendar`,
+  ]) {
+    await auditRouteResponsiveAndNfr(hostPage, hostRoute, hostErrors);
+  }
 }
 
 test.describe("P0 Flows 4–6 Regression, Responsive 1280/375 Audit, and Offline Retry", () => {
@@ -473,14 +554,14 @@ test.describe("P0 Flows 4–6 Regression, Responsive 1280/375 Audit, and Offline
     // Guest initiates conversation from Listing Detail and sends a message.
     await page.goto(`/listings/${listingId}`);
     const openConvPromise = page.waitForResponse(
-      (res) =>
-        res.url().endsWith("/api/v1/conversations") &&
-        res.request().method() === "POST",
+      (response) =>
+        response.url().endsWith("/api/v1/conversations") &&
+        response.request().method() === "POST",
     );
     await page.getByRole("button", { name: "Message Host" }).click();
-    const openConvRes = await openConvPromise;
-    expect(openConvRes.status()).toBe(201);
-    const openedConv = (await openConvRes.json()) as {
+    const openConvResponse = await openConvPromise;
+    expect(openConvResponse.status()).toBe(201);
+    const openedConv = (await openConvResponse.json()) as {
       conversation: { id: string };
     };
     const conversationId = openedConv.conversation.id;
@@ -488,9 +569,11 @@ test.describe("P0 Flows 4–6 Regression, Responsive 1280/375 Audit, and Offline
 
     const guestComposer = page.getByRole("region", { name: "Send a message" });
     const guestSendPromise = page.waitForResponse(
-      (res) =>
-        res.url().includes(`/api/v1/conversations/${conversationId}/messages`) &&
-        res.request().method() === "POST",
+      (response) =>
+        response
+          .url()
+          .includes(`/api/v1/conversations/${conversationId}/messages`) &&
+        response.request().method() === "POST",
     );
     await guestComposer
       .getByRole("textbox", { name: "Message" })
@@ -502,10 +585,10 @@ test.describe("P0 Flows 4–6 Regression, Responsive 1280/375 Audit, and Offline
     await expect(guestThread.getByText(guestMessage)).toBeVisible();
 
     // Third-party access to this conversation is blocked with 403.
-    const outsiderRes = await outsiderCtx.get(
+    const outsiderResponse = await outsiderCtx.get(
       `/api/v1/conversations/${conversationId}`,
     );
-    expect(outsiderRes.status()).toBe(403);
+    expect(outsiderResponse.status()).toBe(403);
 
     // Host opens /notifications, sees unread new_message, clicks to mark read and jump to /inbox/[id].
     await hostPage.goto("/notifications");
@@ -519,9 +602,9 @@ test.describe("P0 Flows 4–6 Regression, Responsive 1280/375 Audit, and Offline
     await expect(newMessageCard).toHaveAttribute("data-unread", "true");
 
     const markReadPromise = hostPage.waitForResponse(
-      (res) =>
-        /\/api\/v1\/notifications\/[^/]+\/read$/.test(res.url()) &&
-        res.request().method() === "POST",
+      (response) =>
+        /\/api\/v1\/notifications\/[^/]+\/read$/.test(response.url()) &&
+        response.request().method() === "POST",
     );
     await newMessageCard
       .getByRole("button", { name: "Open conversation" })
@@ -536,9 +619,11 @@ test.describe("P0 Flows 4–6 Regression, Responsive 1280/375 Audit, and Offline
       name: "Send a message",
     });
     const hostSendPromise = hostPage.waitForResponse(
-      (res) =>
-        res.url().includes(`/api/v1/conversations/${conversationId}/messages`) &&
-        res.request().method() === "POST",
+      (response) =>
+        response
+          .url()
+          .includes(`/api/v1/conversations/${conversationId}/messages`) &&
+        response.request().method() === "POST",
     );
     await hostComposer
       .getByRole("textbox", { name: "Message" })
@@ -549,18 +634,18 @@ test.describe("P0 Flows 4–6 Regression, Responsive 1280/375 Audit, and Offline
 
     // Guest switches Guest -> Host -> Guest and verifies the conversation and Host reply remain intact.
     const toHostPromise = page.waitForResponse(
-      (res) =>
-        res.url().endsWith("/api/v1/profile/mode") &&
-        res.request().method() === "PATCH",
+      (response) =>
+        response.url().endsWith("/api/v1/profile/mode") &&
+        response.request().method() === "PATCH",
     );
     await page.getByRole("button", { name: "Switch to Host" }).click();
     expect((await toHostPromise).status()).toBe(200);
     await expect(page).toHaveURL(new RegExp(`/inbox/${conversationId}$`));
 
     const toGuestPromise = page.waitForResponse(
-      (res) =>
-        res.url().endsWith("/api/v1/profile/mode") &&
-        res.request().method() === "PATCH",
+      (response) =>
+        response.url().endsWith("/api/v1/profile/mode") &&
+        response.request().method() === "PATCH",
     );
     await page.getByRole("button", { name: "Switch to Guest" }).click();
     expect((await toGuestPromise).status()).toBe(200);
@@ -685,9 +770,11 @@ test.describe("P0 Flows 4–6 Regression, Responsive 1280/375 Audit, and Offline
     await expect(page.getByText(secretAddress)).toBeVisible();
 
     const previewPromise = page.waitForResponse(
-      (res) =>
-        res.url().includes(`/api/v1/bookings/${cancelBookingId}/cancel-preview`) &&
-        res.request().method() === "GET",
+      (response) =>
+        response
+          .url()
+          .includes(`/api/v1/bookings/${cancelBookingId}/cancel-preview`) &&
+        response.request().method() === "GET",
     );
     await page.getByRole("button", { name: "Cancel booking" }).click();
     expect((await previewPromise).status()).toBe(200);
@@ -699,9 +786,11 @@ test.describe("P0 Flows 4–6 Regression, Responsive 1280/375 Audit, and Offline
     ).toBeVisible();
 
     const cancelPromise = page.waitForResponse(
-      (res) =>
-        res.url().includes(`/api/v1/bookings/${cancelBookingId}/cancel`) &&
-        res.request().method() === "POST",
+      (response) =>
+        response
+          .url()
+          .includes(`/api/v1/bookings/${cancelBookingId}/cancel`) &&
+        response.request().method() === "POST",
     );
     await page.getByRole("button", { name: "Confirm cancellation" }).click();
     expect((await cancelPromise).status()).toBe(200);
@@ -723,9 +812,9 @@ test.describe("P0 Flows 4–6 Regression, Responsive 1280/375 Audit, and Offline
     await expect(exploreCard).toBeVisible();
 
     const favPromise = page.waitForResponse(
-      (res) =>
-        res.url().endsWith(`/api/v1/favorites/${reviewListingId}`) &&
-        res.request().method() === "PUT",
+      (response) =>
+        response.url().endsWith(`/api/v1/favorites/${reviewListingId}`) &&
+        response.request().method() === "PUT",
     );
     await exploreCard.getByRole("button", { name: "Save to wishlist" }).click();
     expect((await favPromise).status()).toBe(200);
@@ -748,14 +837,16 @@ test.describe("P0 Flows 4–6 Regression, Responsive 1280/375 Audit, and Offline
     await reviewSection.getByLabel("Public review").fill(reviewComment);
 
     const reviewPromise = page.waitForResponse(
-      (res) =>
-        res.url().endsWith(`/api/v1/bookings/${completedBookingId}/review`) &&
-        res.request().method() === "POST",
+      (response) =>
+        response
+          .url()
+          .endsWith(`/api/v1/bookings/${completedBookingId}/review`) &&
+        response.request().method() === "POST",
     );
     await reviewSection.getByRole("button", { name: "Submit review" }).click();
-    const reviewRes = await reviewPromise;
-    expect(reviewRes.status()).toBe(201);
-    const createdReview = (await reviewRes.json()) as {
+    const reviewResponse = await reviewPromise;
+    expect(reviewResponse.status()).toBe(201);
+    const createdReview = (await reviewResponse.json()) as {
       review: { id: string };
     };
     await expect(
@@ -774,11 +865,11 @@ test.describe("P0 Flows 4–6 Regression, Responsive 1280/375 Audit, and Offline
     await reviewCard.getByLabel("Public reply").fill(hostReplyText);
 
     const replyPromise = hostPage.waitForResponse(
-      (res) =>
-        res
+      (response) =>
+        response
           .url()
           .endsWith(`/api/v1/reviews/${createdReview.review.id}/reply`) &&
-        res.request().method() === "POST",
+        response.request().method() === "POST",
     );
     await reviewCard.getByRole("button", { name: "Post public reply" }).click();
     expect((await replyPromise).status()).toBe(200);
@@ -800,61 +891,16 @@ test.describe("P0 Flows 4–6 Regression, Responsive 1280/375 Audit, and Offline
     request,
     playwright,
   }) => {
-    const fixtures = await seedResponsiveAuditFixtures(
-      playwright.request,
+    await runFullRouteResponsiveAudit({
+      page,
+      browser,
+      apiRequest: playwright.request,
       request,
-      apiContextsToDispose,
-      "e2e-p13-r1280",
-    );
-
-    const guestErrors: string[] = [];
-    page.on("pageerror", (error) => {
-      guestErrors.push(error.message);
-    });
-    await page.setViewportSize(DESKTOP_VIEWPORT);
-
-    for (const publicRoute of [
-      "/",
-      "/auth/login",
-      `/listings/${fixtures.listingId}`,
-    ]) {
-      await auditRouteResponsiveAndNfr(page, publicRoute, guestErrors);
-    }
-
-    const hostBrowserCtx = await browser.newContext({
+      trackedApiContexts: apiContextsToDispose,
+      trackedBrowserContexts: browserContextsToClose,
       viewport: DESKTOP_VIEWPORT,
+      prefix: "e2e-p13-r1280",
     });
-    browserContextsToClose.push(hostBrowserCtx);
-    const hostPage = await hostBrowserCtx.newPage();
-    const hostErrors: string[] = [];
-    hostPage.on("pageerror", (error) => {
-      hostErrors.push(error.message);
-    });
-
-    await Promise.all([
-      signInViaUi(page, fixtures.guestEmail, TEST_PASSWORD),
-      signInViaUi(hostPage, fixtures.hostEmail, TEST_PASSWORD),
-    ]);
-
-    for (const guestRoute of [
-      "/trips",
-      `/trips/${fixtures.bookingId}`,
-      "/wishlist",
-      "/inbox",
-      "/notifications",
-      "/profile",
-    ]) {
-      await auditRouteResponsiveAndNfr(page, guestRoute, guestErrors);
-    }
-
-    for (const hostRoute of [
-      "/host",
-      "/host/bookings",
-      "/host/reviews",
-      `/host/listings/${fixtures.listingId}/calendar`,
-    ]) {
-      await auditRouteResponsiveAndNfr(hostPage, hostRoute, hostErrors);
-    }
   });
 
   test("Responsive Mobile 375x812: zero horizontal overflow, zero pageerror, 100% EN and no standalone Airbnb across all primary routes", async ({
@@ -863,61 +909,16 @@ test.describe("P0 Flows 4–6 Regression, Responsive 1280/375 Audit, and Offline
     request,
     playwright,
   }) => {
-    const fixtures = await seedResponsiveAuditFixtures(
-      playwright.request,
+    await runFullRouteResponsiveAudit({
+      page,
+      browser,
+      apiRequest: playwright.request,
       request,
-      apiContextsToDispose,
-      "e2e-p13-r375",
-    );
-
-    const guestErrors: string[] = [];
-    page.on("pageerror", (error) => {
-      guestErrors.push(error.message);
-    });
-    await page.setViewportSize(MOBILE_VIEWPORT);
-
-    for (const publicRoute of [
-      "/",
-      "/auth/login",
-      `/listings/${fixtures.listingId}`,
-    ]) {
-      await auditRouteResponsiveAndNfr(page, publicRoute, guestErrors);
-    }
-
-    const hostBrowserCtx = await browser.newContext({
+      trackedApiContexts: apiContextsToDispose,
+      trackedBrowserContexts: browserContextsToClose,
       viewport: MOBILE_VIEWPORT,
+      prefix: "e2e-p13-r375",
     });
-    browserContextsToClose.push(hostBrowserCtx);
-    const hostPage = await hostBrowserCtx.newPage();
-    const hostErrors: string[] = [];
-    hostPage.on("pageerror", (error) => {
-      hostErrors.push(error.message);
-    });
-
-    await Promise.all([
-      signInViaUi(page, fixtures.guestEmail, TEST_PASSWORD),
-      signInViaUi(hostPage, fixtures.hostEmail, TEST_PASSWORD),
-    ]);
-
-    for (const guestRoute of [
-      "/trips",
-      `/trips/${fixtures.bookingId}`,
-      "/wishlist",
-      "/inbox",
-      "/notifications",
-      "/profile",
-    ]) {
-      await auditRouteResponsiveAndNfr(page, guestRoute, guestErrors);
-    }
-
-    for (const hostRoute of [
-      "/host",
-      "/host/bookings",
-      "/host/reviews",
-      `/host/listings/${fixtures.listingId}/calendar`,
-    ]) {
-      await auditRouteResponsiveAndNfr(hostPage, hostRoute, hostErrors);
-    }
   });
 
   test("Offline & Retry recovery on Explore (/), Trips (/trips), and Wishlist (/wishlist)", async ({
@@ -988,10 +989,10 @@ test.describe("P0 Flows 4–6 Regression, Responsive 1280/375 Audit, and Offline
 
     await page.unroute(apiAbortPattern);
     const exploreRecoveryPromise = page.waitForResponse(
-      (res) =>
-        res.url().includes("/api/v1/listings") &&
-        res.request().method() === "GET" &&
-        res.status() === 200,
+      (response) =>
+        response.url().includes("/api/v1/listings") &&
+        response.request().method() === "GET" &&
+        response.status() === 200,
     );
     await exploreRetryBtn.click();
     await exploreRecoveryPromise;
@@ -1025,10 +1026,10 @@ test.describe("P0 Flows 4–6 Regression, Responsive 1280/375 Audit, and Offline
 
     await page.unroute(apiAbortPattern);
     const tripsRecoveryPromise = page.waitForResponse(
-      (res) =>
-        res.url().includes("/api/v1/bookings/trips") &&
-        res.request().method() === "GET" &&
-        res.status() === 200,
+      (response) =>
+        response.url().includes("/api/v1/bookings/trips") &&
+        response.request().method() === "GET" &&
+        response.status() === 200,
     );
     await tripsRetryBtn.click();
     await tripsRecoveryPromise;
@@ -1053,6 +1054,9 @@ test.describe("P0 Flows 4–6 Regression, Responsive 1280/375 Audit, and Offline
 
     const wishlistAlert = mainRegion.getByRole("alert");
     await expect(wishlistAlert).toBeVisible();
+    await expect(wishlistAlert).toContainText(
+      /Unable to load|Could not reach|try again/i,
+    );
     const wishlistRetryBtn = wishlistAlert.getByRole("button", {
       name: "Retry",
       exact: true,
@@ -1061,10 +1065,10 @@ test.describe("P0 Flows 4–6 Regression, Responsive 1280/375 Audit, and Offline
 
     await page.unroute(apiAbortPattern);
     const wishlistRecoveryPromise = page.waitForResponse(
-      (res) =>
-        res.url().endsWith("/api/v1/favorites") &&
-        res.request().method() === "GET" &&
-        res.status() === 200,
+      (response) =>
+        response.url().endsWith("/api/v1/favorites") &&
+        response.request().method() === "GET" &&
+        response.status() === 200,
     );
     await wishlistRetryBtn.click();
     await wishlistRecoveryPromise;
