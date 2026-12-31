@@ -447,7 +447,10 @@ fun AuthRoute(
                         requestedTab = requestedShellTab,
                         onRequestedTabConsumed = { requestedShellTab = null },
                         unreadNotificationsCount = notificationsUiState.unreadCount,
-                        onOpenNotifications = { isNotificationsVisible = true }
+                        onOpenNotifications = {
+                            pendingTargetAfterModeSwitch = null
+                            isNotificationsVisible = true
+                        }
                     ) {
                         ProfileRoute(
                             viewModel = profileViewModel,
