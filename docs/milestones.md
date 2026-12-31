@@ -35,7 +35,7 @@ Stages of the automated build pipeline for this project.
 | P12 | agent | Plan: Post-stay reviews & wishlist | ✅ |  |
 | B12 | runner | Build: Post-stay reviews & wishlist | ✅ | 21 tasks |
 | P13 | agent | Plan: Demo data & cross-platform regression | ✅ |  |
-| B13 | runner | Build: Demo data & cross-platform regression | 🔲 |   |
+| B13 | runner | Build: Demo data & cross-platform regression | ⏳ | 5 tasks done, 3 left |
 | F1 | agent | Full run & MVP report | 🔲 |  |
 
 Legend: 🔲 todo · ⏳ running · ✅ done · ⏸ awaiting review · ❌ failed
