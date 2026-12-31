@@ -3,11 +3,9 @@ import MiniAirbnbCore
 import Testing
 
 private let sampleGuestID = "11111111-1111-4111-8111-111111111111"
-private let sampleHostID = "22222222-2222-4222-8222-222222222222"
 private let sampleListingID = "33333333-3333-4333-8333-333333333333"
 private let sampleBookingID = "44444444-4444-4444-8444-444444444444"
 private let sampleReviewID = "55555555-5555-4555-8555-555555555555"
-private let samplePhotoID = "66666666-6666-4666-8666-666666666666"
 
 private func makeFavoriteReviewBaseURL() throws -> URL {
     try #require(URL(string: "http://127.0.0.1:23313"))
@@ -454,6 +452,7 @@ struct FavoriteAndReviewDtoTests {
             hasReview: false,
             review: bookingDetail.review
         )
+        #expect(manualWithReview.hasReview == true)
         #expect(manualWithReview.summary.hasReview == true)
 
         // Legacy GuestBookingSummary omitting has_review defaults to false.
@@ -532,6 +531,13 @@ struct FavoriteAndReviewDtoTests {
         let exactMin = validateReviewInput(rating: 1, comment: "  1234567890  ")
         #expect(
             exactMin == .success(CreateBookingReviewPayload(rating: 1, comment: "1234567890"))
+        )
+
+        // Unicode scalar counting matches PostgreSQL length(text) for supplementary-plane emoji.
+        let tenEmoji = String(repeating: "\u{1F3E0}", count: 10)
+        #expect(
+            validateReviewInput(rating: 5, comment: tenEmoji)
+                == .success(CreateBookingReviewPayload(rating: 5, comment: tenEmoji))
         )
 
         let maxComment = String(repeating: "a", count: ReviewConstraints.maxCommentLength)

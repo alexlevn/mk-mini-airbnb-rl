@@ -386,7 +386,7 @@ public struct GuestBookingDetail: Codable, Equatable, Hashable, Sendable, Identi
         self.createdAt = createdAt
         self.listing = listing
         self.host = host
-        self.hasReview = hasReview
+        self.hasReview = hasReview || review != nil
         self.guestNote = guestNote
         self.hostDeclineReason = hostDeclineReason
         self.cancelReason = cancelReason
@@ -445,9 +445,10 @@ public struct GuestBookingDetail: Codable, Equatable, Hashable, Sendable, Identi
         )
         let decodedReview = try container.decodeIfPresent(ReviewItem.self, forKey: .review)
         review = decodedReview
-        // Fallback keeps legacy payloads and older fixtures decodable.
+        // Fallback keeps legacy payloads decodable and preserves the review -> hasReview invariant.
         hasReview =
-            try container.decodeIfPresent(Bool.self, forKey: .hasReview) ?? (decodedReview != nil)
+            (try container.decodeIfPresent(Bool.self, forKey: .hasReview) ?? false)
+            || decodedReview != nil
     }
 }
 

@@ -1469,14 +1469,17 @@ public final class APIClient: Sendable {
             guard let validEnvelope else {
                 throw FavoriteError.unexpected()
             }
-            let fieldErrors = Self.extractFieldErrors(
-                details: validEnvelope.error.details,
-                fallbackMessage: validEnvelope.error.message
-            )
-            throw FavoriteError.validation(
-                fieldErrors: fieldErrors,
-                message: validEnvelope.error.message
-            )
+            if validEnvelope.error.code == "VALIDATION_ERROR" {
+                let fieldErrors = Self.extractFieldErrors(
+                    details: validEnvelope.error.details,
+                    fallbackMessage: validEnvelope.error.message
+                )
+                throw FavoriteError.validation(
+                    fieldErrors: fieldErrors,
+                    message: validEnvelope.error.message
+                )
+            }
+            throw FavoriteError.unexpected(validEnvelope.error.message)
         default:
             if let validEnvelope {
                 throw FavoriteError.unexpected(validEnvelope.error.message)
@@ -1655,14 +1658,17 @@ public final class APIClient: Sendable {
             guard let validEnvelope else {
                 throw ReviewError.unexpected()
             }
-            let fieldErrors = Self.extractFieldErrors(
-                details: validEnvelope.error.details,
-                fallbackMessage: validEnvelope.error.message
-            )
-            throw ReviewError.validation(
-                fieldErrors: fieldErrors,
-                message: validEnvelope.error.message
-            )
+            if validEnvelope.error.code == "VALIDATION_ERROR" {
+                let fieldErrors = Self.extractFieldErrors(
+                    details: validEnvelope.error.details,
+                    fallbackMessage: validEnvelope.error.message
+                )
+                throw ReviewError.validation(
+                    fieldErrors: fieldErrors,
+                    message: validEnvelope.error.message
+                )
+            }
+            throw ReviewError.unexpected(validEnvelope.error.message)
         default:
             if let validEnvelope {
                 throw ReviewError.unexpected(validEnvelope.error.message)
