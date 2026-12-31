@@ -514,6 +514,13 @@ struct WishlistViewModelTests {
         #expect(viewModel.favorites.isEmpty == true)
         #expect(viewModel.favoriteIDs.isEmpty == true)
         #expect(viewModel.canRetry == false)
+
+        // CancellationError is ignored without showing a user-facing banner.
+        viewModel.clearError()
+        await repo.enqueueFetch(.failure(CancellationError()))
+        await viewModel.refresh()
+        #expect(viewModel.bannerError == nil)
+        #expect(viewModel.isNetworkError == false)
     }
 }
 
@@ -545,9 +552,11 @@ struct BookingReviewViewModelTests {
         #expect(viewModel.commentError != nil)
         #expect(await repo.createCalls.isEmpty == true)
 
-        // NUL byte rejected.
-        viewModel.selectRating(5)
-        viewModel.updateCommentDraft("Clean stay\0with hidden byte")
+        // NUL byte rejected, and direct property mutation clears inline validation errors.
+        viewModel.selectedRating = 5
+        #expect(viewModel.ratingError == nil)
+        viewModel.commentDraft = "Clean stay\0with hidden byte"
+        #expect(viewModel.commentError == nil)
         let nulResult = await viewModel.submitReview()
         #expect(nulResult == false)
         #expect(viewModel.commentError != nil)
@@ -641,10 +650,11 @@ struct BookingReviewViewModelTests {
         let viewModel = BookingReviewViewModel(bookingID: sampleBookingID1, repository: repo)
         viewModel.updateCommentDraft("Wonderful stay from start to finish.")
 
-        // 409 conflict displays clear message and disables retry.
+        // 409 conflict displays clear message, exposes conflict flag, and disables retry.
         let conflictResult = await viewModel.submitReview()
         #expect(conflictResult == false)
         #expect(viewModel.bannerError == "You have already submitted a review for this stay.")
+        #expect(viewModel.isReviewAlreadyExistsConflict == true)
         #expect(viewModel.isNetworkError == false)
         #expect(viewModel.canRetry == false)
 
@@ -652,22 +662,28 @@ struct BookingReviewViewModelTests {
         let forbiddenResult = await viewModel.submitReview()
         #expect(forbiddenResult == false)
         #expect(viewModel.bannerError == "Not your booking.")
+        #expect(viewModel.isReviewAlreadyExistsConflict == false)
         #expect(viewModel.isNetworkError == false)
         #expect(viewModel.canRetry == false)
 
-        // Network failure enables retry and succeeds on retry().
+        // Network failure enables retry and uses any draft edits made before tapping Retry.
         let networkResult = await viewModel.submitReview()
         #expect(networkResult == false)
         #expect(viewModel.isNetworkError == true)
         #expect(viewModel.bannerError == ReviewError.defaultNetworkMessage)
         #expect(viewModel.canRetry == true)
 
+        viewModel.commentDraft = "Wonderful stay from start to finish — loved the sunlight."
         let retrySucceeded = await viewModel.retry()
         #expect(retrySucceeded == true)
         #expect(viewModel.submittedReview == createdReview)
         #expect(viewModel.bannerError == nil)
         #expect(viewModel.isNetworkError == false)
         #expect(viewModel.canRetry == false)
+        #expect(
+            await repo.createCalls.last?.payload.comment
+                == "Wonderful stay from start to finish — loved the sunlight."
+        )
     }
 }
 
@@ -859,18 +875,26 @@ struct HostReviewsViewModelTests {
         #expect(viewModel.isNetworkError == false)
         #expect(viewModel.canRetry == false)
 
-        // Network error on reply -> retry re-submits and updates review in place.
+        // Network error on reply -> retry submits current draft and updates review in place.
         let networkFailed = await viewModel.submitReply(reviewID: sampleReviewID1)
         #expect(networkFailed == false)
         #expect(viewModel.bannerError == "Server unreachable")
         #expect(viewModel.isNetworkError == true)
         #expect(viewModel.canRetry == true)
 
+        viewModel.updateDraft(
+            reviewID: sampleReviewID1,
+            text: "Glad you enjoyed the stay — welcome back anytime!"
+        )
         await viewModel.retry()
         #expect(viewModel.bannerError == nil)
         #expect(viewModel.isNetworkError == false)
         #expect(viewModel.canRetry == false)
         #expect(viewModel.reviews.first?.hostReply == "Glad you enjoyed the stay!")
         #expect(viewModel.draftText(for: sampleReviewID1).isEmpty == true)
+        #expect(
+            await repo.replyCalls.last?.payload.hostReply
+                == "Glad you enjoyed the stay — welcome back anytime!"
+        )
     }
 }

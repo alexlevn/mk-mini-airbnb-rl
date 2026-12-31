@@ -65,6 +65,7 @@ public final class HostReviewsViewModel {
     public private(set) var isLoading = false
     public private(set) var hasLoaded = false
     public private(set) var bannerError: String?
+    public private(set) var lastErrorCode: String?
     public private(set) var isNetworkError = false
     public private(set) var isUnauthorized = false
 
@@ -90,7 +91,7 @@ public final class HostReviewsViewModel {
 
     private enum FailedAction: Equatable {
         case load
-        case reply(reviewID: String, payload: ReplyToReviewPayload)
+        case reply(reviewID: String)
     }
 
     private let repository: any ReviewRepository
@@ -113,6 +114,7 @@ public final class HostReviewsViewModel {
 
     public func clearError() {
         bannerError = nil
+        lastErrorCode = nil
         isNetworkError = false
         lastFailedAction = nil
     }
@@ -172,8 +174,9 @@ public final class HostReviewsViewModel {
         switch action {
         case .load:
             await loadReviews()
-        case .reply(let reviewID, let payload):
-            _ = await performSubmitReply(reviewID: reviewID, payload: payload)
+        case .reply(let reviewID):
+            // Re-validate current draft so edits made after a network error are respected.
+            _ = await submitReply(reviewID: reviewID)
         }
     }
 
@@ -185,6 +188,7 @@ public final class HostReviewsViewModel {
         isLoading = true
         isUnauthorized = false
         bannerError = nil
+        lastErrorCode = nil
         isNetworkError = false
         lastFailedAction = nil
 
@@ -209,6 +213,7 @@ public final class HostReviewsViewModel {
             hasLoaded = true
             isUnauthorized = false
             bannerError = nil
+            lastErrorCode = nil
             isNetworkError = false
             lastFailedAction = nil
         } catch is CancellationError {
@@ -241,6 +246,7 @@ public final class HostReviewsViewModel {
         submittingReviewIDs.insert(reviewID)
         replyErrors.removeValue(forKey: reviewID)
         bannerError = nil
+        lastErrorCode = nil
         isNetworkError = false
         lastFailedAction = nil
 
@@ -278,6 +284,7 @@ public final class HostReviewsViewModel {
             replyErrors.removeValue(forKey: reviewID)
             isUnauthorized = false
             bannerError = nil
+            lastErrorCode = nil
             isNetworkError = false
             lastFailedAction = nil
             return true
@@ -289,18 +296,19 @@ public final class HostReviewsViewModel {
             guard !Task.isCancelled else {
                 return false
             }
-            applyReplyError(error, reviewID: reviewID, payload: payload)
+            applyReplyError(error, reviewID: reviewID)
             return false
         } catch {
             guard !Task.isCancelled else {
                 return false
             }
-            applyReplyError(.unexpected(), reviewID: reviewID, payload: payload)
+            applyReplyError(.unexpected(), reviewID: reviewID)
             return false
         }
     }
 
     private func applyLoadError(_ error: ReviewError) {
+        lastErrorCode = error.errorCode
         switch error {
         case .unauthorized:
             isUnauthorized = true
@@ -319,11 +327,8 @@ public final class HostReviewsViewModel {
         }
     }
 
-    private func applyReplyError(
-        _ error: ReviewError,
-        reviewID: String,
-        payload: ReplyToReviewPayload
-    ) {
+    private func applyReplyError(_ error: ReviewError, reviewID: String) {
+        lastErrorCode = error.errorCode
         switch error {
         case .validation(let fieldErrors, _):
             replyErrors[reviewID] = fieldErrors["host_reply"] ?? error.userMessage
@@ -341,7 +346,7 @@ public final class HostReviewsViewModel {
         case .network, .unexpected:
             bannerError = error.userMessage
             isNetworkError = error.isNetworkError
-            lastFailedAction = .reply(reviewID: reviewID, payload: payload)
+            lastFailedAction = .reply(reviewID: reviewID)
         }
     }
 

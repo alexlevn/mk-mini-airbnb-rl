@@ -6,16 +6,33 @@ import Observation
 public final class BookingReviewViewModel {
     public let bookingID: String
     public private(set) var submittedReview: ReviewItem?
-    public var selectedRating: Int = ReviewConstraints.maxRating
-    public var commentDraft = ""
+    public var selectedRating: Int = ReviewConstraints.maxRating {
+        didSet {
+            if selectedRating != oldValue {
+                ratingError = nil
+            }
+        }
+    }
+    public var commentDraft = "" {
+        didSet {
+            if commentDraft != oldValue {
+                commentError = nil
+            }
+        }
+    }
     public private(set) var ratingError: String?
     public private(set) var commentError: String?
     public private(set) var isSubmitting = false
     public private(set) var bannerError: String?
+    public private(set) var lastErrorCode: String?
     public private(set) var isNetworkError = false
     public private(set) var isUnauthorized = false
 
     public var hasSubmittedReview: Bool { submittedReview != nil }
+
+    public var isReviewAlreadyExistsConflict: Bool {
+        lastErrorCode == "REVIEW_ALREADY_EXISTS"
+    }
 
     public var trimmedCommentLength: Int {
         commentDraft.trimmingCharacters(in: .whitespacesAndNewlines).unicodeScalars.count
@@ -23,14 +40,14 @@ public final class BookingReviewViewModel {
 
     public var canRetry: Bool {
         bannerError != nil
-            && lastFailedPayload != nil
+            && hasRetryableSubmitFailure
             && !isSubmitting
             && submittedReview == nil
     }
 
     private let repository: any ReviewRepository
     private let onReviewCreated: (@MainActor (ReviewItem, ListingRatingSummary) -> Void)?
-    private var lastFailedPayload: CreateBookingReviewPayload?
+    private var hasRetryableSubmitFailure = false
 
     public init(
         bookingID: String,
@@ -58,8 +75,9 @@ public final class BookingReviewViewModel {
         ratingError = nil
         commentError = nil
         bannerError = nil
+        lastErrorCode = nil
         isNetworkError = false
-        lastFailedPayload = nil
+        hasRetryableSubmitFailure = false
     }
 
     public func syncSubmittedReview(_ review: ReviewItem?) {
@@ -68,8 +86,9 @@ public final class BookingReviewViewModel {
             ratingError = nil
             commentError = nil
             bannerError = nil
+            lastErrorCode = nil
             isNetworkError = false
-            lastFailedPayload = nil
+            hasRetryableSubmitFailure = false
         }
     }
 
@@ -92,11 +111,12 @@ public final class BookingReviewViewModel {
     public func retry() async -> Bool {
         guard !isSubmitting,
             submittedReview == nil,
-            let payload = lastFailedPayload
+            hasRetryableSubmitFailure
         else {
             return false
         }
-        return await performSubmit(payload)
+        // Re-validate current inputs so edits made after a network error are not discarded.
+        return await submitReview()
     }
 
     private func performSubmit(_ payload: CreateBookingReviewPayload) async -> Bool {
@@ -104,9 +124,10 @@ public final class BookingReviewViewModel {
         ratingError = nil
         commentError = nil
         bannerError = nil
+        lastErrorCode = nil
         isNetworkError = false
         isUnauthorized = false
-        lastFailedPayload = nil
+        hasRetryableSubmitFailure = false
 
         defer {
             isSubmitting = false
@@ -126,9 +147,10 @@ public final class BookingReviewViewModel {
             ratingError = nil
             commentError = nil
             bannerError = nil
+            lastErrorCode = nil
             isNetworkError = false
             isUnauthorized = false
-            lastFailedPayload = nil
+            hasRetryableSubmitFailure = false
             onReviewCreated?(response.review, response.listingRating)
             return true
         } catch is CancellationError {
@@ -139,13 +161,13 @@ public final class BookingReviewViewModel {
             guard !Task.isCancelled else {
                 return false
             }
-            applySubmitError(error, payload: payload)
+            applySubmitError(error)
             return false
         } catch {
             guard !Task.isCancelled else {
                 return false
             }
-            applySubmitError(.unexpected(), payload: payload)
+            applySubmitError(.unexpected())
             return false
         }
     }
@@ -159,14 +181,13 @@ public final class BookingReviewViewModel {
         } else {
             bannerError = nil
         }
+        lastErrorCode = error.errorCode
         isNetworkError = false
-        lastFailedPayload = nil
+        hasRetryableSubmitFailure = false
     }
 
-    private func applySubmitError(
-        _ error: ReviewError,
-        payload: CreateBookingReviewPayload
-    ) {
+    private func applySubmitError(_ error: ReviewError) {
+        lastErrorCode = error.errorCode
         switch error {
         case .validation:
             applyValidationError(error)
@@ -174,15 +195,15 @@ public final class BookingReviewViewModel {
             isUnauthorized = true
             bannerError = error.userMessage
             isNetworkError = false
-            lastFailedPayload = nil
+            hasRetryableSubmitFailure = false
         case .forbidden, .notFound, .conflict:
             bannerError = error.userMessage
             isNetworkError = false
-            lastFailedPayload = nil
+            hasRetryableSubmitFailure = false
         case .network, .unexpected:
             bannerError = error.userMessage
             isNetworkError = error.isNetworkError
-            lastFailedPayload = payload
+            hasRetryableSubmitFailure = true
         }
     }
 }
