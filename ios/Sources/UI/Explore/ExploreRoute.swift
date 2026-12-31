@@ -343,6 +343,14 @@ struct ExploreRoute<Header: View, Footer: View>: View {
             return
         }
         wishlistViewModel.syncKnownStates(from: viewModel.listings)
+        // Clear a stale boot-time wishlist preload error once connectivity recovers on Explore.
+        if !wishlistViewModel.hasLoaded,
+            wishlistViewModel.bannerError != nil,
+            !wishlistViewModel.isLoading,
+            wishlistViewModel.togglingListingIDs.isEmpty
+        {
+            wishlistViewModel.clearError()
+        }
     }
 }
 
