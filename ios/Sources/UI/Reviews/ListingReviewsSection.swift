@@ -90,14 +90,16 @@ struct ListingReviewsSection: View {
             await executeReplySubmission(submission)
         }
         .onChange(of: reviews) { _, updatedReviews in
-            for review in updatedReviews where review.hasHostReply {
-                expandedReplyReviewIDs.remove(review.id)
-                replyDrafts.removeValue(forKey: review.id)
-                validationErrors.removeValue(forKey: review.id)
-                submitErrors.removeValue(forKey: review.id)
-                if focusedReviewID == review.id {
-                    focusedReviewID = nil
-                }
+            // Drop stale drafts, errors, and focus for reviews that now have a reply or left the list.
+            let activeUnrepliedIDs = Set(
+                updatedReviews.filter { !$0.hasHostReply }.map(\.id)
+            )
+            expandedReplyReviewIDs.formIntersection(activeUnrepliedIDs)
+            replyDrafts = replyDrafts.filter { activeUnrepliedIDs.contains($0.key) }
+            validationErrors = validationErrors.filter { activeUnrepliedIDs.contains($0.key) }
+            submitErrors = submitErrors.filter { activeUnrepliedIDs.contains($0.key) }
+            if let focusedID = focusedReviewID, !activeUnrepliedIDs.contains(focusedID) {
+                focusedReviewID = nil
             }
         }
     }
@@ -702,12 +704,16 @@ private struct ListingReviewInlineReplyComposer: View {
     }
 
     private var cancelButton: some View {
-        Button("Cancel", action: onCancel)
-            .font(AppTheme.Fonts.buttonLabel)
-            .frame(minWidth: 44, minHeight: 44)
-            .buttonStyle(.bordered)
-            .tint(AppTheme.Colors.accent)
-            .disabled(isSubmittingThisReview)
+        Button(action: onCancel) {
+            Text("Cancel")
+                .font(AppTheme.Fonts.buttonLabel)
+                .lineLimit(1)
+                .padding(.horizontal, 12)
+                .frame(minWidth: 44, minHeight: 44)
+        }
+        .buttonStyle(.bordered)
+        .tint(AppTheme.Colors.accent)
+        .disabled(isSubmittingThisReview)
     }
 }
 
