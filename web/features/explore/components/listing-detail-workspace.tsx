@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { UserAvatar } from "@/components/user-avatar";
 import { MessageActionButton } from "@/features/inbox";
+import { FavoriteToggleButton } from "@/features/wishlist";
 import { extractZodFieldErrors } from "@/lib/api/auth";
 import {
   MAX_GUEST_NOTE_LENGTH,
@@ -726,12 +727,25 @@ export function ListingDetailWorkspace({
         </div>
 
         <div className="space-y-1.5">
-          <h1 className="break-words text-2xl font-bold tracking-tight text-ink sm:text-3xl">
-            {listing.title}
-          </h1>
-          <p className="break-words text-sm font-medium text-ink-muted sm:text-base">
-            {listing.neighborhood}, {listing.city}
-          </p>
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="min-w-0 flex-1 space-y-1.5">
+              <h1 className="break-words text-2xl font-bold tracking-tight text-ink sm:text-3xl">
+                {listing.title}
+              </h1>
+              <p className="break-words text-sm font-medium text-ink-muted sm:text-base">
+                {listing.neighborhood}, {listing.city}
+              </p>
+            </div>
+            <div className="shrink-0">
+              <FavoriteToggleButton
+                apiBaseUrl={apiBaseUrl}
+                listingId={listing.id}
+                initialIsFavorited={listing.is_favorited}
+                isAuthenticated={currentUser !== null}
+                variant="pill"
+              />
+            </div>
+          </div>
           {listing.full_address ? (
             <section
               aria-labelledby="listing-address-heading"

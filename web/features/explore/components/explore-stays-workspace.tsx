@@ -3,6 +3,11 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
+import { FavoriteToggleButton } from "@/features/wishlist";
+import {
+  FAVORITES_UPDATED_EVENT,
+  type FavoritesUpdatedEventDetail,
+} from "@/lib/api/favorites";
 import { isAbortError } from "@/lib/api/health";
 import {
   AMENITY_LABELS,
@@ -40,6 +45,12 @@ interface ExploreStaysWorkspaceProps {
   initialListings: PublicListingSummary[];
   initialFilters: PublicListingSearchFilters;
   initialError: string | null;
+  isAuthenticated?: boolean;
+}
+
+interface FavoriteOverridesState {
+  baseListings: PublicListingSummary[];
+  values: Readonly<Record<string, boolean>>;
 }
 
 interface FilterDraft {
@@ -271,6 +282,7 @@ export function ExploreStaysWorkspace({
   initialListings,
   initialFilters,
   initialError,
+  isAuthenticated = false,
 }: ExploreStaysWorkspaceProps) {
   const initialFiltersKey = buildPublicListingsQueryString(initialFilters);
 
@@ -279,6 +291,8 @@ export function ExploreStaysWorkspace({
   );
   const [resultsOverride, setResultsOverride] =
     useState<ResultsOverride | null>(null);
+  const [favoriteOverridesState, setFavoriteOverridesState] =
+    useState<FavoriteOverridesState | null>(null);
   const [validationErrors, setValidationErrors] = useState<ValidationErrors>(
     {},
   );
@@ -309,12 +323,68 @@ export function ExploreStaysWorkspace({
   const appliedFilters = hasMatchingResults
     ? resultsOverride.appliedFilters
     : initialFilters;
+  const favoriteOverrides =
+    favoriteOverridesState !== null &&
+    favoriteOverridesState.baseListings === listings
+      ? favoriteOverridesState.values
+      : {};
 
   useEffect(() => {
     return () => {
       requestAbortRef.current?.abort();
     };
   }, []);
+
+  useEffect(() => {
+    function handleFavoritesUpdated(event: Event): void {
+      const customEvent = event as CustomEvent<FavoritesUpdatedEventDetail>;
+      const detail = customEvent.detail;
+      if (
+        !detail ||
+        typeof detail.listingId !== "string" ||
+        typeof detail.isFavorited !== "boolean"
+      ) {
+        return;
+      }
+
+      setFavoriteOverridesState((prev) => {
+        const currentValues =
+          prev !== null && prev.baseListings === listings ? prev.values : {};
+        if (currentValues[detail.listingId] === detail.isFavorited) {
+          return prev;
+        }
+        return {
+          baseListings: listings,
+          values: {
+            ...currentValues,
+            [detail.listingId]: detail.isFavorited,
+          },
+        };
+      });
+    }
+
+    window.addEventListener(FAVORITES_UPDATED_EVENT, handleFavoritesUpdated);
+    return () => {
+      window.removeEventListener(
+        FAVORITES_UPDATED_EVENT,
+        handleFavoritesUpdated,
+      );
+    };
+  }, [listings]);
+
+  function handleFavoriteToggle(listingId: string, nextValue: boolean): void {
+    setFavoriteOverridesState((prev) => {
+      const currentValues =
+        prev !== null && prev.baseListings === listings ? prev.values : {};
+      return {
+        baseListings: listings,
+        values: {
+          ...currentValues,
+          [listingId]: nextValue,
+        },
+      };
+    });
+  }
 
   function updateDraft(updater: (current: FilterDraft) => FilterDraft): void {
     setDraftOverride((prev) => {
@@ -927,6 +997,8 @@ export function ExploreStaysWorkspace({
             );
             const extraAmenityCount =
               listing.amenities.length - visibleAmenities.length;
+            const isFavorited =
+              favoriteOverrides[listing.id] ?? listing.is_favorited;
 
             return (
               <li key={listing.id} className="min-w-0">
@@ -959,7 +1031,7 @@ export function ExploreStaysWorkspace({
                       </div>
                     )}
 
-                    <div className="absolute left-3 top-3 flex flex-wrap gap-1.5">
+                    <div className="absolute left-3 right-16 top-3 flex flex-wrap gap-1.5">
                       <span className="inline-flex items-center rounded-full border border-border bg-surface-elevated/95 px-2.5 py-0.5 text-xs font-semibold text-ink">
                         {PROPERTY_TYPE_LABELS[listing.property_type]}
                       </span>
@@ -968,6 +1040,19 @@ export function ExploreStaysWorkspace({
                           Min {listing.min_nights} nights
                         </span>
                       ) : null}
+                    </div>
+
+                    <div className="absolute right-3 top-3 z-10">
+                      <FavoriteToggleButton
+                        apiBaseUrl={apiBaseUrl}
+                        listingId={listing.id}
+                        initialIsFavorited={isFavorited}
+                        isAuthenticated={isAuthenticated}
+                        variant="icon"
+                        onToggleChange={(nextValue) => {
+                          handleFavoriteToggle(listing.id, nextValue);
+                        }}
+                      />
                     </div>
                   </div>
 

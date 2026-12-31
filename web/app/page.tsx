@@ -8,7 +8,10 @@ import {
   parseSearchFiltersFromParams,
   searchPublicListings,
 } from "@/lib/api/search";
-import { getServerAuthSession } from "@/lib/auth-session";
+import {
+  getServerAuthSession,
+  getServerSessionCookieHeader,
+} from "@/lib/auth-session";
 import type {
   PublicListingSearchFilters,
   PublicListingSummary,
@@ -32,10 +35,12 @@ const INITIAL_SEARCH_ERROR_MESSAGE =
 async function loadInitialPublicListings(
   filters: PublicListingSearchFilters,
   apiBaseUrl: string,
+  cookieHeader: string | null,
 ): Promise<InitialSearchResult> {
   try {
     const result = await searchPublicListings(filters, {
       baseUrl: apiBaseUrl,
+      headers: cookieHeader ? { Cookie: cookieHeader } : undefined,
       signal: AbortSignal.timeout(5_000),
     });
 
@@ -66,10 +71,13 @@ export default async function HomePage({ searchParams }: HomePageProps) {
     process.env.NEXT_PUBLIC_API_BASE_URL,
   );
 
-  // Fetch session and published stays in parallel; session reads cookies() outside catch blocks.
+  // Read session cookie outside catch blocks so Next.js dynamic bail-out signals propagate.
+  const cookieHeader = await getServerSessionCookieHeader();
+
+  // Fetch session and published stays in parallel while forwarding the session cookie for is_favorited.
   const [session, initialSearch] = await Promise.all([
     getServerAuthSession(apiBaseUrl),
-    loadInitialPublicListings(initialFilters, apiBaseUrl),
+    loadInitialPublicListings(initialFilters, apiBaseUrl, cookieHeader),
   ]);
 
   return (
@@ -96,6 +104,7 @@ export default async function HomePage({ searchParams }: HomePageProps) {
             initialListings={initialSearch.listings}
             initialFilters={initialFilters}
             initialError={initialSearch.error}
+            isAuthenticated={session.status === "authenticated"}
           />
         </section>
 

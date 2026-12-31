@@ -112,13 +112,13 @@ test.describe("Web authentication and password recovery", () => {
 
     await page.getByRole("button", { name: "Sign out" }).click();
     await expect(
-      page.getByRole("link", { name: "Sign in" }),
+      page.getByRole("link", { name: "Sign in", exact: true }),
     ).toBeVisible();
 
     await page.reload();
     await expect(sessionCard).toBeHidden();
     await expect(
-      page.getByRole("link", { name: "Sign in" }),
+      page.getByRole("link", { name: "Sign in", exact: true }),
     ).toBeVisible();
 
     const meAfterSignOut = await page.request.get(
