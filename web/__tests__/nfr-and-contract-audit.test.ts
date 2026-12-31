@@ -22,7 +22,14 @@ const VIETNAMESE_DIACRITICS_RE =
 const STANDALONE_AIRBNB_RE = /(?<!mini[-_])\bairbnb\b/gi;
 
 const OPENAPI_PATH_DECLARATION_RE = /^  (\/api\/v1\/[^\s:]+|\/health):$/;
-const STRING_OR_TEMPLATE_LITERAL_RE = /`([^`]*?)`|'([^']*?)'|"([^"]*?)"/g;
+// Consume JS comments alongside string/template literals so apostrophes in comments cannot desync quote matching.
+const COMMENT_OR_LITERAL_RE =
+  /\/\/[^\r\n]*|\/\*[\s\S]*?\*\/|`([^`]*?)`|'([^']*?)'|"([^"]*?)"/g;
+const HEALTH_ENDPOINT_RE = /^(?:\$\{[^}]+\}|https?:\/\/[^/\s]+)?\/health$/;
+
+const MIN_ERROR_AWARE_SSR_PAGES = 13;
+const MIN_OPENAPI_PATHS = 45;
+const MIN_DISCOVERED_WEB_ENDPOINTS = 30;
 
 function walkTsFiles(directory: string): string[] {
   const entries = fs.readdirSync(directory, { withFileTypes: true });
@@ -73,7 +80,7 @@ function normalizeClientEndpointLiteral(literal: string): string | null {
 
   if (apiStart !== -1) {
     endpoint = literal.slice(apiStart);
-  } else if (literal === "/health" || literal.endsWith("/health")) {
+  } else if (HEALTH_ENDPOINT_RE.test(literal)) {
     endpoint = "/health";
   } else {
     return null;
@@ -96,7 +103,7 @@ function normalizeClientEndpointLiteral(literal: string): string | null {
 function extractClientEndpointsFromSource(source: string): string[] {
   const endpoints: string[] = [];
 
-  for (const match of source.matchAll(STRING_OR_TEMPLATE_LITERAL_RE)) {
+  for (const match of source.matchAll(COMMENT_OR_LITERAL_RE)) {
     const literal = match[1] ?? match[2] ?? match[3];
     if (!literal) {
       continue;
@@ -236,7 +243,9 @@ describe("Web static NFR audit", () => {
       fs.readFileSync(file, "utf8").includes('session.status === "error"'),
     );
 
-    expect(errorAwarePages.length).toBeGreaterThanOrEqual(13);
+    expect(errorAwarePages.length).toBeGreaterThanOrEqual(
+      MIN_ERROR_AWARE_SSR_PAGES,
+    );
 
     const violations: string[] = [];
 
@@ -278,7 +287,13 @@ describe("Web API client contract audit against contracts/openapi.yaml", () => {
     const openApiPaths = extractNormalizedOpenApiPaths(openApiContent);
 
     expect(openApiPaths.has("/health")).toBe(true);
-    expect(openApiPaths.size).toBeGreaterThanOrEqual(45);
+    expect(openApiPaths.size).toBeGreaterThanOrEqual(MIN_OPENAPI_PATHS);
+
+    // Ensure module import specifiers like "@/lib/api/health" are never mistaken for HTTP endpoints.
+    expect(normalizeClientEndpointLiteral("@/lib/api/health")).toBeNull();
+    expect(
+      normalizeClientEndpointLiteral("${normalizeApiBaseUrl(baseUrl)}/health"),
+    ).toBe("/health");
 
     const apiFiles = walkTsFiles(path.join(WEB_ROOT, "lib", "api")).filter(
       (file) => file.endsWith(".ts"),
@@ -308,7 +323,9 @@ describe("Web API client contract audit against contracts/openapi.yaml", () => {
     }
 
     expect(emptyApiFiles).toEqual([]);
-    expect(discoveredEndpoints.size).toBeGreaterThanOrEqual(30);
+    expect(discoveredEndpoints.size).toBeGreaterThanOrEqual(
+      MIN_DISCOVERED_WEB_ENDPOINTS,
+    );
     expect(unmatchedEndpoints).toEqual([]);
   });
 });
