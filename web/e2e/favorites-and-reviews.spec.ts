@@ -674,14 +674,14 @@ test.describe("Favorites (Wishlist), Post-Stay Reviews, Host Replies, Mailpit ne
     };
     expect(guestReplyError.error.code).toBe("FORBIDDEN");
 
-    // Verify Mailpit received the new_review notification email for the Host.
+    // Poll Mailpit for the unique reviewComment so earlier booking_requested/completed emails for the same listing cannot match first.
     const mailpitEmail = await waitForMailpitMessageMatching(
       request,
       hostEmail,
-      listingTitle,
+      reviewComment,
     );
     expect(`${mailpitEmail.Subject}\n${mailpitEmail.Text}`).toContain(
-      reviewComment,
+      listingTitle,
     );
 
     // Sign in Host and Guest in parallel using an isolated browser context for Guest.
