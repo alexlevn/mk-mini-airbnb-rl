@@ -105,7 +105,8 @@ fun TripDetailScreen(
     messageHostError: String? = null,
     isMessageHostNetworkError: Boolean = false,
     canRetryMessageHost: Boolean = false,
-    onMessageHost: () -> Unit = {}
+    onMessageHost: () -> Unit = {},
+    reviewSection: (@Composable () -> Unit)? = null
 ) {
     val focusManager = LocalFocusManager.current
     val booking = uiState.booking
@@ -295,6 +296,12 @@ fun TripDetailScreen(
                         ) {
                             item(key = "privacy", contentType = "privacy") {
                                 TripDetailPrivacyCard()
+                            }
+                        }
+
+                        if (reviewSection != null) {
+                            item(key = "review_section", contentType = "review_section") {
+                                reviewSection()
                             }
                         }
 

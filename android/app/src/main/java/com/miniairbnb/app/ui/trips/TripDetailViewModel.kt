@@ -9,6 +9,7 @@ import com.miniairbnb.app.data.BookingRepository
 import com.miniairbnb.app.domain.BookingResult
 import com.miniairbnb.app.domain.DEFAULT_BOOKING_NETWORK_ERROR_MESSAGE
 import com.miniairbnb.app.domain.GuestBookingDetail
+import com.miniairbnb.app.domain.ReviewItem
 import com.miniairbnb.app.domain.formatUsdCents
 import com.miniairbnb.app.domain.normalizeCancelReason
 import com.miniairbnb.app.domain.validateGuestCancelReason
@@ -120,6 +121,28 @@ class TripDetailViewModel(
             return
         }
         fetchDetail(isRefresh = current.booking != null, clearCancelFeedback = false)
+    }
+
+    fun applySubmittedReview(review: ReviewItem): GuestBookingDetail? {
+        val current = _uiState.value.booking ?: return null
+        if (current.id != bookingId || review.bookingId != bookingId) {
+            return null
+        }
+        var updatedBooking: GuestBookingDetail? = null
+        _uiState.update { state ->
+            val latest = state.booking
+            if (latest != null && latest.id == bookingId) {
+                val updated = latest.copy(
+                    hasReview = true,
+                    review = review
+                )
+                updatedBooking = updated
+                state.copy(booking = updated)
+            } else {
+                state
+            }
+        }
+        return updatedBooking
     }
 
     fun beginCancel() {
@@ -294,7 +317,7 @@ class TripDetailViewModel(
                     _uiState.update { state ->
                         // Drop cached cancel preview on reload so status transitions or UTC deadlines stay accurate.
                         state.copy(
-                            booking = result.data,
+                            booking = mergeSubmittedReview(fetched = result.data, existing = state.booking),
                             isLoading = false,
                             isRefreshing = false,
                             hasLoaded = true,
@@ -655,7 +678,7 @@ class TripDetailViewModel(
             is BookingResult.Success -> {
                 _uiState.update { state ->
                     state.copy(
-                        booking = result.data,
+                        booking = mergeSubmittedReview(fetched = result.data, existing = state.booking),
                         isLoading = false,
                         isRefreshing = false,
                         hasLoaded = true,
@@ -693,6 +716,18 @@ class TripDetailViewModel(
                 else -> DEFAULT_CANCEL_CONFLICT_MESSAGE
             }
         }
+
+    // Preserve a locally submitted review if an older refresh response returns before the server write is visible.
+    private fun mergeSubmittedReview(fetched: GuestBookingDetail, existing: GuestBookingDetail?): GuestBookingDetail {
+        if (fetched.review != null || existing?.id != fetched.id) {
+            return fetched
+        }
+        val existingReview = existing.review ?: return fetched
+        return fetched.copy(
+            hasReview = true,
+            review = existingReview
+        )
+    }
 
     private fun cancelSuccessMessage(booking: GuestBookingDetail): String {
         val penaltyType = booking.cancelPenaltyType

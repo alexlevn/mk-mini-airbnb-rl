@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -17,9 +18,13 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.miniairbnb.app.R
 import com.miniairbnb.app.data.BookingRepository
 import com.miniairbnb.app.data.ConversationRepository
+import com.miniairbnb.app.data.ReviewRepository
+import com.miniairbnb.app.domain.BookingStatus
 import com.miniairbnb.app.domain.ConversationResult
 import com.miniairbnb.app.domain.ConversationSummary
 import com.miniairbnb.app.domain.GuestBookingDetail
+import com.miniairbnb.app.ui.reviews.BookingReviewSection
+import com.miniairbnb.app.ui.reviews.BookingReviewViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
@@ -29,6 +34,7 @@ fun TripDetailRoute(
     bookingId: String,
     bookingRepository: BookingRepository,
     conversationRepository: ConversationRepository,
+    reviewRepository: ReviewRepository,
     onNavigateBack: () -> Unit,
     onOpenConversation: (ConversationSummary) -> Unit,
     modifier: Modifier = Modifier,
@@ -59,6 +65,63 @@ fun TripDetailRoute(
     var isMessageHostNetworkError by rememberSaveable(detailKey) { mutableStateOf(false) }
     var canRetryMessageHost by rememberSaveable(detailKey) { mutableStateOf(false) }
     var openConversationJob by remember { mutableStateOf<Job?>(null) }
+    var justSubmittedReview by rememberSaveable(detailKey) { mutableStateOf(false) }
+    var reviewSubmitAttempt by rememberSaveable(detailKey) { mutableIntStateOf(0) }
+    var lastHandledReviewConflictAttempt by rememberSaveable(detailKey) { mutableIntStateOf(0) }
+
+    val booking = uiState.booking
+    val completedReviewViewModel: BookingReviewViewModel? = if (
+        booking != null && booking.status == BookingStatus.COMPLETED
+    ) {
+        viewModel(
+            key = "$detailKey:review",
+            factory = BookingReviewViewModel.factory(
+                bookingId = bookingId,
+                initialReview = booking.review,
+                repository = reviewRepository
+            )
+        )
+    } else {
+        null
+    }
+    val reviewUiState = completedReviewViewModel?.uiState?.collectAsStateWithLifecycle()?.value
+
+    if (completedReviewViewModel != null && reviewUiState != null && booking != null) {
+        LaunchedEffect(booking.review) {
+            completedReviewViewModel.syncSubmittedReview(booking.review)
+        }
+
+        // Fallback sync after configuration changes so a newly submitted review still updates Trips immediately.
+        LaunchedEffect(reviewUiState.submittedReview) {
+            val submitted = reviewUiState.submittedReview ?: return@LaunchedEffect
+            if (booking.review == null) {
+                justSubmittedReview = true
+                val updated = viewModel.applySubmittedReview(submitted)
+                if (updated != null && updated != lastReportedBooking) {
+                    lastReportedBooking = updated
+                    currentOnBookingUpdated(updated)
+                }
+            }
+        }
+
+        // Refresh detail once on 409 review conflicts so server review or status changes appear immediately.
+        LaunchedEffect(
+            reviewSubmitAttempt,
+            reviewUiState.isSubmitting,
+            reviewUiState.lastErrorCode
+        ) {
+            val isRefreshConflict = reviewUiState.isReviewAlreadyExistsConflict ||
+                reviewUiState.lastErrorCode == BookingReviewViewModel.BOOKING_NOT_COMPLETED_CODE
+            if (
+                reviewSubmitAttempt > lastHandledReviewConflictAttempt &&
+                !reviewUiState.isSubmitting &&
+                isRefreshConflict
+            ) {
+                lastHandledReviewConflictAttempt = reviewSubmitAttempt
+                viewModel.refresh()
+            }
+        }
+    }
 
     // Cancel any in-flight open-conversation request if this detail session changes or leaves composition.
     DisposableEffect(detailKey) {
@@ -142,8 +205,17 @@ fun TripDetailRoute(
         justCreated = justCreated,
         resolveMediaUrl = viewModel::resolveMediaUrl,
         onNavigateBack = onNavigateBack,
-        onRefresh = viewModel::refresh,
-        onRetry = viewModel::retry,
+        onRefresh = {
+            if (reviewUiState?.isSubmitting != true) {
+                justSubmittedReview = false
+                viewModel.refresh()
+            }
+        },
+        onRetry = {
+            if (reviewUiState?.isSubmitting != true) {
+                viewModel.retry()
+            }
+        },
         onBeginCancel = {
             if (!isOpeningConversation) {
                 viewModel.beginCancel()
@@ -166,7 +238,39 @@ fun TripDetailRoute(
         messageHostError = messageHostError,
         isMessageHostNetworkError = isMessageHostNetworkError,
         canRetryMessageHost = canRetryMessageHost,
-        onMessageHost = handleMessageHost
+        onMessageHost = handleMessageHost,
+        reviewSection = if (completedReviewViewModel != null && reviewUiState != null && booking != null) {
+            {
+                val effectiveReviewState = if (reviewUiState.submittedReview == null && booking.review != null) {
+                    reviewUiState.copy(submittedReview = booking.review)
+                } else {
+                    reviewUiState
+                }
+                BookingReviewSection(
+                    uiState = effectiveReviewState,
+                    onSelectRating = completedReviewViewModel::onRatingSelected,
+                    onCommentChange = completedReviewViewModel::onCommentChanged,
+                    onSubmitReview = {
+                        reviewSubmitAttempt += 1
+                        completedReviewViewModel.submitReview { created ->
+                            justSubmittedReview = true
+                            val updated = viewModel.applySubmittedReview(created.review)
+                            if (updated != null && updated != lastReportedBooking) {
+                                lastReportedBooking = updated
+                                currentOnBookingUpdated(updated)
+                            }
+                        }
+                    },
+                    onRetry = {
+                        reviewSubmitAttempt += 1
+                        completedReviewViewModel.retry()
+                    },
+                    justSubmitted = justSubmittedReview
+                )
+            }
+        } else {
+            null
+        }
     )
 }
 

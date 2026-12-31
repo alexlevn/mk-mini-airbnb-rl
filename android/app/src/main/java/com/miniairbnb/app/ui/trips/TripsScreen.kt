@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -26,6 +28,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.DateRange
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Info
@@ -400,6 +403,7 @@ private fun TripsFilteredEmptyCard(filter: TripsFilter, onShowAll: () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TripSummaryCard(trip: GuestBookingSummary, coverUrl: String?, onClick: () -> Unit) {
     val formattedCheckIn = remember(trip.checkIn) { formatIsoDate(trip.checkIn) ?: trip.checkIn }
@@ -454,7 +458,16 @@ private fun TripSummaryCard(trip: GuestBookingSummary, coverUrl: String?, onClic
                 height = 176.dp
             )
 
-            BookingStatusBadge(status = trip.status)
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                BookingStatusBadge(status = trip.status)
+                if (trip.status == BookingStatus.COMPLETED) {
+                    TripReviewStatusBadge(hasReview = trip.hasReview)
+                }
+            }
 
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
@@ -551,6 +564,48 @@ private fun TripSummaryCard(trip: GuestBookingSummary, coverUrl: String?, onClic
                     modifier = Modifier.size(20.dp)
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun TripReviewStatusBadge(hasReview: Boolean, modifier: Modifier = Modifier) {
+    val label = stringResource(
+        if (hasReview) R.string.trips_review_status_reviewed else R.string.trips_review_status_write
+    )
+    val containerColor = if (hasReview) {
+        MaterialTheme.colorScheme.secondaryContainer
+    } else {
+        MaterialTheme.colorScheme.primaryContainer
+    }
+    val contentColor = if (hasReview) {
+        MaterialTheme.colorScheme.onSecondaryContainer
+    } else {
+        MaterialTheme.colorScheme.onPrimaryContainer
+    }
+
+    Surface(
+        modifier = modifier,
+        shape = MaterialTheme.shapes.small,
+        color = containerColor,
+        contentColor = contentColor
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Icon(
+                imageVector = if (hasReview) Icons.Filled.Check else Icons.Filled.Star,
+                contentDescription = null,
+                modifier = Modifier.size(14.dp)
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }

@@ -430,6 +430,7 @@ fun AuthRoute(
                                 viewModel = tripsViewModel,
                                 bookingRepository = bookingRepository,
                                 conversationRepository = conversationRepository,
+                                reviewRepository = reviewRepository,
                                 pendingOpenBooking = pendingOpenBooking,
                                 onConsumePendingOpenBooking = { pendingOpenBooking = null },
                                 onOpenConversation = openConversation,

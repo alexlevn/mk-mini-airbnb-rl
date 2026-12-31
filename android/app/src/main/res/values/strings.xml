@@ -800,4 +800,36 @@
     <string name="listing_reviews_reply_forbidden_fallback">You do not have permission to reply to this review.</string>
     <string name="listing_reviews_reply_not_found_fallback">This review could not be found.</string>
     <string name="listing_reviews_reply_error_fallback">Unable to publish your reply right now.</string>
+
+    <string name="trips_review_status_reviewed">Reviewed</string>
+    <string name="trips_review_status_write">Write review</string>
+
+    <string name="booking_review_eyebrow">Post-stay review</string>
+    <string name="booking_review_leave_heading">Leave a review</string>
+    <string name="booking_review_leave_subtitle">Share how your stay went to help future guests and your host.</string>
+    <string name="booking_review_rating_heading">Overall rating</string>
+    <plurals name="booking_review_rating_selected">
+        <item quantity="one">%1$d star</item>
+        <item quantity="other">%1$d stars</item>
+    </plurals>
+    <plurals name="booking_review_star_option_desc">
+        <item quantity="one">Rate %1$d star out of %2$d</item>
+        <item quantity="other">Rate %1$d stars out of %2$d</item>
+    </plurals>
+    <string name="booking_review_state_selected">Selected</string>
+    <string name="booking_review_state_not_selected">Not selected</string>
+    <string name="booking_review_comment_label">Your review</string>
+    <string name="booking_review_comment_placeholder">Tell future guests what stood out about the space, cleanliness, communication, and location…</string>
+    <string name="booking_review_comment_hint">Minimum %1$d characters. Reviews can be submitted once after a completed stay.</string>
+    <string name="booking_review_comment_error_invalid_chars">Review comment contains invalid characters.</string>
+    <plurals name="booking_review_comment_error_too_long">
+        <item quantity="one">Review comment must be at most %1$d character.</item>
+        <item quantity="other">Review comment must be at most %1$d characters.</item>
+    </plurals>
+    <string name="booking_review_action_submit">Submit review</string>
+    <string name="booking_review_action_submitting">Submitting review…</string>
+    <string name="booking_review_submitted_banner_title">Review published</string>
+    <string name="booking_review_submitted_banner_message">Thank you! Your review has been published.</string>
+    <string name="booking_review_your_review_heading">Your review</string>
+    <string name="booking_review_published_date">Published %1$s</string>
 </resources>
