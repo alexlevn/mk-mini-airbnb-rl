@@ -67,11 +67,13 @@ import com.miniairbnb.app.data.BookingRepository
 import com.miniairbnb.app.data.CalendarRepository
 import com.miniairbnb.app.data.ConversationRepository
 import com.miniairbnb.app.data.ExploreRepository
+import com.miniairbnb.app.data.FavoriteRepository
 import com.miniairbnb.app.data.HealthRepository
 import com.miniairbnb.app.data.HostBookingRepository
 import com.miniairbnb.app.data.ListingRepository
 import com.miniairbnb.app.data.NotificationRepository
 import com.miniairbnb.app.data.ProfileRepository
+import com.miniairbnb.app.data.ReviewRepository
 import com.miniairbnb.app.domain.ConversationSummary
 import com.miniairbnb.app.domain.GuestBookingDetail
 import com.miniairbnb.app.domain.NotificationNavigationTarget
@@ -89,11 +91,15 @@ import com.miniairbnb.app.ui.notifications.NotificationsRoute
 import com.miniairbnb.app.ui.notifications.NotificationsViewModel
 import com.miniairbnb.app.ui.profile.ProfileRoute
 import com.miniairbnb.app.ui.profile.ProfileViewModel
+import com.miniairbnb.app.ui.reviews.HostReviewsRoute
+import com.miniairbnb.app.ui.reviews.HostReviewsViewModel
 import com.miniairbnb.app.ui.shell.MainShellScreen
 import com.miniairbnb.app.ui.shell.MainShellTab
 import com.miniairbnb.app.ui.theme.MiniAirbnbTheme
 import com.miniairbnb.app.ui.trips.TripsRoute
 import com.miniairbnb.app.ui.trips.TripsViewModel
+import com.miniairbnb.app.ui.wishlist.WishlistRoute
+import com.miniairbnb.app.ui.wishlist.WishlistViewModel
 
 @Composable
 fun AuthRoute(
@@ -106,6 +112,8 @@ fun AuthRoute(
     hostBookingRepository: HostBookingRepository,
     conversationRepository: ConversationRepository,
     notificationRepository: NotificationRepository,
+    favoriteRepository: FavoriteRepository,
+    reviewRepository: ReviewRepository,
     healthRepository: HealthRepository,
     apiBaseUrl: String,
     modifier: Modifier = Modifier
@@ -205,6 +213,20 @@ fun AuthRoute(
                     repository = notificationRepository
                 )
             )
+            // Key WishlistViewModel only by user.id so saved stays stay synchronized across tabs and mode switches.
+            val wishlistViewModel: WishlistViewModel = viewModel(
+                key = user.id,
+                factory = WishlistViewModel.factory(
+                    repository = favoriteRepository
+                )
+            )
+            // Key HostReviewsViewModel only by user.id so review filters and reply drafts survive mode switches.
+            val hostReviewsViewModel: HostReviewsViewModel = viewModel(
+                key = user.id,
+                factory = HostReviewsViewModel.factory(
+                    repository = reviewRepository
+                )
+            )
             val profileUiState by profileViewModel.uiState.collectAsStateWithLifecycle()
             val notificationsUiState by notificationsViewModel.uiState.collectAsStateWithLifecycle()
             var isNotificationsVisible by rememberSaveable(user.id) {
@@ -212,6 +234,9 @@ fun AuthRoute(
             }
             val shellSaveableStateHolder = rememberSaveableStateHolder()
             var hasRequestedInitialProfileRefresh by rememberSaveable(user.id) {
+                mutableStateOf(false)
+            }
+            var hasRequestedInitialWishlistLoad by rememberSaveable(user.id) {
                 mutableStateOf(false)
             }
             var requestedShellTab by rememberSaveable(user.id) {
@@ -327,11 +352,25 @@ fun AuthRoute(
                 }
             }
 
+            val navigateToExploreStays: () -> Unit = {
+                if (profileUiState.user.activeMode == UserMode.GUEST) {
+                    requestedShellTab = MainShellTab.EXPLORE
+                } else if (!profileUiState.isMutating && !uiState.isSubmitting) {
+                    pendingTargetAfterModeSwitch = null
+                    pendingExploreAfterGuestSwitch = true
+                    profileViewModel.switchMode(UserMode.GUEST)
+                }
+            }
+
             // Fetch once per signed-in user so configuration changes keep active errors and retry state intact.
             LaunchedEffect(user.id) {
                 if (!hasRequestedInitialProfileRefresh) {
                     hasRequestedInitialProfileRefresh = true
                     profileViewModel.refreshProfile()
+                }
+                if (!hasRequestedInitialWishlistLoad) {
+                    hasRequestedInitialWishlistLoad = true
+                    wishlistViewModel.loadInitialIfNeeded()
                 }
             }
 
@@ -367,6 +406,7 @@ fun AuthRoute(
                             ExploreRoute(
                                 userId = user.id,
                                 viewModel = searchViewModel,
+                                wishlistViewModel = wishlistViewModel,
                                 exploreRepository = exploreRepository,
                                 bookingRepository = bookingRepository,
                                 conversationRepository = conversationRepository,
@@ -391,15 +431,7 @@ fun AuthRoute(
                                 pendingOpenBooking = pendingOpenBooking,
                                 onConsumePendingOpenBooking = { pendingOpenBooking = null },
                                 onOpenConversation = openConversation,
-                                onExploreStays = {
-                                    if (profileUiState.user.activeMode == UserMode.GUEST) {
-                                        requestedShellTab = MainShellTab.EXPLORE
-                                    } else if (!profileUiState.isMutating && !uiState.isSubmitting) {
-                                        pendingTargetAfterModeSwitch = null
-                                        pendingExploreAfterGuestSwitch = true
-                                        profileViewModel.switchMode(UserMode.GUEST)
-                                    }
-                                },
+                                onExploreStays = navigateToExploreStays,
                                 pendingOpenBookingId = pendingOpenBookingId,
                                 onConsumePendingOpenBookingId = { pendingOpenBookingId = null }
                             )
@@ -430,20 +462,31 @@ fun AuthRoute(
                                 conversationRepository = conversationRepository,
                                 pendingOpenConversation = pendingOpenConversation,
                                 onConsumePendingOpenConversation = { pendingOpenConversation = null },
-                                onExploreStays = {
-                                    if (profileUiState.user.activeMode == UserMode.GUEST) {
-                                        requestedShellTab = MainShellTab.EXPLORE
-                                    } else if (!profileUiState.isMutating && !uiState.isSubmitting) {
-                                        pendingTargetAfterModeSwitch = null
-                                        pendingExploreAfterGuestSwitch = true
-                                        profileViewModel.switchMode(UserMode.GUEST)
-                                    }
-                                },
+                                onExploreStays = navigateToExploreStays,
                                 pendingOpenConversationId = pendingOpenConversationId,
                                 onConsumePendingOpenConversationId = { pendingOpenConversationId = null }
                             )
                         },
                         modifier = modifier,
+                        wishlistContent = {
+                            WishlistRoute(
+                                userId = user.id,
+                                viewModel = wishlistViewModel,
+                                onSelectListing = { listingId ->
+                                    handleNotificationTarget(NotificationNavigationTarget.Listing(listingId))
+                                },
+                                onExploreStays = navigateToExploreStays
+                            )
+                        },
+                        hostReviewsContent = {
+                            HostReviewsRoute(
+                                userId = user.id,
+                                viewModel = hostReviewsViewModel,
+                                onSelectListing = { listingId ->
+                                    handleNotificationTarget(NotificationNavigationTarget.Listing(listingId))
+                                }
+                            )
+                        },
                         requestedTab = requestedShellTab,
                         onRequestedTabConsumed = { requestedShellTab = null },
                         unreadNotificationsCount = notificationsUiState.unreadCount,

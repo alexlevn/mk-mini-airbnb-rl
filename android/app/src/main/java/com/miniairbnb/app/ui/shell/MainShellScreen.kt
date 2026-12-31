@@ -17,8 +17,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.DateRange
 import androidx.compose.material.icons.outlined.Email
+import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Person
@@ -69,9 +71,11 @@ import com.miniairbnb.app.ui.theme.MiniAirbnbTheme
 
 enum class MainShellTab {
     EXPLORE,
+    WISHLIST,
     TRIPS,
     LISTINGS,
     BOOKINGS,
+    REVIEWS,
     INBOX,
     PROFILE
 }
@@ -99,6 +103,8 @@ fun MainShellScreen(
     hostBookingsContent: @Composable () -> Unit,
     inboxContent: @Composable () -> Unit,
     modifier: Modifier = Modifier,
+    wishlistContent: @Composable () -> Unit = {},
+    hostReviewsContent: @Composable () -> Unit = {},
     requestedTab: MainShellTab? = null,
     onRequestedTabConsumed: () -> Unit = {},
     unreadNotificationsCount: Int = 0,
@@ -218,6 +224,19 @@ fun MainShellScreen(
                     )
                 }
 
+                MainShellTab.WISHLIST -> {
+                    ShellSlotTabContent(
+                        profileUiState = profileUiState,
+                        authBannerError = authBannerError,
+                        isAuthNetworkError = isAuthNetworkError,
+                        canRetryAuth = canRetryAuth,
+                        isSigningOut = isSigningOut,
+                        onRetryProfile = onRetryProfile,
+                        onRetryAuth = onRetryAuth,
+                        content = wishlistContent
+                    )
+                }
+
                 MainShellTab.TRIPS -> {
                     ShellSlotTabContent(
                         profileUiState = profileUiState,
@@ -254,6 +273,19 @@ fun MainShellScreen(
                         onRetryProfile = onRetryProfile,
                         onRetryAuth = onRetryAuth,
                         content = hostBookingsContent
+                    )
+                }
+
+                MainShellTab.REVIEWS -> {
+                    ShellSlotTabContent(
+                        profileUiState = profileUiState,
+                        authBannerError = authBannerError,
+                        isAuthNetworkError = isAuthNetworkError,
+                        canRetryAuth = canRetryAuth,
+                        isSigningOut = isSigningOut,
+                        onRetryProfile = onRetryProfile,
+                        onRetryAuth = onRetryAuth,
+                        content = hostReviewsContent
                     )
                 }
 
@@ -562,19 +594,22 @@ private fun defaultTabForMode(mode: UserMode): MainShellTab = when (mode) {
 
 private fun reconcileTabForMode(current: MainShellTab, mode: UserMode): MainShellTab = when (mode) {
     UserMode.GUEST -> when (current) {
-        MainShellTab.LISTINGS, MainShellTab.BOOKINGS -> MainShellTab.EXPLORE
-        MainShellTab.EXPLORE, MainShellTab.TRIPS, MainShellTab.INBOX, MainShellTab.PROFILE -> current
+        MainShellTab.LISTINGS, MainShellTab.BOOKINGS, MainShellTab.REVIEWS -> MainShellTab.EXPLORE
+        MainShellTab.EXPLORE, MainShellTab.WISHLIST, MainShellTab.TRIPS,
+        MainShellTab.INBOX, MainShellTab.PROFILE -> current
     }
 
     UserMode.HOST -> when (current) {
-        MainShellTab.EXPLORE, MainShellTab.TRIPS -> MainShellTab.LISTINGS
-        MainShellTab.LISTINGS, MainShellTab.BOOKINGS, MainShellTab.INBOX, MainShellTab.PROFILE -> current
+        MainShellTab.EXPLORE, MainShellTab.WISHLIST, MainShellTab.TRIPS -> MainShellTab.LISTINGS
+        MainShellTab.LISTINGS, MainShellTab.BOOKINGS, MainShellTab.REVIEWS,
+        MainShellTab.INBOX, MainShellTab.PROFILE -> current
     }
 }
 
 private fun navItemsForMode(mode: UserMode): List<ShellNavItem> = when (mode) {
     UserMode.GUEST -> listOf(
         ShellNavItem(MainShellTab.EXPLORE, R.string.shell_tab_explore, Icons.Outlined.Search),
+        ShellNavItem(MainShellTab.WISHLIST, R.string.shell_tab_wishlist, Icons.Outlined.FavoriteBorder),
         ShellNavItem(MainShellTab.TRIPS, R.string.shell_tab_trips, Icons.Outlined.DateRange),
         ShellNavItem(MainShellTab.INBOX, R.string.shell_tab_inbox, Icons.Outlined.Email),
         ShellNavItem(MainShellTab.PROFILE, R.string.shell_tab_profile, Icons.Outlined.Person)
@@ -583,6 +618,7 @@ private fun navItemsForMode(mode: UserMode): List<ShellNavItem> = when (mode) {
     UserMode.HOST -> listOf(
         ShellNavItem(MainShellTab.LISTINGS, R.string.shell_tab_listings, Icons.Outlined.Home),
         ShellNavItem(MainShellTab.BOOKINGS, R.string.shell_tab_bookings, Icons.Outlined.DateRange),
+        ShellNavItem(MainShellTab.REVIEWS, R.string.shell_tab_reviews, Icons.Filled.Star),
         ShellNavItem(MainShellTab.INBOX, R.string.shell_tab_inbox, Icons.Outlined.Email),
         ShellNavItem(MainShellTab.PROFILE, R.string.shell_tab_profile, Icons.Outlined.Person)
     )

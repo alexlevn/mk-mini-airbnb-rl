@@ -87,9 +87,11 @@
     <string name="signed_in_action_signing_out">Signing out…</string>
 
     <string name="shell_tab_explore">Explore</string>
+    <string name="shell_tab_wishlist">Wishlist</string>
     <string name="shell_tab_trips">Trips</string>
     <string name="shell_tab_listings">Listings</string>
     <string name="shell_tab_bookings">Bookings</string>
+    <string name="shell_tab_reviews">Reviews</string>
     <string name="shell_tab_inbox">Inbox</string>
     <string name="shell_tab_profile">Profile</string>
     <string name="shell_action_switch_to_host">Switch to Host</string>

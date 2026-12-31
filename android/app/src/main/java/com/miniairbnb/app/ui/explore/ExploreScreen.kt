@@ -91,6 +91,8 @@ import com.miniairbnb.app.domain.PublicListingSort
 import com.miniairbnb.app.domain.PublicListingSummary
 import com.miniairbnb.app.domain.formatNightlyRate
 import com.miniairbnb.app.ui.theme.MiniAirbnbTheme
+import com.miniairbnb.app.ui.wishlist.FavoriteHeartButton
+import com.miniairbnb.app.ui.wishlist.FavoriteHeartButtonStyle
 import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -112,7 +114,15 @@ fun ExploreScreen(
     onRetry: () -> Unit,
     onSelectListing: (PublicListingSummary) -> Unit,
     onOpenHealthStatus: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    favoriteIds: Set<String> = emptySet(),
+    togglingFavoriteListingIds: Set<String> = emptySet(),
+    favoriteBannerError: String? = null,
+    isFavoriteNetworkError: Boolean = false,
+    canRetryFavorite: Boolean = false,
+    isFavoriteRetrying: Boolean = false,
+    onToggleFavorite: (String) -> Unit = {},
+    onRetryFavorite: () -> Unit = {}
 ) {
     val focusManager = LocalFocusManager.current
     var isFiltersSheetVisible by rememberSaveable { mutableStateOf(false) }
@@ -193,6 +203,21 @@ fun ExploreScreen(
                 }
             }
 
+            val showFavoriteBanner = favoriteBannerError != null &&
+                favoriteBannerError != uiState.bannerError &&
+                !(isFavoriteNetworkError && uiState.isNetworkError && uiState.bannerError != null)
+            if (showFavoriteBanner) {
+                item(key = "favorite_error_banner", contentType = "error_banner") {
+                    ExploreErrorBanner(
+                        message = favoriteBannerError,
+                        isNetworkError = isFavoriteNetworkError,
+                        showRetry = canRetryFavorite,
+                        isRetrying = isFavoriteRetrying,
+                        onRetry = onRetryFavorite
+                    )
+                }
+            }
+
             if (uiState.isLoading && uiState.listings.isEmpty()) {
                 item(key = "loading", contentType = "loading") {
                     ExploreLoadingCard()
@@ -222,6 +247,9 @@ fun ExploreScreen(
                     ExploreListingCard(
                         listing = listing,
                         coverUrl = resolveCoverUrl(listing),
+                        isFavorited = listing.id in favoriteIds,
+                        isTogglingFavorite = listing.id in togglingFavoriteListingIds,
+                        onToggleFavorite = { onToggleFavorite(listing.id) },
                         onClick = { onSelectListing(listing) }
                     )
                 }
@@ -1062,7 +1090,14 @@ private fun ExploreEmptyCard(canClearFilters: Boolean, onClearFilters: () -> Uni
 }
 
 @Composable
-private fun ExploreListingCard(listing: PublicListingSummary, coverUrl: String?, onClick: () -> Unit) {
+private fun ExploreListingCard(
+    listing: PublicListingSummary,
+    coverUrl: String?,
+    isFavorited: Boolean,
+    isTogglingFavorite: Boolean,
+    onToggleFavorite: () -> Unit,
+    onClick: () -> Unit
+) {
     val guestsText = pluralStringResource(
         id = R.plurals.host_listings_guests_count,
         count = listing.maxGuests,
@@ -1096,123 +1131,136 @@ private fun ExploreListingCard(listing: PublicListingSummary, coverUrl: String?,
         formatNightlyRate(listing.nightlyPriceCents)
     }
 
-    Card(
-        onClick = onClick,
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 48.dp),
-        shape = MaterialTheme.shapes.medium,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-    ) {
-        Column(
+    // Keep the heart toggle as a sibling overlay so TalkBack and taps avoid nested clickables.
+    Box(modifier = Modifier.fillMaxWidth()) {
+        Card(
+            onClick = onClick,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .heightIn(min = 48.dp),
+            shape = MaterialTheme.shapes.medium,
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
         ) {
-            ExploreListingCover(
-                title = listing.title,
-                coverUrl = coverUrl
-            )
-
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .semantics(mergeDescendants = true) {},
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Surface(
-                        shape = MaterialTheme.shapes.small,
-                        color = MaterialTheme.colorScheme.secondaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer
-                    ) {
-                        Text(
-                            text = stringResource(explorePropertyTypeLabelRes(listing.propertyType)),
-                            style = MaterialTheme.typography.labelMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                        )
-                    }
+                ExploreListingCover(
+                    title = listing.title,
+                    coverUrl = coverUrl
+                )
 
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .semantics(mergeDescendants = true) {},
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
                     Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = Icons.Filled.Star,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Text(
-                            text = ratingText,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        Surface(
+                            shape = MaterialTheme.shapes.small,
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                        ) {
+                            Text(
+                                text = stringResource(explorePropertyTypeLabelRes(listing.propertyType)),
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Star,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = ratingText,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
-                }
 
-                Text(
-                    text = listing.title,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-
-                Text(
-                    text = stringResource(R.string.explore_listing_location, listing.neighborhood, listing.city),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-
-                Text(
-                    text = capacitySummary,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
                     Text(
-                        text = nightlyRateText,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary,
+                        text = listing.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+
+                    Text(
+                        text = stringResource(R.string.explore_listing_location, listing.neighborhood, listing.city),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
 
-                    if (listing.minNights > 1) {
+                    Text(
+                        text = capacitySummary,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Text(
-                            text = pluralStringResource(
-                                id = R.plurals.explore_min_nights_badge,
-                                count = listing.minNights,
-                                listing.minNights
-                            ),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            text = nightlyRateText,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
+
+                        if (listing.minNights > 1) {
+                            Text(
+                                text = pluralStringResource(
+                                    id = R.plurals.explore_min_nights_badge,
+                                    count = listing.minNights,
+                                    listing.minNights
+                                ),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
             }
         }
+
+        FavoriteHeartButton(
+            isFavorited = isFavorited,
+            isToggling = isTogglingFavorite,
+            onToggle = onToggleFavorite,
+            style = FavoriteHeartButtonStyle.ICON_ONLY,
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(24.dp)
+        )
     }
 }
 
@@ -1409,7 +1457,8 @@ private fun ExploreScreenLightPreview() {
             onClearFilters = {},
             onRetry = {},
             onSelectListing = {},
-            onOpenHealthStatus = {}
+            onOpenHealthStatus = {},
+            favoriteIds = setOf("lst-1")
         )
     }
 }
@@ -1440,7 +1489,8 @@ private fun ExploreScreenDarkPreview() {
             onClearFilters = {},
             onRetry = {},
             onSelectListing = {},
-            onOpenHealthStatus = {}
+            onOpenHealthStatus = {},
+            favoriteIds = setOf("lst-1")
         )
     }
 }
