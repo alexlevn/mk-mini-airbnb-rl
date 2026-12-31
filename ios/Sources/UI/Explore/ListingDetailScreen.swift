@@ -248,7 +248,7 @@ struct ListingDetailScreenState: Equatable {
     }
 }
 
-struct ListingDetailScreen<HostAction: View>: View {
+struct ListingDetailScreen<HeaderAction: View, HostAction: View, ReviewsSection: View>: View {
     let state: ListingDetailScreenState
     @Binding var checkInInput: String
     @Binding var checkOutInput: String
@@ -261,7 +261,9 @@ struct ListingDetailScreen<HostAction: View>: View {
     let onRetryQuote: () -> Void
     let onRequestBooking: () -> Void
     let onRetryBooking: () -> Void
+    @ViewBuilder let headerAction: () -> HeaderAction
     @ViewBuilder let hostAction: () -> HostAction
+    @ViewBuilder let reviewsSection: () -> ReviewsSection
 
     @State private var activeDatePickerField: QuoteDateField?
 
@@ -306,7 +308,7 @@ struct ListingDetailScreen<HostAction: View>: View {
             )
         } else if let content = state.content {
             ListingPhotoGalleryCard(photos: content.photos)
-            ListingHeaderCard(content: content)
+            ListingHeaderCard(content: content, action: headerAction)
             ListingHostCard(
                 hostName: content.hostName,
                 hostInitials: content.hostInitials,
@@ -355,6 +357,7 @@ struct ListingDetailScreen<HostAction: View>: View {
                 onRequestBooking: onRequestBooking,
                 onRetryBooking: onRetryBooking
             )
+            reviewsSection()
         } else if state.isLoadingDetail {
             ListingDetailLoadingCard()
         } else if let detailError = state.detailError {
@@ -371,7 +374,8 @@ struct ListingDetailScreen<HostAction: View>: View {
     }
 }
 
-extension ListingDetailScreen where HostAction == EmptyView {
+extension ListingDetailScreen
+where HeaderAction == EmptyView, HostAction == EmptyView, ReviewsSection == EmptyView {
     init(
         state: ListingDetailScreenState,
         checkInInput: Binding<String>,
@@ -398,7 +402,9 @@ extension ListingDetailScreen where HostAction == EmptyView {
         self.onRetryQuote = onRetryQuote
         self.onRequestBooking = onRequestBooking
         self.onRetryBooking = onRetryBooking
+        self.headerAction = { EmptyView() }
         self.hostAction = { EmptyView() }
+        self.reviewsSection = { EmptyView() }
     }
 }
 
@@ -557,8 +563,9 @@ private struct ListingPhotoPlaceholderView: View {
 
 // MARK: - Header, Host & Public Details
 
-private struct ListingHeaderCard: View {
+private struct ListingHeaderCard<Action: View>: View {
     let content: ListingDetailContent
+    @ViewBuilder let action: () -> Action
 
     var body: some View {
         AuthCard {
@@ -615,6 +622,8 @@ private struct ListingHeaderCard: View {
                     }
                 }
             }
+
+            action()
 
             if let unlockedFullAddress = content.unlockedFullAddress {
                 ListingUnlockedAddressPanel(

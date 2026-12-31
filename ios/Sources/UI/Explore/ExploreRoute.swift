@@ -23,6 +23,7 @@ struct ExploreRoute<Header: View, Footer: View>: View {
     private let exploreRepository: any ExploreRepository
     private let bookingRepository: any BookingRepository
     private let conversationRepository: any ConversationRepository
+    private let reviewRepository: any ReviewRepository
     private let wishlistViewModel: WishlistViewModel
     private let currentUserID: String
     private let onBookingCreated: (GuestBookingDetail) -> Void
@@ -34,6 +35,7 @@ struct ExploreRoute<Header: View, Footer: View>: View {
         exploreRepository: any ExploreRepository,
         bookingRepository: any BookingRepository,
         conversationRepository: any ConversationRepository,
+        reviewRepository: any ReviewRepository,
         wishlistViewModel: WishlistViewModel,
         currentUserID: String,
         navigationPath: Binding<[ExploreDestination]>,
@@ -47,6 +49,7 @@ struct ExploreRoute<Header: View, Footer: View>: View {
         self.exploreRepository = exploreRepository
         self.bookingRepository = bookingRepository
         self.conversationRepository = conversationRepository
+        self.reviewRepository = reviewRepository
         self.wishlistViewModel = wishlistViewModel
         self.currentUserID = currentUserID
         self.onBookingCreated = onBookingCreated
@@ -160,6 +163,8 @@ struct ExploreRoute<Header: View, Footer: View>: View {
                     repository: exploreRepository,
                     bookingRepository: bookingRepository,
                     conversationRepository: conversationRepository,
+                    reviewRepository: reviewRepository,
+                    wishlistViewModel: wishlistViewModel,
                     listingID: listingID,
                     currentUserID: currentUserID,
                     initialCheckIn: initialCheckIn,

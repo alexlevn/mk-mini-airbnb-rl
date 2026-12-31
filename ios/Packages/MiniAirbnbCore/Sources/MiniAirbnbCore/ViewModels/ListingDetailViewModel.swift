@@ -13,6 +13,7 @@ public final class ListingDetailViewModel {
     public let listingID: String
 
     public private(set) var listing: PublicListingDetail?
+    public private(set) var reviews: [ReviewItem] = []
     public private(set) var currentMonth: String
     public private(set) var unavailableDates: [String] = []
     public private(set) var isLoadingDetail = false
@@ -191,6 +192,7 @@ public final class ListingDetailViewModel {
                 return
             }
             listing = response.listing
+            reviews = Self.mergeReviews(fetched: response.reviews, existing: reviews)
             currentMonth = response.calendar.month
             unavailableDates = response.calendar.unavailableDates
             hasLoadedDetail = true
@@ -237,6 +239,12 @@ public final class ListingDetailViewModel {
             return
         }
         await loadDetail(month: pendingRetryMonth ?? currentMonth)
+    }
+
+    public func upsertReview(_ review: ReviewItem) {
+        var updated = reviews.filter { $0.id != review.id }
+        updated.append(review)
+        reviews = Self.sortReviews(updated)
     }
 
     public func loadQuote() async {
@@ -422,6 +430,38 @@ public final class ListingDetailViewModel {
         case .invalidResponse:
             quoteError = error.userMessage
             isQuoteNetworkError = false
+        }
+    }
+
+    // Preserve a locally confirmed one-time host reply if an older month fetch completes afterward.
+    private static func mergeReviews(
+        fetched: [ReviewItem],
+        existing: [ReviewItem]
+    ) -> [ReviewItem] {
+        let repliedByID = Dictionary(
+            uniqueKeysWithValues: existing.filter(\.hasHostReply).map { ($0.id, $0) }
+        )
+        let merged = fetched.map { item -> ReviewItem in
+            if !item.hasHostReply, let replied = repliedByID[item.id] {
+                return replied
+            }
+            return item
+        }
+        return sortReviews(merged)
+    }
+
+    // Match backend ordering: created_at DESC, id DESC.
+    private static func sortReviews(_ items: [ReviewItem]) -> [ReviewItem] {
+        var uniqueByID: [String: ReviewItem] = [:]
+        for item in items {
+            uniqueByID[item.id] = item
+        }
+        return uniqueByID.values.sorted { lhs, rhs in
+            let createdOrder = compareIsoTimestampsAscending(rhs.createdAt, lhs.createdAt)
+            if createdOrder != .orderedSame {
+                return createdOrder == .orderedAscending
+            }
+            return rhs.id < lhs.id
         }
     }
 }

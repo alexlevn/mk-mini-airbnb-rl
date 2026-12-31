@@ -11,8 +11,13 @@ struct ListingDetailRoute: View {
     @State private var nextQuoteActionID = 0
     @State private var pendingBookingAction: PendingBookingAction?
     @State private var nextBookingActionID = 0
+    @State private var pendingFavoriteAction: PendingDetailFavoriteAction?
+    @State private var nextFavoriteActionID = 0
+    @State private var favoriteMutationVersion = 0
 
     private let conversationRepository: any ConversationRepository
+    private let reviewRepository: any ReviewRepository
+    private let wishlistViewModel: WishlistViewModel
     private let currentUserID: String
     private let onBookingCreated: (GuestBookingDetail) -> Void
     private let onOpenConversation: (ConversationSummary) -> Void
@@ -21,6 +26,8 @@ struct ListingDetailRoute: View {
         repository: any ExploreRepository,
         bookingRepository: any BookingRepository,
         conversationRepository: any ConversationRepository,
+        reviewRepository: any ReviewRepository,
+        wishlistViewModel: WishlistViewModel,
         listingID: String,
         currentUserID: String,
         initialCheckIn: String? = nil,
@@ -42,6 +49,8 @@ struct ListingDetailRoute: View {
             initialValue: BookingRequestViewModel(repository: bookingRepository)
         )
         self.conversationRepository = conversationRepository
+        self.reviewRepository = reviewRepository
+        self.wishlistViewModel = wishlistViewModel
         self.currentUserID = currentUserID
         self.onBookingCreated = onBookingCreated
         self.onOpenConversation = onOpenConversation
@@ -83,6 +92,36 @@ struct ListingDetailRoute: View {
             onRetryBooking: {
                 enqueueBooking(.retry)
             },
+            headerAction: {
+                if let listing = viewModel.listing {
+                    VStack(alignment: .leading, spacing: 10) {
+                        FavoriteHeartButton(
+                            isFavorited: wishlistViewModel.isFavorited(listingID: listing.id),
+                            isToggling: wishlistViewModel.isToggling(listingID: listing.id),
+                            style: .labeled,
+                            onToggle: {
+                                enqueueFavorite(.toggleFavorite(listingID: listing.id))
+                            }
+                        )
+
+                        if let favoriteBannerError = wishlistViewModel.bannerError,
+                            favoriteBannerError != viewModel.detailError
+                        {
+                            AuthErrorBanner(
+                                message: favoriteBannerError,
+                                isNetworkError: wishlistViewModel.isNetworkError,
+                                showRetry: wishlistViewModel.isNetworkError
+                                    || wishlistViewModel.canRetry,
+                                isRetrying: wishlistViewModel.isLoading
+                                    || !wishlistViewModel.togglingListingIDs.isEmpty,
+                                onRetry: {
+                                    enqueueFavorite(.retryFavorite)
+                                }
+                            )
+                        }
+                    }
+                }
+            },
             hostAction: {
                 if let listing = viewModel.listing, listing.host.id != currentUserID {
                     MessageLaunchButton(
@@ -93,10 +132,37 @@ struct ListingDetailRoute: View {
                         onConversationOpened: onOpenConversation
                     )
                 }
+            },
+            reviewsSection: {
+                if let listing = viewModel.listing {
+                    ListingReviewsSection(
+                        avgRating: listing.avgRating,
+                        reviewCount: listing.reviewCount,
+                        reviews: viewModel.reviews,
+                        canHostReply: currentUserID == listing.hostID,
+                        resolveAvatarURL: { path in
+                            viewModel.resolveMediaURL(path: path)
+                        },
+                        onSubmitHostReply: { reviewID, replyText in
+                            let response = try await reviewRepository.replyToReview(
+                                reviewID: reviewID,
+                                payload: ReplyToReviewPayload(hostReply: replyText)
+                            )
+                            viewModel.upsertReview(response.review)
+                        },
+                        onReplyConflict: {
+                            enqueueDetail(.refreshDetail)
+                        }
+                    )
+                }
             }
         )
         .task(id: viewModel.listingID) {
+            let versionBeforeLoad = favoriteMutationVersion
             await viewModel.loadInitialIfNeeded()
+            if favoriteMutationVersion == versionBeforeLoad {
+                syncFavoriteStateAfterDetailLoad()
+            }
         }
         .task(id: pendingDetailAction) {
             guard let action = pendingDetailAction else {
@@ -115,6 +181,17 @@ struct ListingDetailRoute: View {
                 return
             }
             await performBooking(action.kind)
+        }
+        .task(id: pendingFavoriteAction) {
+            guard let action = pendingFavoriteAction else {
+                return
+            }
+            defer {
+                if pendingFavoriteAction == action {
+                    pendingFavoriteAction = nil
+                }
+            }
+            await performFavorite(action.kind)
         }
         .onChange(of: bookingViewModel.createdBooking) { _, createdBooking in
             guard let createdBooking else {
@@ -488,7 +565,9 @@ struct ListingDetailRoute: View {
     }
 
     private func enqueueDetail(_ kind: PendingDetailAction.Kind) {
-        if kind == .retryDetail, viewModel.isLoadingDetail || viewModel.isLoadingMonth {
+        if kind == .retryDetail || kind == .refreshDetail,
+            viewModel.isLoadingDetail || viewModel.isLoadingMonth
+        {
             return
         }
         nextDetailActionID += 1
@@ -496,6 +575,7 @@ struct ListingDetailRoute: View {
     }
 
     private func performDetail(_ kind: PendingDetailAction.Kind) async {
+        let versionBeforeLoad = favoriteMutationVersion
         switch kind {
         case .previousMonth:
             await viewModel.goToPreviousMonth()
@@ -503,6 +583,54 @@ struct ListingDetailRoute: View {
             await viewModel.goToNextMonth()
         case .retryDetail:
             await viewModel.retryDetail()
+        case .refreshDetail:
+            await viewModel.loadDetail(month: viewModel.currentMonth)
+        }
+        if favoriteMutationVersion == versionBeforeLoad {
+            syncFavoriteStateAfterDetailLoad()
+        }
+    }
+
+    private func enqueueFavorite(_ kind: PendingDetailFavoriteAction.Kind) {
+        guard pendingFavoriteAction == nil else {
+            return
+        }
+        favoriteMutationVersion += 1
+        nextFavoriteActionID += 1
+        pendingFavoriteAction = PendingDetailFavoriteAction(
+            id: nextFavoriteActionID,
+            kind: kind
+        )
+    }
+
+    private func performFavorite(_ kind: PendingDetailFavoriteAction.Kind) async {
+        switch kind {
+        case .toggleFavorite(let listingID):
+            _ = await wishlistViewModel.toggleFavorite(listingID: listingID)
+        case .retryFavorite:
+            await wishlistViewModel.retry()
+        }
+    }
+
+    private func syncFavoriteStateAfterDetailLoad() {
+        // Sync fresh detail favorite state and clear stale boot-time preload errors on recovery.
+        guard !Task.isCancelled,
+            viewModel.hasLoadedDetail,
+            viewModel.detailError == nil,
+            let listing = viewModel.listing
+        else {
+            return
+        }
+        wishlistViewModel.syncKnownState(
+            listingID: listing.id,
+            isFavorited: listing.isFavorited
+        )
+        if !wishlistViewModel.hasLoaded,
+            wishlistViewModel.bannerError != nil,
+            !wishlistViewModel.isLoading,
+            wishlistViewModel.togglingListingIDs.isEmpty
+        {
+            wishlistViewModel.clearError()
         }
     }
 
@@ -551,6 +679,17 @@ private struct PendingDetailAction: Equatable {
         case previousMonth
         case nextMonth
         case retryDetail
+        case refreshDetail
+    }
+
+    let id: Int
+    let kind: Kind
+}
+
+private struct PendingDetailFavoriteAction: Equatable {
+    enum Kind: Equatable {
+        case toggleFavorite(listingID: String)
+        case retryFavorite
     }
 
     let id: Int
