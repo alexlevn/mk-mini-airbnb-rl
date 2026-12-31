@@ -209,7 +209,7 @@ export default async function EditHostListingPage({
                   type="submit"
                   className="inline-flex min-h-11 cursor-pointer items-center justify-center rounded-xl border border-danger-border bg-surface-elevated px-4 py-2 text-sm font-semibold text-danger transition-colors hover:bg-danger-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
                 >
-                  Try again
+                  Retry
                 </button>
               </form>
               <Link

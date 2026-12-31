@@ -177,6 +177,7 @@ export default async function HostPage() {
         ) : session.status === "error" ? (
           <section
             aria-labelledby="host-error-heading"
+            role="alert"
             className="rounded-2xl border border-danger-border bg-danger-surface p-5 sm:p-6"
           >
             <h2
@@ -188,6 +189,14 @@ export default async function HostPage() {
             <p className="mt-1.5 text-sm leading-relaxed text-danger">
               {session.message}
             </p>
+            <form method="get" action="/host" className="mt-4">
+              <button
+                type="submit"
+                className="inline-flex min-h-11 cursor-pointer items-center justify-center rounded-xl border border-danger-border bg-surface-elevated px-4 py-2 text-sm font-semibold text-danger transition-colors hover:bg-danger-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+              >
+                Retry
+              </button>
+            </form>
           </section>
         ) : (
           <>
