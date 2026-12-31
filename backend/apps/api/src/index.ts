@@ -115,6 +115,10 @@ async function shutdown(signal: string): Promise<void> {
         }
         resolve();
       });
+      // Release idle HTTP/1.1 keep-alive sockets immediately so SIGTERM exits promptly instead of waiting out keepAliveTimeout.
+      if ("closeIdleConnections" in server && typeof server.closeIdleConnections === "function") {
+        server.closeIdleConnections();
+      }
     });
     await pool.end();
     clearTimeout(forceExitTimer);
