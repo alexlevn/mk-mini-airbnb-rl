@@ -704,4 +704,77 @@
     <string name="notifications_type_booking_completed">Stay completed</string>
     <string name="notifications_type_new_message">New message</string>
     <string name="notifications_type_new_review">New review</string>
+
+    <string name="wishlist_action_save">Save</string>
+    <string name="wishlist_action_saved">Saved</string>
+    <string name="wishlist_action_save_to_wishlist">Save to wishlist</string>
+    <string name="wishlist_action_remove_from_wishlist">Remove from wishlist</string>
+    <string name="wishlist_state_updating">Updating</string>
+    <string name="wishlist_state_saved">Saved</string>
+    <string name="wishlist_state_not_saved">Not saved</string>
+    <string name="wishlist_heading">Wishlist</string>
+    <string name="wishlist_subtitle">Saved stays sync across your devices so you can revisit them anytime.</string>
+    <plurals name="wishlist_saved_count">
+        <item quantity="one">%1$d saved stay</item>
+        <item quantity="other">%1$d saved stays</item>
+    </plurals>
+    <string name="wishlist_action_refresh">Refresh</string>
+    <string name="wishlist_action_refreshing">Refreshing…</string>
+    <string name="wishlist_loading">Loading your wishlist…</string>
+    <string name="wishlist_empty_title">No saved stays yet</string>
+    <string name="wishlist_empty_description">Tap the heart icon on any stay to keep track of places you want to book.</string>
+    <string name="wishlist_action_explore_stays">Explore stays</string>
+    <string name="wishlist_saved_date">Saved %1$s</string>
+    <plurals name="wishlist_rating_content_desc">
+        <item quantity="one">Rated %1$s out of 5 from %2$d review</item>
+        <item quantity="other">Rated %1$s out of 5 from %2$d reviews</item>
+    </plurals>
+    <string name="wishlist_rating_new_content_desc">New stay, no reviews yet</string>
+    <string name="wishlist_property_capacity_summary">%1$s · Up to %2$s</string>
+    <string name="wishlist_cover_content_desc">%1$s cover photo</string>
+
+    <string name="host_reviews_heading">Reviews</string>
+    <string name="host_reviews_subtitle">Read guest reviews across your stays and post a one-time public reply.</string>
+    <plurals name="host_reviews_total_count">
+        <item quantity="one">%1$d guest review</item>
+        <item quantity="other">%1$d guest reviews</item>
+    </plurals>
+    <string name="host_reviews_action_refresh">Refresh</string>
+    <string name="host_reviews_action_refreshing">Refreshing…</string>
+    <string name="host_reviews_filter_all">All (%1$d)</string>
+    <string name="host_reviews_filter_needs_reply">Needs reply (%1$d)</string>
+    <string name="host_reviews_filter_replied">Replied (%1$d)</string>
+    <string name="host_reviews_loading">Loading guest reviews…</string>
+    <string name="host_reviews_empty_all_title">No guest reviews yet</string>
+    <string name="host_reviews_empty_all_description">Reviews submitted by guests after completed stays will appear here.</string>
+    <string name="host_reviews_empty_needs_reply_title">All reviews replied</string>
+    <string name="host_reviews_empty_needs_reply_description">You have posted a public reply to every guest review so far.</string>
+    <string name="host_reviews_empty_replied_title">No replied reviews yet</string>
+    <string name="host_reviews_empty_replied_description">Once you post a public reply to a guest review, it will show up here.</string>
+    <string name="host_reviews_status_replied">Replied</string>
+    <string name="host_reviews_status_needs_reply">Needs reply</string>
+    <string name="host_reviews_open_listing_desc">Open listing details for %1$s</string>
+    <string name="host_reviews_guest_avatar_desc">%1$s profile photo</string>
+    <string name="host_reviews_rating_value">%1$d.0</string>
+    <plurals name="host_reviews_rating_content_desc">
+        <item quantity="one">Rated %1$d star out of %2$d</item>
+        <item quantity="other">Rated %1$d stars out of %2$d</item>
+    </plurals>
+    <string name="host_reviews_response_heading">Host response</string>
+    <string name="host_reviews_reply_heading">Public reply</string>
+    <string name="host_reviews_reply_hint">Your reply appears publicly on the listing page and can only be posted once.</string>
+    <string name="host_reviews_reply_label">Your public reply</string>
+    <string name="host_reviews_reply_placeholder">Thank your guest or share helpful context for future travelers…</string>
+    <string name="host_reviews_reply_counter">%1$d / %2$d</string>
+    <plurals name="host_reviews_reply_counter_desc">
+        <item quantity="one">%1$d of %2$d character</item>
+        <item quantity="other">%1$d of %2$d characters</item>
+    </plurals>
+    <string name="host_reviews_reply_error_invalid_chars">Reply contains invalid characters.</string>
+    <plurals name="host_reviews_reply_error_too_long">
+        <item quantity="one">Reply must be at most %1$d character.</item>
+        <item quantity="other">Reply must be at most %1$d characters.</item>
+    </plurals>
+    <string name="host_reviews_action_post_reply">Post public reply</string>
+    <string name="host_reviews_action_posting_reply">Posting reply…</string>
 </resources>
