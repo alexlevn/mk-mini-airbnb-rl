@@ -180,13 +180,17 @@ class BookingReviewViewModel(
 
         viewModelScope.launch(dispatcher) {
             try {
-                when (
-                    val result = repository.createBookingReview(
-                        bookingId = bookingId,
-                        rating = payload.rating,
-                        comment = payload.comment
-                    )
-                ) {
+                val result = repository.createBookingReview(
+                    bookingId = bookingId,
+                    rating = payload.rating,
+                    comment = payload.comment
+                )
+                // Avoid surfacing a stale submit error if syncSubmittedReview already populated the review.
+                if (_uiState.value.submittedReview != null && result !is ReviewResult.Success) {
+                    _uiState.update { state -> state.copy(isSubmitting = false) }
+                    return@launch
+                }
+                when (result) {
                     is ReviewResult.Success -> {
                         hasRetryableSubmitFailure = false
                         lastOnCreated = null

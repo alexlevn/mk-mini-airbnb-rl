@@ -694,6 +694,42 @@ class WishlistAndReviewsViewModelsTest {
         assertEquals("Welcome back anytime!", viewModel.uiState.value.reviews.single().hostReply)
     }
 
+    @Test
+    fun `booking review ignores late failure if syncSubmittedReview already populated review`() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val repository = FakeReviewRepository()
+        val submitGate = CompletableDeferred<Unit>()
+        repository.createHandler = { _, _, _ ->
+            submitGate.await()
+            ReviewResult.ApiError(
+                statusCode = 409,
+                code = BookingReviewViewModel.REVIEW_ALREADY_EXISTS_CODE,
+                message = "Review already exists."
+            )
+        }
+
+        val viewModel = BookingReviewViewModel(
+            bookingId = bookingId,
+            repository = repository,
+            dispatcher = dispatcher
+        )
+        viewModel.onCommentChanged("Very cozy apartment close to transit and cafes.")
+        viewModel.submitReview()
+        runCurrent()
+        assertTrue(viewModel.uiState.value.isSubmitting)
+
+        val synced = sampleReviewItem(id = reviewAId, bookingId = bookingId, rating = 5)
+        viewModel.syncSubmittedReview(synced)
+
+        submitGate.complete(Unit)
+        advanceUntilIdle()
+
+        assertFalse(viewModel.uiState.value.isSubmitting)
+        assertEquals(synced, viewModel.uiState.value.submittedReview)
+        assertNull(viewModel.uiState.value.bannerError)
+        assertFalse(viewModel.uiState.value.isReviewAlreadyExistsConflict)
+    }
+
     private fun sampleListing(id: String, title: String, isFavorited: Boolean = false): PublicListingSummary =
         PublicListingSummary(
             id = id,
@@ -824,6 +860,7 @@ class WishlistAndReviewsViewModelsTest {
         val replyResponses = ArrayDeque<ReviewResult<ReviewItem>>()
         val hostReviewsResponses = ArrayDeque<ReviewResult<List<HostReviewItem>>>()
 
+        var createHandler: (suspend (String, Int, String) -> ReviewResult<CreateBookingReviewResultData>)? = null
         var replyHandler: (suspend (String, String) -> ReviewResult<ReviewItem>)? = null
 
         val createCalls = mutableListOf<CreateReviewCall>()
@@ -836,6 +873,7 @@ class WishlistAndReviewsViewModelsTest {
             comment: String
         ): ReviewResult<CreateBookingReviewResultData> {
             createCalls.add(CreateReviewCall(bookingId = bookingId, rating = rating, comment = comment))
+            createHandler?.let { return it(bookingId, rating, comment) }
             return createResponses.removeFirstOrNull()
                 ?: ReviewResult.NetworkError("Missing stubbed createBookingReview response.")
         }

@@ -84,43 +84,45 @@ class HostReviewsViewModel(
     }
 
     fun onReplyDraftChanged(reviewId: String, text: String) {
-        val current = _uiState.value
-        if (reviewId in current.submittingReviewIds) {
+        val trimmedId = reviewId.trim()
+        if (trimmedId.isEmpty() || trimmedId in _uiState.value.submittingReviewIds) {
             return
         }
         _uiState.update { state ->
             state.copy(
-                replyDrafts = state.replyDrafts + (reviewId to text),
-                replyErrors = state.replyErrors - reviewId
+                replyDrafts = state.replyDrafts + (trimmedId to text),
+                replyErrors = state.replyErrors - trimmedId
             )
         }
     }
 
     fun submitReply(reviewId: String) {
+        val trimmedId = reviewId.trim()
         val current = _uiState.value
-        if (reviewId in current.submittingReviewIds) {
+        if (trimmedId.isEmpty() || trimmedId in current.submittingReviewIds) {
             return
         }
 
-        val draft = current.replyDrafts[reviewId].orEmpty()
+        val draft = current.replyDrafts[trimmedId].orEmpty()
         when (val validation = validateHostReplyInput(draft)) {
             is ReviewResult.Success -> executeSubmitReply(
-                reviewId = reviewId,
+                reviewId = trimmedId,
                 validatedReply = validation.data
             )
 
             is ReviewResult.ApiError -> {
                 val message = validation.fieldErrors["host_reply"]
                     ?: validation.message.ifBlank { UNEXPECTED_CLIENT_ERROR_MESSAGE }
-                val clearingMatchingRetry = lastRetryAction == RetryAction.Reply(reviewId)
+                val clearingMatchingRetry = lastRetryAction == RetryAction.Reply(trimmedId)
                 if (clearingMatchingRetry) {
                     lastRetryAction = null
                 }
                 _uiState.update { state ->
+                    val shouldUpdateErrorCode = clearingMatchingRetry || state.bannerError == null
                     state.copy(
-                        replyErrors = state.replyErrors + (reviewId to message),
+                        replyErrors = state.replyErrors + (trimmedId to message),
                         bannerError = if (clearingMatchingRetry) null else state.bannerError,
-                        lastErrorCode = validation.code,
+                        lastErrorCode = if (shouldUpdateErrorCode) validation.code else state.lastErrorCode,
                         isNetworkError = if (clearingMatchingRetry) false else state.isNetworkError,
                         canRetry = if (clearingMatchingRetry) false else state.canRetry
                     )
