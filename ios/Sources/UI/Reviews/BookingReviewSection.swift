@@ -2,8 +2,44 @@ import Foundation
 import MiniAirbnbCore
 import SwiftUI
 
+struct SubmittedBookingReviewDisplay: Equatable {
+    let rating: Int
+    let comment: String
+    let createdAtLabel: String
+    let hostReply: String?
+    let hostRepliedAtLabel: String?
+
+    init(
+        rating: Int,
+        comment: String,
+        createdAtLabel: String,
+        hostReply: String? = nil,
+        hostRepliedAtLabel: String? = nil
+    ) {
+        self.rating = rating
+        self.comment = comment
+        self.createdAtLabel = createdAtLabel
+        self.hostReply = hostReply
+        self.hostRepliedAtLabel = hostRepliedAtLabel
+    }
+
+    init(review: ReviewItem) {
+        self.rating = review.rating
+        self.comment = review.comment
+        self.createdAtLabel =
+            BookingReviewDateFormatter.format(review.createdAt) ?? review.createdAt
+        let trimmedReply = review.hostReply?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let normalizedReply = (trimmedReply?.isEmpty == false) ? trimmedReply : nil
+        self.hostReply = normalizedReply
+        self.hostRepliedAtLabel =
+            normalizedReply == nil
+            ? nil
+            : review.hostRepliedAt.flatMap(BookingReviewDateFormatter.format)
+    }
+}
+
 struct BookingReviewSectionState: Equatable {
-    let submittedReview: ReviewItem?
+    let submittedReview: SubmittedBookingReviewDisplay?
     let selectedRating: Int
     let trimmedCommentLength: Int
     let ratingError: String?
@@ -15,7 +51,7 @@ struct BookingReviewSectionState: Equatable {
     let justSubmitted: Bool
 
     init(
-        submittedReview: ReviewItem? = nil,
+        submittedReview: SubmittedBookingReviewDisplay? = nil,
         selectedRating: Int = ReviewConstraints.maxRating,
         trimmedCommentLength: Int = 0,
         ratingError: String? = nil,
@@ -100,34 +136,9 @@ private struct BookingReviewComposerCard: View {
     let onSubmitReview: () -> Void
     let onRetry: () -> Void
 
-    private var maxLength: Int {
-        ReviewConstraints.maxCommentLength
-    }
-
-    private var isOverLimit: Bool {
-        state.trimmedCommentLength > maxLength
-    }
-
-    private var effectiveCommentError: String? {
-        if commentDraft.unicodeScalars.contains("\0") {
-            return "Review comment contains invalid characters."
-        }
-        if isOverLimit {
-            return "Review comment must be at most \(maxLength) characters."
-        }
-        return state.commentError
-    }
-
-    private var editorBorderColor: Color {
-        if effectiveCommentError != nil || isOverLimit {
-            return AppTheme.Colors.dangerForeground
-        }
-        return isCommentFocused.wrappedValue ? AppTheme.Colors.accent : AppTheme.Colors.border
-    }
-
     var body: some View {
         AuthCard {
-            headerBlock
+            BookingReviewComposerHeader()
 
             if let bannerError = state.bannerError {
                 AuthErrorBanner(
@@ -148,7 +159,13 @@ private struct BookingReviewComposerCard: View {
 
             Divider()
 
-            commentFieldSection
+            BookingReviewCommentField(
+                commentDraft: $commentDraft,
+                trimmedCommentLength: state.trimmedCommentLength,
+                commentError: state.commentError,
+                isSubmitting: state.isSubmitting,
+                isCommentFocused: isCommentFocused
+            )
 
             Button(action: onSubmitReview) {
                 HStack(spacing: 8) {
@@ -168,8 +185,10 @@ private struct BookingReviewComposerCard: View {
             .disabled(state.isSubmitting)
         }
     }
+}
 
-    private var headerBlock: some View {
+private struct BookingReviewComposerHeader: View {
+    var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text("Post-stay review")
                 .font(AppTheme.Fonts.metricLabel)
@@ -186,8 +205,31 @@ private struct BookingReviewComposerCard: View {
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
+}
 
-    private var commentFieldSection: some View {
+private struct BookingReviewCommentField: View {
+    @Binding var commentDraft: String
+    let trimmedCommentLength: Int
+    let commentError: String?
+    let isSubmitting: Bool
+    let isCommentFocused: FocusState<Bool>.Binding
+
+    private var maxLength: Int {
+        ReviewConstraints.maxCommentLength
+    }
+
+    private var isOverLimit: Bool {
+        trimmedCommentLength > maxLength
+    }
+
+    private var editorBorderColor: Color {
+        if commentError != nil || isOverLimit {
+            return AppTheme.Colors.dangerForeground
+        }
+        return isCommentFocused.wrappedValue ? AppTheme.Colors.accent : AppTheme.Colors.border
+    }
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text("Your review")
@@ -196,7 +238,7 @@ private struct BookingReviewComposerCard: View {
 
                 Spacer(minLength: 8)
 
-                Text("\(state.trimmedCommentLength) / \(maxLength)")
+                Text("\(trimmedCommentLength) / \(maxLength)")
                     .font(AppTheme.Fonts.metricLabel)
                     .monospacedDigit()
                     .foregroundStyle(
@@ -204,7 +246,7 @@ private struct BookingReviewComposerCard: View {
                             ? AppTheme.Colors.dangerForeground
                             : AppTheme.Colors.secondaryText
                     )
-                    .accessibilityLabel("\(state.trimmedCommentLength) of \(maxLength) characters")
+                    .accessibilityLabel("\(trimmedCommentLength) of \(maxLength) characters")
             }
 
             ZStack(alignment: .topLeading) {
@@ -225,7 +267,7 @@ private struct BookingReviewComposerCard: View {
                     .foregroundStyle(AppTheme.Colors.primaryText)
                     .scrollContentBackground(.hidden)
                     .focused(isCommentFocused)
-                    .disabled(state.isSubmitting)
+                    .disabled(isSubmitting)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 6)
                     .frame(minHeight: 112)
@@ -238,13 +280,13 @@ private struct BookingReviewComposerCard: View {
             .overlay(
                 AppTheme.Shapes.subtlePanel.stroke(
                     editorBorderColor,
-                    lineWidth: (isCommentFocused.wrappedValue || effectiveCommentError != nil)
+                    lineWidth: (isCommentFocused.wrappedValue || commentError != nil)
                         ? 1.25 : 0.5
                 )
             )
 
-            if let effectiveCommentError {
-                BookingReviewInlineError(message: effectiveCommentError)
+            if let commentError {
+                BookingReviewInlineError(message: commentError)
             }
 
             Text(
@@ -350,16 +392,8 @@ private struct BookingReviewInlineError: View {
 // MARK: - Published Review Card
 
 private struct BookingReviewPublishedCard: View {
-    let review: ReviewItem
+    let review: SubmittedBookingReviewDisplay
     let justSubmitted: Bool
-
-    private var createdAtLabel: String {
-        BookingReviewDateFormatter.format(review.createdAt) ?? review.createdAt
-    }
-
-    private var hostRepliedAtLabel: String? {
-        review.hostRepliedAt.flatMap(BookingReviewDateFormatter.format)
-    }
 
     var body: some View {
         AuthCard {
@@ -385,10 +419,10 @@ private struct BookingReviewPublishedCard: View {
                 .foregroundStyle(AppTheme.Colors.primaryText)
                 .fixedSize(horizontal: false, vertical: true)
 
-            if review.hasHostReply, let hostReply = review.hostReply {
+            if let hostReply = review.hostReply {
                 BookingReviewHostResponsePanel(
                     replyText: hostReply,
-                    repliedAtLabel: hostRepliedAtLabel
+                    repliedAtLabel: review.hostRepliedAtLabel
                 )
             }
         }
@@ -401,7 +435,7 @@ private struct BookingReviewPublishedCard: View {
                 .foregroundStyle(AppTheme.Colors.primaryText)
                 .accessibilityAddTraits(.isHeader)
 
-            Text("Published \(createdAtLabel)")
+            Text("Published \(review.createdAtLabel)")
                 .font(AppTheme.Fonts.metricLabel)
                 .foregroundStyle(AppTheme.Colors.secondaryText)
         }
@@ -617,7 +651,9 @@ private enum BookingReviewPreviewData {
     ScrollView {
         BookingReviewSection(
             state: BookingReviewSectionState(
-                submittedReview: BookingReviewPreviewData.sampleReviewWithReply
+                submittedReview: SubmittedBookingReviewDisplay(
+                    review: BookingReviewPreviewData.sampleReviewWithReply
+                )
             ),
             commentDraft: .constant(""),
             onSelectRating: { _ in },
@@ -634,7 +670,9 @@ private enum BookingReviewPreviewData {
     ScrollView {
         BookingReviewSection(
             state: BookingReviewSectionState(
-                submittedReview: BookingReviewPreviewData.sampleReviewWithoutReply,
+                submittedReview: SubmittedBookingReviewDisplay(
+                    review: BookingReviewPreviewData.sampleReviewWithoutReply
+                ),
                 justSubmitted: true
             ),
             commentDraft: .constant(""),

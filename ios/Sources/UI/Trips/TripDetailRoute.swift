@@ -54,6 +54,7 @@ struct TripDetailRoute: View {
                 guard !viewModel.isSubmittingCancel, !reviewViewModel.isSubmitting else {
                     return
                 }
+                justSubmittedReview = false
                 await viewModel.refresh()
             },
             onRetry: {
@@ -147,12 +148,24 @@ struct TripDetailRoute: View {
     }
 
     private var reviewSectionState: BookingReviewSectionState {
-        BookingReviewSectionState(
-            submittedReview: reviewViewModel.submittedReview ?? viewModel.booking?.review,
+        let effectiveReview = reviewViewModel.submittedReview ?? viewModel.booking?.review
+        let trimmedLength = reviewViewModel.trimmedCommentLength
+        let maxLength = ReviewConstraints.maxCommentLength
+        let commentError: String?
+        if reviewViewModel.commentDraft.unicodeScalars.contains("\0") {
+            commentError = "Review comment contains invalid characters."
+        } else if trimmedLength > maxLength {
+            commentError = "Review comment must be at most \(maxLength) characters."
+        } else {
+            commentError = reviewViewModel.commentError
+        }
+
+        return BookingReviewSectionState(
+            submittedReview: effectiveReview.map(SubmittedBookingReviewDisplay.init(review:)),
             selectedRating: reviewViewModel.selectedRating,
-            trimmedCommentLength: reviewViewModel.trimmedCommentLength,
+            trimmedCommentLength: trimmedLength,
             ratingError: reviewViewModel.ratingError,
-            commentError: reviewViewModel.commentError,
+            commentError: commentError,
             bannerError: reviewViewModel.bannerError,
             isNetworkError: reviewViewModel.isNetworkError,
             canRetry: reviewViewModel.canRetry,
@@ -484,7 +497,8 @@ struct TripDetailRoute: View {
         // Ignore rapid duplicate taps while a review submission is already in flight.
         guard pendingReviewAction == nil,
             !reviewViewModel.isSubmitting,
-            reviewViewModel.submittedReview == nil
+            reviewViewModel.submittedReview == nil,
+            viewModel.booking?.review == nil
         else {
             return
         }
